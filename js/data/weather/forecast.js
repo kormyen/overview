@@ -169,9 +169,35 @@ class SkyForecast {
     return this.hours;
   }
 
+  wind(clock, now) {
+    const rows = now < this.weather.expires ? this.weather.data : null;
+    const time = +clock.currentDate;
+    const key = [clock.day, Math.floor(clock.currentDayPercentage * 24), Math.floor(time / HOUR_MS), clock.zone].join("/");
+    if (this.windKey !== key || this.windRows !== rows) {
+      this.windRows = rows;
+      this.windKey = key;
+      this.windHours = upcomingWind(rows, time, clock.zone);
+    }
+    return this.windHours;
+  }
+
   auroraAt(clock, lat, lon) {
     const data = this.aurora.data;
     if (!data || Math.abs(clock.currentDate - data.time) > 90 * 60000) return false;
     return data.grid[((Math.round(lon) + 360) % 360) * 181 + Math.round(lat) + 90] >= 20;
   }
+}
+
+// Each notch shows the next occurrence of its local hour, including DST repeats.
+function upcomingWind(rows, time, zone) {
+  const wind = Array(24).fill(null);
+  for (const row of rows || []) {
+    if (row.time <= time || row.time > time + 25 * HOUR_MS) continue;
+    const wall = wallTime(new Date(row.time), zone);
+    // Some zones have a half-hour or quarter-hour UTC offset.
+    if (row.time - wall.getUTCMinutes() * 60000 <= time) continue;
+    const h = wall.getUTCHours();
+    wind[h] ??= row;
+  }
+  return wind;
 }

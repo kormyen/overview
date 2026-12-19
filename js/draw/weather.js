@@ -37,41 +37,6 @@ function weatherCanvas(width, height, a, layers, kind, rotation) {
   function edgeR(u) {
     return Math.min(width / Math.abs(Math.cos(u)), height / Math.abs(Math.sin(u))) / 2;
   }
-  function bank(mid, w, n, storm) {
-    for (let j = 0; j < n; j++) {
-      let v = rand() * 2 - 1,
-        u = a(mid + v * w),
-        k = 1 - v * v,
-        r = Math.min(
-          edgeR(u) + 15,
-          157 + 21 * Math.sin(9 * u) + 12 * Math.sin(18 * u) + rand() * (edgeR(u) - 120)
-        ),
-        size = 9 + k * (15 + rand() * 34);
-      let x = r * Math.cos(u),
-        y = r * Math.sin(u);
-      c.save();
-      c.translate(x, y);
-      c.rotate(u);
-      c.scale(1.05, 1.35);
-      const rgb = storm ? "97,96,160" : "185,212,239";
-      glow(0, 0, size * 1.55, rgb, k * 0.17);
-      glow(size * 0.3, -size * 0.22, size * 0.95, rgb, k * 0.05);
-      c.restore();
-    }
-  }
-
-  for (const [begin, end, amount, storm] of layers.clouds) {
-    bank((begin + end) / 2, (end - begin) / 2, Math.ceil(amount * (end - begin) * 0.62), storm);
-  }
-  // Soften the overlapping cloud gradients before adding sharp rain and lightning.
-  if (layers.clouds.length && "filter" in c) {
-    c.save();
-    c.resetTransform();
-    c.filter = "blur(" + 4 * scale + "px)";
-    c.globalCompositeOperation = "copy";
-    c.drawImage(layer, 0, 0);
-    c.restore();
-  }
   for (const [lo, end, amount] of layers.rain) {
     const span = end - lo;
     let f = Math.min(1, Math.log1p(amount) / Math.log(21)),
@@ -107,12 +72,23 @@ function weatherCanvas(width, height, a, layers, kind, rotation) {
       c.save();
       c.rotate(a(m));
       c.translate(204, 0);
-      let L = Math.min(80, (edgeR(a(m)) - 204) * 0.74);
-      glow(L * 0.55, 0, 42, "132,101,245", 0.76);
+      const edge = edgeR(a(m)) - 204;
+      const L = Math.min(80, edge + 16);
+      glow(edge - 5, 0, 58, "132,101,245", 0.76);
       c.scale(1, m === start ? 1 : -1);
       c.lineJoin = "round";
       c.lineCap = "round";
-      function bolt(pts, w) {
+      function bolt(pts, w, trunk = false) {
+        // Extend the trunk beyond the viewport. Keep the fine branches near
+        // the dial at the same scale even on the long side of a phone.
+        if (trunk) {
+          let offset = pts[0][1];
+          for (let x = L; x < edge + 24;) {
+            x += 6 + 11 * rand();
+            offset = offset * 0.76 + (rand() - 0.5) * 14;
+            pts.unshift([x / L, offset]);
+          }
+        }
         for (let [weight, col] of [
           [w * 4, "#9265ff44"],
           [w * 1.8, "#cdadff88"],
@@ -173,7 +149,8 @@ function weatherCanvas(width, height, a, layers, kind, rotation) {
               [0.12, -2],
               [0, 0]
             ],
-        1.72
+        1.72,
+        true
       );
       c.restore();
     }
@@ -181,7 +158,6 @@ function weatherCanvas(width, height, a, layers, kind, rotation) {
   for (const [begin, end, amount] of layers.snow) {
     const mid = (begin + end) / 2,
       w = (end - begin) / 2;
-    bank(mid, w, Math.ceil(0.8 * w));
     for (let j = 0; j < w * Math.min(2, amount + 0.4); j++) {
       let v = rand() * 2 - 1,
         u = a(mid + v * w),
@@ -312,5 +288,182 @@ function drawNightEvent(c, kind, glow, dot) {
       dot(0, 0, w * 1.25, "#fff7dd");
       c.restore();
     }
+  }
+}
+
+// Sample continuous cloud cover around the clock. Smooth the boundaries of
+// adjacent hours together so a long cloudy spell forms one connected bank.
+function cloudCoverage(layers) {
+  const cover = new Float32Array(1440),
+    storm = new Float32Array(1440);
+  for (const [start, end, amount, dark] of layers.clouds) {
+    cover.fill(amount, start, end);
+    if (dark) storm.fill(amount, start, end);
+  }
+  for (const [start, end] of layers.snow) {
+    for (let m = start; m < end; m++) cover[m] = Math.max(cover[m], 0.7);
+  }
+  function smooth(values) {
+    // Two moving averages give a triangular filter that wraps at midnight.
+    const tmp = new Float32Array(1440);
+    for (const [src, dest] of [
+      [values, tmp],
+      [tmp, values]
+    ]) {
+      let sum = 0;
+      for (let m = -30; m <= 30; m++) sum += src[(m + 1440) % 1440];
+      for (let m = 0; m < 1440; m++) {
+        dest[m] = sum / 61;
+        sum += src[(m + 31) % 1440] - src[(m + 1410) % 1440];
+      }
+    }
+  }
+  smooth(cover);
+  smooth(storm);
+  return { cover, storm };
+}
+
+// Crossfade cached weather textures. On a second change during a fade,
+// start from the visible blend so rapid time travel does not flash.
+class WeatherFade {
+  constructor() {
+    this.image = null;
+    this.tint = SKY_TINT.clear;
+    this.fromTint = SKY_TINT.clear;
+    this.progress = 1;
+  }
+
+  update(key, render, target, now, reduced) {
+    const changed = key !== (this.key ?? null);
+    const jump = target.some((v, i) => Math.abs(v - this.tint[i]) > (i === 3 ? 0.025 : 8));
+    const retarget =
+      jump &&
+      (this.progress === 1 || target.some((v, i) => Math.abs(v - this.target[i]) > (i === 3 ? 0.025 : 8)));
+    this.target = target;
+    if (changed || retarget) {
+      if (changed || (this.progress < 1 && this.blending)) {
+        this.previous = this.progress < 1 ? this.snapshot() : this.image;
+        this.blending = true;
+        if (changed) this.image = render();
+        this.key = key;
+      }
+      this.fromTint = this.tint;
+      this.start = now;
+    }
+    this.progress = reduced || this.start == null ? 1 : skyEase((now - this.start) / 1500);
+    if (this.progress === 1) {
+      this.previous = null;
+      this.blending = false;
+      this.tint = target;
+      return;
+    }
+    const a = this.fromTint[3] * (1 - this.progress),
+      b = target[3] * this.progress;
+    const channel = (i) => (a * this.fromTint[i] + b * target[i]) / (a + b);
+    this.tint = a + b ? [channel(0), channel(1), channel(2), a + b] : SKY_TINT.clear;
+  }
+
+  snapshot() {
+    if (!this.blending) return this.image;
+    if (this.progress === 0) return this.previous;
+    const source = this.image || this.previous;
+    if (!source) return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = source.width;
+    canvas.height = source.height;
+    this.draw(canvas.getContext("2d"), 0, 0, canvas.width, canvas.height);
+    return canvas;
+  }
+
+  draw(c, x, y, width, height) {
+    c.save();
+    if (this.previous) {
+      c.globalAlpha = 1 - this.progress;
+      c.drawImage(this.previous, x, y, width, height);
+    }
+    if (this.image) {
+      c.globalAlpha = this.blending ? this.progress : 1;
+      c.drawImage(this.image, x, y, width, height);
+    }
+    c.restore();
+  }
+}
+
+function CloudLayer() {
+  // Clip the drift to the viewport so it cannot change mobile page dimensions.
+  const viewport = document.createElement("div");
+  viewport.className = "cloud-viewport";
+  document.body.append(viewport);
+  let key, current;
+  this.hide = () => {
+    viewport.replaceChildren();
+    current = key = null;
+  };
+
+  this.update = (width, height, layers, rotation) => {
+    if (!layers.clouds.length && !layers.snow.length) {
+      if (current) fadeOut();
+      current = key = null;
+      return;
+    }
+    const next = JSON.stringify([width, height, Math.round(rotation * 100), layers.clouds, layers.snow]);
+    if (key === next) return;
+    key = next;
+
+    // Render a soft texture only when the forecast or layout changes. The
+    // compositor moves it independently of the clock's one-second updates.
+    const canvas = document.createElement("canvas");
+    canvas.className = "cloud-cover";
+    canvas.setAttribute("aria-hidden", "true");
+    canvas.style.width = width + "px";
+    canvas.style.height = height + "px";
+    const scale = 300 / Math.max(width, height);
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const ctx = canvas.getContext("2d");
+    const image = ctx.createImageData(canvas.width, canvas.height);
+    const { cover, storm } = cloudCoverage(layers);
+    const unit = 500 / Math.min(canvas.width, canvas.height);
+    for (let row = 0; row < canvas.height; row++) {
+      const y = (row - canvas.height / 2) * unit;
+      for (let col = 0; col < canvas.width; col++) {
+        const x = (col - canvas.width / 2) * unit;
+        const angle = Math.atan2(y, x) - rotation - Math.PI / 2;
+        const minute = Math.floor(((angle * 720) / Math.PI + 2880) % 1440);
+        const density = cover[minute];
+        if (density < 0.001) continue;
+        const dark = storm[minute] / density;
+        const d = Math.hypot(x, y);
+        const warp = y + 27 * Math.sin(x / 80 + y / 102) + 16 * Math.sin(x / 51 - y / 83);
+        const folds =
+          0.48 +
+          0.16 * Math.sin(warp / 31 + x / 97) +
+          0.12 * Math.cos(x / 53 - warp / 48) +
+          0.08 * Math.sin(warp / 18 - x / 40) +
+          0.045 * Math.cos(x / 22 + warp / 13);
+        const i = (row * canvas.width + col) * 4;
+        image.data[i] = 192 - 96 * dark;
+        image.data[i + 1] = 216 - 116 * dark;
+        image.data[i + 2] = 240 - 76 * dark;
+        image.data[i + 3] = 215 * density * folds * skyEase((d - 95) / 172);
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+    if (current) fadeOut();
+    current = canvas;
+    // Establish the initial opacity before starting the transition, including
+    // on mobile browsers without support for CSS starting styles.
+    canvas.style.opacity = "0";
+    viewport.append(canvas);
+    getComputedStyle(canvas).opacity;
+    canvas.style.opacity = "1";
+  };
+
+  function fadeOut() {
+    const old = current;
+
+    old.style.opacity = "0";
+    old.addEventListener("transitionend", () => old.remove(), { once: true });
+    setTimeout(() => old.remove(), 1600);
   }
 }

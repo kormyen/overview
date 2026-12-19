@@ -9,7 +9,8 @@ A digital [tellurion](https://en.wikipedia.org/wiki/Tellurion).
 [**Live web version here**](https://overview-psi.vercel.app/)
 
 - Drag left or right to travel through time. Hold further from the starting point to move faster.
-- Tap or click for the date, time and upcoming tides. Double-click, press Space or choose **Return to now** to reset.
+- Tap or click for the date, time and upcoming tides. Tap the back or forward control to move 24 hours in one second. With reduced motion, the step is immediate. Play advances one day every 12 seconds. Pause stops accelerated playback. Double-click, press Space or choose **Now** to reset.
+- Use **Timeline** at the top left to see events for the next five years from the displayed time. Select an event to move to its local time. Short jumps take 0.5 to 1 second. Longer jumps take about one second per year.
 - Press Escape or use the top-right button for settings. Choose a time zone to match remote coordinates. The default follows your device.
 - Open **Settings → Preview** to try 15 examples. Close Settings to see the full screen. Select **Back to live** to exit.
 - Turn off **Weather dial** to use the original clock and its optional **Time Hand**.
@@ -19,11 +20,19 @@ A digital [tellurion](https://en.wikipedia.org/wiki/Tellurion).
 
 The Sun or the phase of the Moon marks the time on a fixed 24-hour dial. Noon is at the top by default. The gold arc runs from sunrise to sunset. The nearest marks show hours and the smaller marks show quarters of an hour. The default glow is 150%.
 
-Each inner ribbon points downwind. Longer ribbons indicate stronger winds. Weak winds fade out. The current hour is gold. Tap the dial for wind speed in knots, direction **from** in degrees and hourly rain. More rain gives more drops with a small increase in size. Two lightning bolts mark the first and last boundaries of a forecast storm.
+Each inner ribbon points downwind. As the clock passes an hour, that ribbon turns and changes length to show the next forecast for that hour. Missing forecasts leave a gap. Longer ribbons indicate stronger winds. Weak winds fade out. All hours use the same wind colour. Tap the dial for wind speed in knots, direction **from** in degrees and hourly rain. More rain gives more drops with a small increase in size. Two lightning bolts mark the first and last boundaries of a forecast storm.
 
 [Open-Meteo](https://open-meteo.com/en/docs) supplies hourly forecasts. The app requests the default Auckland position. For other locations, enable **Forecasts for custom coordinates**. The app rounds coordinates to 0.01° before transmission to Open-Meteo. Turn off **Online forecasts** to stop both weather and aurora requests. These forecasts stay in memory. Outside coverage, the clock omits missing data.
 
-The app checks the global [NOAA aurora forecast](https://www.swpc.noaa.gov/products/aurora-30-minute-forecast) locally. Aurora, possible rainbows and the Perseid and Geminid peak periods are indications only. [Astronomy Engine](https://github.com/cosinekitty/astronomy) calculates local solar eclipse contacts and total lunar eclipse times. Samples use illustrative conditions and tides with Auckland Airport wind data from the [IEM archive](https://mesonet.agron.iastate.edu/request/download.phtml).
+The app checks the global [NOAA aurora forecast](https://www.swpc.noaa.gov/products/aurora-30-minute-forecast) locally. Rainbows appear only in the Rainbow preview. Aurora and the Perseid and Geminid peak periods are indications only. [Astronomy Engine](https://github.com/cosinekitty/astronomy) calculates local solar eclipse contacts and total lunar eclipse times. Samples use illustrative conditions and tides with Auckland Airport wind data from the [IEM archive](https://mesonet.agron.iastate.edu/request/download.phtml).
+
+## Night sky
+
+The clock uses 24-hour time and dates in YYYY MM DD format. Tap to show details. They stay visible during time travel.
+
+The stars and Milky Way stay fixed during playback and time travel. The clock uses the nearest local midnight when the page opens. Changing the location or time zone updates the view. The centre represents the south celestial pole in the southern hemisphere and the north celestial pole elsewhere. Astronomy Engine rotates J2000 star positions into the local sky at that midnight. The faint background continues past the horizon to fill the night side of the display. Only stars above the local horizon have full brightness, halos and constellation guides. The stars and Milky Way fade towards sunrise, sunset and the centre of the dial. The southern view places the zenith towards the top of the screen. Enable **Settings → Constellation guides** for faint lines between stars in the Southern Cross, Pointers, Big Dipper, Cassiopeia, Orion, Scorpius, Northern Cross, Great Square, Teapot and Summer Triangle. Visibility depends on location, time and screen size. Star sizes and colours represent apparent magnitude and colour index. The Milky Way is an illustration along the galactic plane. The map omits individual stellar motion, atmospheric refraction and local light pollution.
+
+The [star data](js/data/stars/catalog.js) are adapted from [HYG v4.1 by David Nash, Astronexus](https://github.com/astronexus/HYG-Database/tree/main/hyg/CURRENT) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The adapted data use the same licence. The catalogue contains 8,920 stars down to magnitude 6.5. Coordinates, magnitudes and colour indices are rounded.
 
 ## Tides
 

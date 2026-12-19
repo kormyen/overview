@@ -2,10 +2,28 @@
 
 function DrawSky(shared) {
   const pi = Math.PI;
-  let weatherKey, weatherImage;
+  let weather = new WeatherFade();
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const clouds = new CloudLayer();
+  const ribbons = new WindRibbons();
+  let previewKind, previewStart;
+  const stars = new NightSky();
+  this.hideWeather = () => {
+    clouds.hide();
+    if (weather.target) weather = new WeatherFade();
+  };
 
   this.display = (c, x, y, clock, scene, series, degrees) => {
     const { band, t, kind, hours, layers, moonPhase } = scene;
+    const preview = scene.example && (kind === "blood" || kind === "eclipse");
+    const now = performance.now();
+    if (previewKind !== (preview && kind)) {
+      previewKind = preview && kind;
+      previewStart = now;
+    }
+    const phase = reduced.matches ? 0 : Math.max(-1, Math.min(1, ((now - previewStart) % 12000 - 6000) / 5000));
+    const shadow = preview ? shadowGeometry(kind === "eclipse", phase, kind === "blood" ? .32 : .08, "total", 1) : scene.shadow;
+    const depth = shadow?.amount || 0;
     const hour = Math.floor(t / 60);
     const scale = shared.size.height / 500,
       width = (x * 2) / scale,
@@ -16,9 +34,10 @@ function DrawSky(shared) {
       set = band.set * 1440;
     const { day, distance: dist, edge } = sunlightAt(band, t);
     const nightLength = band.missing ? (day ? 0 : 1440) : (rise - set + 1440) % 1440;
-    const light = Math.min(1, Math.max(0, (dist + 55) / 140)),
+    const light = skyEase((dist + 80) / 180),
       tw = Math.exp(-(((dist + 9) / 48) ** 2)),
-      night = Math.max(0, Math.min(1, -dist / 80));
+      night = skyEase(-dist / 100),
+      sunWeight = skyEase((dist + 12) / 24);
     const gain = Number(settings.glow.value) / 100,
       moonLight = 0.25 + 0.75 * Math.abs(Math.sin(pi * moonPhase));
     c.save();
@@ -38,14 +57,15 @@ function DrawSky(shared) {
       c.fill();
     }
     function glow(x, y, r, rgb, k) {
-      let g = c.createRadialGradient(x, y, 0, x, y, r);
-      for (let [s, v] of [
-        [0, 1],
-        [0.2, 0.65],
-        [0.5, 0.18],
-        [1, 0]
-      ])
-        g.addColorStop(s, "rgba(" + rgb + "," + v * k + ")");
+      if (k <= 0.001) return;
+      const g = c.createRadialGradient(x, y, 0, x, y, r);
+      // Gaussian falloff with a soft outer edge. Use fewer stops for tiny stars.
+      const stops = r < 10 ? 5 : 24;
+      for (let i = 0; i <= stops; i++) {
+        const f = i / stops;
+        const alpha = Math.min(1, k) * Math.exp(-7 * f * f) * skyEase((1 - f) * 4);
+        g.addColorStop(f, "rgba(" + rgb + "," + alpha + ")");
+      }
       dot(x, y, r, g);
     }
 
@@ -78,79 +98,57 @@ function DrawSky(shared) {
       glow(ex, ey, 206, "255,133,47", tw * 0.84 * gain);
       glow(px, py, 375, "255,180,63", 0.58 * light * gain);
       glow(px, py, 153, "255,188,78", 0.44 * light * gain);
-      if (dist < 0 && kind !== "blood" && settings.moon.value) {
-        glow(px, py, 370, "84,151,255", gain * moonLight * (0.14 + 0.34 * night));
-        glow(px, py, 109, "176,216,255", gain * moonLight * (0.23 + 0.29 * night));
+      if (sunWeight < 1 && settings.moon.value) {
+        glow(px, py, 370, "84,151,255", (1 - sunWeight) * gain * moonLight * (1 - depth) * (0.14 + 0.34 * night));
+        glow(px, py, 109, "176,216,255", (1 - sunWeight) * gain * moonLight * (1 - depth) * (0.23 + 0.29 * night));
       }
 
-      const tint = {
-        cloud: ["46,65,95", 0.28],
-        fog: ["109,130,152", 0.56],
-        rain: ["20,51,82", 0.52],
-        storm: ["24,15,65", 0.77],
-        snow: ["87,116,148", 0.57],
-        rainbow: ["16,54,93", 0.35],
-        eclipse: ["8,14,40", 0.89]
-      }[kind];
-      if (tint) wash(...tint);
+      const [red, green, blue, alpha] = weather.tint;
+      if (alpha) wash([red, green, blue], alpha);
+      if (depth) {
+        const solar = kind === "eclipse";
+        const gradient = c.createRadialGradient(px, py, 0, px, py, Math.hypot(width, height) / 2 + 165);
+        const colors = solar
+          ? ["#ffe6bd", "#6f8db9", "#283563", "#090e2c", "#03051a"]
+          : ["#ffac5e", "#da5034", "#8c1938", "#411335", "#130e32"];
+        [0, .09, .28, .6, 1].forEach((stop, i) => gradient.addColorStop(stop, colors[i]));
+        c.save();
+        c.globalAlpha = .97 * Math.pow(depth, .68);
+        c.fillStyle = gradient;
+        c.fillRect(-width / 2, -height / 2, width, height);
+        c.restore();
+      }
       if (night > 0 && nightLength > 0) {
-        c.save();
-        c.beginPath();
-        c.moveTo(0, 0);
-        c.arc(
-          0,
-          0,
-          Math.hypot(width, height),
+        stars.draw(
+          c,
+          scene.example ? "Pacific/Auckland" : clock.zone,
+          scene.lat,
+          scene.lon,
+          width,
+          height,
           a(band.missing ? 0 : set),
-          a((band.missing ? 0 : set) + nightLength)
+          (nightLength * pi) / 720,
+          night,
+          px,
+          py,
+          dot,
+          glow
         );
-        c.closePath();
-        c.clip();
-        let state = 572;
-        function star() {
-          state = (state * 16807) % 2147483647;
-          return state / 2147483647;
-        }
-        c.save();
-        c.globalCompositeOperation = "lighter";
-        for (let n = 0; n < Math.min(7500, (1950 * width * height) / 250000); n++) {
-          let x = (star() - 0.5) * width,
-            y = (star() - 0.5) * height,
-            r = Math.hypot(x, y),
-            v = star() ** 5;
-          let pos =
-              (((Math.atan2(y, x) - rotation) * 720) / pi - 360 - (band.missing ? 0 : set) + 7200) % 1440,
-            span = nightLength;
-          let depth = Math.max(0, Math.sin(pi * Math.min(1, pos / span))),
-            edge = Math.min(1, Math.max(0, (r - 112) / 120));
-          let opacity =
-            Math.sqrt(night) *
-            depth ** 0.82 *
-            (0.05 + 0.95 * edge ** 1.6) *
-            (0.35 + v * 0.6) *
-            (1 - 0.68 * Math.exp(-((x - px) ** 2 + (y - py) ** 2) / 4400));
-          c.globalAlpha = opacity;
-          dot(x, y, 0.48 + v * 0.93, star() > 0.84 ? "#ffdeb0" : "#cee2ff");
-          if (v > 0.82) glow(x, y, 6, "123,188,255", 0.42);
-        }
-        c.restore();
-        c.restore();
       }
     }
     function wind() {
-      for (let ix = 1; ix <= 24; ix++) {
-        let j = (hour + ix) % 24,
-          { from: d, speed: v } = hours[j] || {},
+      const values = ribbons.update(scene.windHours || hours, performance.now(), reduced.matches || scene.example);
+      for (let j = 0; j < 24; j++) {
+        const { from: d, speed: v } = values[j] || {},
           u = a(j * 60),
-          on = j === hour,
           k = Math.max(0, Math.min(1, (v - 5) / 14)),
-          alpha = on ? 0.8 : 0.6 * k * k * (3 - 2 * k);
+          alpha = 0.6 * k * k * (3 - 2 * k);
         if (!alpha || !Number.isFinite(d) || !(v > 0)) continue;
         c.save();
         c.translate(103 * Math.cos(u), 103 * Math.sin(u));
         c.rotate((d * pi) / 180);
         let l = 5 + v * 0.63,
-          ink = on ? "#ffdc93" : "#bde7de",
+          ink = "#bde7de",
           phase = j * 0.381;
         c.globalAlpha = alpha;
         let g = c.createLinearGradient(0, -l, 0, l);
@@ -201,6 +199,25 @@ function DrawSky(shared) {
         c.restore();
       }
     }
+    function travelTrail(rate) {
+      const strength = Math.abs(rate);
+      const head = a(t);
+      c.save();
+      c.globalCompositeOperation = "lighter";
+      c.lineCap = "round";
+      // Overlap successively shorter arcs for a soft angular blur in either direction.
+      for (let i = 1; i <= 24; i++) {
+        const f = i / 24;
+        const tail = head - rate * f * 4.6;
+        for (const [width, alpha] of [[42, .006], [19, .012], [6, .023], [2, .03]]) {
+          c.globalAlpha = alpha * strength * (1 - .7 * f);
+          arc(165, Math.min(head, tail), Math.max(head, tail), "#55bcff", width * (.35 + .65 * f));
+        }
+      }
+      c.globalAlpha = 1;
+      glow(165 * Math.cos(head), 165 * Math.sin(head), 88, "61,167,255", strength * .85);
+      c.restore();
+    }
     function dial() {
       arc(165, 0, 2 * pi, "rgba(162,187,220,.16)", settings.earthOutline.value ? 2 : 1);
       let x0 = 165 * Math.cos(a(t)),
@@ -224,7 +241,7 @@ function DrawSky(shared) {
             [0.8, 0.04],
             [1, 0]
           ]) {
-            let b = day ? v : 0;
+            let b = sunWeight * v;
             let op = opacity === 1 ? 0.16 + 0.84 * b : (0.066 + 0.934 * b) * opacity * gain;
             g.addColorStop(s, "rgba(255," + (175 + 47 * b) + "," + (90 + 68 * b) + "," + op + ")");
           }
@@ -248,29 +265,66 @@ function DrawSky(shared) {
       c.rotate(a(t));
       c.translate(165, 0);
       c.rotate(-a(t));
-      if (!day && !settings.moon.value) {
-        dot(0, 0, 4, "#e2edff");
-      } else if (kind === "blood") {
-        glow(0, 0, 42, "246,97,48", 0.46);
-        dot(0, 0, 10, "#ea8257");
-      } else if (kind === "eclipse") {
-        glow(0, 0, 57, "255,226,182", 0.7);
-        glow(0, 0, 25, "255,242,219", 0.93);
-        dot(0, 0, 14, "#ffefc5");
-        dot(-0.7, 0.4, 12.7, "#121a2d");
-        glow(10, -9, 13, "255,233,180", 0.95);
-        dot(10, -9, 2.7, "#fff");
-      } else if (day) {
-        let rgb = dist < 30 ? "255,133,61" : dist > 300 ? "255,224,160" : "255,184,66";
-        glow(0, 0, 54, rgb, 0.45 * gain);
-        glow(0, 0, 29, rgb, 0.82);
-        glow(0, 0, 16, "255,225,156", 0.98);
-        c.shadowColor = "#ffe3a1";
-        c.shadowBlur = 9;
-        glow(0, 0, 10, "255,229,169", 0.95);
-        dot(0, 0, 7.4, dist > 300 ? "#fffef0" : dist < 20 ? "#ffce86" : "#fff1bc");
+      if (shadow && kind === "blood") {
+        drawMoon();
+        c.rotate(-.42);
+        glow(0, 0, 58, "255,131,52", depth * .72 * gain);
+        c.save();
+        // Clip Earth's curved shadow to the lunar disc.
+        c.beginPath();
+        c.arc(Math.sign(shadow.phase) * (37 - 20 * shadow.edge), 0, 27, 0, 2 * pi);
+        c.clip();
+        const copper = c.createRadialGradient(-4 + 6 * shadow.phase, 3, 0, 0, 0, 10);
+        copper.addColorStop(0, "#530c22");
+        copper.addColorStop(.68, "#94182a");
+        copper.addColorStop(1, "#db4928");
+        dot(0, 0, 10 + .7 * depth, "#ffe4a0");
+        dot(0, 0, 10, copper);
+        c.restore();
+      } else if (shadow && kind === "eclipse") {
+        const r = 7.4 + depth * 6;
+        c.rotate(-.48);
+        glow(0, 0, 90, "255,182,72", (1 - depth) * .48 * gain);
+        glow(0, 0, 44, "255,220,158", .66 * gain);
+        glow(0, 0, 23, "255,246,221", .84 * gain);
+        dot(0, 0, r + .75 * depth, "#fff4d2");
+        c.save();
+        c.beginPath();
+        c.arc(0, 0, r, 0, 2 * pi);
+        c.clip();
+        dot(shadow.x * r, shadow.y * r, r * shadow.ratio, "#0b1128");
+        c.restore();
+        if (shadow.kind === "total") {
+          const flash = Math.exp(-(((Math.abs(shadow.x) - .055) / .05) ** 2));
+          const side = shadow.phase < 0 ? r : -r;
+          glow(side, 0, 19, "255,237,198", flash * gain);
+          dot(side, 0, 2.4 * flash, "#fff");
+        }
       } else {
-        glow(0, 0, 54, "171,201,238", 0.65 * moonLight * gain);
+        if (sunWeight > 0) {
+          c.globalAlpha = sunWeight;
+          const amber = skyEase(dist / 90),
+            noon = skyEase((dist - 80) / 310);
+          const halo = [255, 133 + 51 * amber + 40 * noon, 61 + 5 * amber + 94 * noon];
+          glow(0, 0, 90, halo, 0.29 * gain);
+          glow(0, 0, 46, halo, 0.49 * gain);
+          glow(0, 0, 23, "255,225,156", 0.6 * gain);
+          glow(0, 0, 14, "255,236,184", 0.64 * gain);
+          dot(
+            0,
+            0,
+            7.4,
+            "rgb(255," + (206 + 35 * amber + 13 * noon) + "," + (134 + 54 * amber + 52 * noon) + ")"
+          );
+        }
+        if (sunWeight < 1) {
+          c.globalAlpha = 1 - sunWeight;
+          if (settings.moon.value) drawMoon();
+          else dot(0, 0, 4, "#e2edff");
+        }
+      }
+      function drawMoon() {
+        glow(0, 0, 54, "171,201,238", 0.65 * moonLight * gain * (1 - depth));
         let phase = moonPhase,
           q = Math.cos(2 * pi * phase);
         dot(0, 0, 10, "#47515c");
@@ -286,29 +340,34 @@ function DrawSky(shared) {
 
       c.restore();
     }
+    const event = kind === "aurora" || kind === "meteors" ? kind : "";
+    const { rain, fog, snow, storms, rainbows } = layers;
+    const effects = [rain, fog, snow, storms, rainbows];
+    const visible = event || effects.some((values) => values.length);
+    const key = visible ? JSON.stringify([width, height, Math.round(rotation * 1000), effects, event]) : null;
+    weather.update(
+      key,
+      () => (visible ? weatherCanvas(width, height, a, layers, kind, rotation) : null),
+      weatherTint(scene),
+      performance.now(),
+      reduced.matches
+    );
     background();
+    clouds.update(x * 2, y * 2, layers, rotation);
     if (settings.tide.value && (series || scene.example)) drawSkyTide(c, a, clock, series, scene.example);
     if (settings.wind.value) wind();
-    if (
-      layers &&
-      (Object.values(layers).some((arr) => arr.length) || kind === "aurora" || kind === "meteors")
-    ) {
-      const key = JSON.stringify([width, height, Math.round(rotation * 1000), layers, kind]);
-      if (key !== weatherKey) {
-        weatherImage = weatherCanvas(width, height, a, layers, kind, rotation);
-        weatherKey = key;
-      }
-      c.drawImage(weatherImage, -width / 2, -height / 2, width, height);
-    }
+    weather.draw(c, -width / 2, -height / 2, width, height);
     if (settings.timeOfDay.value) {
       if (settings.sunBands.value && !scene.example) {
         for (const b of scene.bands)
           if (!b.missing) arc(155, a(b.rise * 1440), a(b.set * 1440), "rgba(255,224,160,.12)", 2);
       }
+      if (clock.trail && !scene.example) travelTrail(clock.trail);
       ticks();
       dial();
     }
     c.restore();
+    return (preview && !reduced.matches) || weather.progress < 1 || (settings.wind.value && ribbons.active);
   };
 }
 
@@ -355,4 +414,35 @@ function drawSkyTide(c, a, clock, series, example) {
   c.lineWidth = 1.1;
   c.stroke();
   c.restore();
+}
+
+class WindRibbons {
+  slots = [];
+
+  update(hours, now, instant) {
+    this.active = false;
+    return hours.map((row, i) => {
+      const speed = row?.from == null ? 0 : row.speed || 0;
+      const from = row?.from ?? 0;
+      let slot = this.slots[i];
+      if (!slot || instant) {
+        this.slots[i] = { speed, from, value: { speed, from }, start: -Infinity };
+        return this.slots[i].value;
+      }
+      if (slot.speed !== speed || slot.from !== from) {
+        const old = slot.value;
+        const angle = old.speed ? old.from : from;
+        const turn = speed ? ((from - angle + 540) % 360) - 180 : 0;
+        slot = this.slots[i] = { speed, from, old, angle, turn, start: now };
+      }
+      const f = Math.min(1, (now - slot.start) / 420);
+      if (f === 1) return slot.value = { speed, from };
+      this.active = true;
+      const blend = f * f * (3 - 2 * f);
+      return slot.value = {
+        from: (slot.angle + slot.turn * blend + 360) % 360,
+        speed: slot.old.speed + (speed - slot.old.speed) * blend
+      };
+    });
+  }
 }

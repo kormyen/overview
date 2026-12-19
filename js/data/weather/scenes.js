@@ -19,7 +19,7 @@ function weatherKind(row) {
   return row.cloud >= 25 ? "cloud" : "clear";
 }
 
-function weatherLayers(hours, band) {
+function weatherLayers(hours) {
   const layers = { clouds: [], rain: [], snow: [], fog: [], storms: [], rainbows: [] };
   for (let h = 0; h < 24; h++) {
     const row = hours[h];
@@ -36,15 +36,6 @@ function weatherLayers(hours, band) {
       if (prev?.[1] === start) prev[1] = end;
       else layers.storms.push([start, end]);
     }
-    // A brief clearing after rain is a possibility, not a sighting.
-    if (
-      hours[h - 1]?.rain > 0 &&
-      row.rain === 0 &&
-      row.cloud != null &&
-      row.cloud < 50 &&
-      sunlightAt(band, start + 15).day
-    )
-      layers.rainbows.push(start + 15);
   }
   return layers;
 }
@@ -87,7 +78,7 @@ function exampleScene(index) {
   ][day];
   const band = { rise: rise / 1440, set: set / 1440 };
   const hours = EXAMPLE_WINDS[day].map(([from, speed]) => ({ from, speed }));
-  const layers = weatherLayers(hours, band);
+  const layers = weatherLayers(hours);
   const kind = [
     "clear",
     "cloud",
@@ -132,5 +123,48 @@ function exampleScene(index) {
       ]);
     }
   }
-  return { t, band, hours, layers, kind, moonPhase: [0.49, 0.91, 0.11, 0.18][day], example: true };
+  return {
+    lat: -36.85,
+    lon: 174.76,
+    t,
+    band,
+    hours,
+    layers,
+    kind,
+    moonPhase: kind === "blood" ? 0.5 : [0.49, 0.91, 0.11, 0.18][day],
+    example: true
+  };
+}
+
+// Ease both ends of a transition so the brightness has no sudden change in slope.
+function skyEase(value) {
+  const x = Math.max(0, Math.min(1, value));
+  return x * x * (3 - 2 * x);
+}
+
+const SKY_TINT = {
+  clear: [0, 0, 0, 0],
+  cloud: [46, 65, 95, 0.28],
+  fog: [109, 130, 152, 0.56],
+  rain: [20, 51, 82, 0.52],
+  storm: [24, 15, 65, 0.77],
+  snow: [87, 116, 148, 0.57],
+  rainbow: [16, 54, 93, 0.35],
+  eclipse: [0, 0, 0, 0]
+};
+
+function weatherTint(scene) {
+  if (scene.example) return SKY_TINT[scene.kind] || SKY_TINT.clear;
+  if (!settings.weather.value) return SKY_TINT.clear;
+  // Blend the colours at adjacent hour centres, without moving the forecast marks.
+  const position = scene.t / 60 - 0.5;
+  const left = Math.floor(position);
+  const f = skyEase(position - left);
+  const before = SKY_TINT[weatherKind(scene.hours[left] || scene.hours[left + 1])];
+  const after = SKY_TINT[weatherKind(scene.hours[left + 1] || scene.hours[left])];
+  const a = (1 - f) * before[3],
+    b = f * after[3];
+  if (!a && !b) return SKY_TINT.clear;
+  const channel = (i) => (a * before[i] + b * after[i]) / (a + b);
+  return [channel(0), channel(1), channel(2), a + b];
 }

@@ -12,7 +12,7 @@ function Overview() {
   const tide = new StormglassWrapper();
   const shared = new DrawShared();
   const sky = new DrawSky(shared);
-  const forecast = new SkyForecast();
+  const forecast = this.forecast = new SkyForecast();
   const events = new SkyEvents();
   const preview = document.getElementById("exitPreview");
   preview.onclick = () => {
@@ -55,6 +55,7 @@ function Overview() {
       return Number.isFinite(value) && Math.abs(value) <= limit ? value : field.defaultValue;
     };
     const lat = coordinate(settings.latitude, 90), lon = coordinate(settings.longitude, 180);
+    this.location = {lat, lon};
     sun.updateGregorian(clock, lat, lon);
     const modern = settings.sky.value;
     const sample = modern && settings.sample.value !== "";
@@ -76,7 +77,7 @@ function Overview() {
     const orbit = settings.earthRotate.value ?
       -360 * (clock.currentDaysIntoYear - 1 + clock.currentDayPercentage) / clock.currentYearsTotalDays : 0;
     const rotation = orbit + (settings.midnightTop.value ? 0 : 180);
-    let scene;
+    let scene, fading = false;
     settings.weatherStatus.hidden = !modern;
     if (modern) {
       scene = sample ? exampleScene(Number(settings.sample.value)) :
@@ -84,8 +85,9 @@ function Overview() {
       const message = sample ? "Illustration only. Close settings to preview." :
         forecast.status || (!scene.hours.some(Boolean) ? "No forecast for this day." : "Hourly weather model · Wind in knots");
       if (settings.weatherStatus.textContent !== message) settings.weatherStatus.textContent = message;
-      sky.display(ctx, x, y, clock, scene, series, rotation);
+      fading = sky.display(ctx, x, y, clock, scene, series, rotation);
     } else {
+      sky.hideWeather();
       if (series) water.display(ctx, x, y, clock, series, rotation, .35, .45);
       if (settings.timeOfDay.value) earth.display(ctx, x, y, clock, rotation, sun.result);
       if (settings.moon.value) {
@@ -97,7 +99,7 @@ function Overview() {
     }
     if (settings.year.value && !sample) year.display(ctx, x, y, clock, settings.colorPrimary, settings.colorSecondary, settings.colorTertiary);
     input.readout(clock, series, active, scene);
-    if (active) this.refresh();
+    if (active || fading) this.refresh();
     else timer = setTimeout(this.refresh, 1000);
   };
 

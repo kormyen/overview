@@ -32,7 +32,10 @@
   <script src="js/data/weather/forecast.js"></script>
   <script src="js/data/weather/scenes.js"></script>
   <script src="js/data/weather/events.js"></script>
+  <script src="js/data/weather/timeline.js"></script>
   <script src="js/draw/weather.js"></script>
+  <script src="js/data/stars/catalog.js"></script>
+  <script src="js/draw/stars.js"></script>
   <script src="js/draw/sky.js"></script>
   <script src="js/overview.js"></script>
 </head>
@@ -45,10 +48,50 @@
       <path d="M3 7h5m4 0h9M3 17h9m4 0h5"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="17" r="2"/>
     </svg>
   </button>
+  <button id="timelineToggle" aria-label="Timeline" title="Timeline" aria-haspopup="dialog" aria-controls="timeline">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+      <path d="M5 7v10M10 5h10M10 12h7M10 19h10"/><circle cx="5" cy="5" r="2"/><circle cx="5" cy="19" r="2"/>
+    </svg>
+  </button>
+  <dialog id="timeline" aria-labelledby="timelineTitle">
+    <header><h2 id="timelineTitle">Timeline</h2><button id="closeTimeline" aria-label="Close timeline" autofocus>×</button></header>
+    <p id="timelineLocation"></p>
+    <div id="timelineRows"></div>
+    <footer>Next 5 years · Weather events depend on forecast coverage.</footer>
+  </dialog>
   <button id="exitPreview" hidden></button>
   <div id="travel" hidden>
-    <div id="when"></div><div id="weatherInfo"></div><div id="tideInfo"></div>
-    <button id="now" hidden>Return to now</button>
+    <div id="when">
+      <div id="clockTime"></div>
+      <div id="clockDate"></div>
+    </div>
+    <div id="conditions">
+      <div id="weatherInfo">
+        <div><span>Wind</span><div id="windSpeed"></div></div>
+        <div><span>From</span><div id="windFrom"></div></div>
+        <div><span>Rain</span><div id="rainRate"></div></div>
+      </div>
+      <div id="skyInfo"></div>
+      <div id="tideInfo"></div>
+    </div>
+    <div id="playback" role="group" aria-label="Time controls">
+      <button id="previousDay" aria-label="Back 24 hours" title="Back 24 hours">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h2v14H3zm17 0v14L7 12z"/></svg>
+      </button>
+      <button id="playTime" aria-label="Play" title="Play">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="play" d="M6 3.7a1 1 0 0 1 1.5-.86l13.6 8.3a1 1 0 0 1 0 1.72l-13.6 8.3a1 1 0 0 1-1.5-.86Z"/>
+          <path class="pause" d="M5 4h5v16H5zm9 0h5v16h-5z"/>
+        </svg>
+      </button>
+      <button id="nextDay" aria-label="Forward 24 hours" title="Forward 24 hours">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5h2v14h-2zM4 5l13 7-13 7z"/></svg>
+      </button>
+      <button id="now" hidden aria-label="Return to now" title="Return to now">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3 3 9l6 6M3 9h12a6 6 0 0 1 0 12h-3"/></svg>
+        Now
+      </button>
+    </div>
   </div>
   <script type="text/javascript">
     var globals = new Globals();

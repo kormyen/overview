@@ -1,17 +1,17 @@
 "use strict";
 
-// The two annual peak windows are hints, not predictions of individual meteors.
+// Annual peak windows are hints, not predictions of individual meteors.
+const showers = [
+  {name: "Perseids", month: 7, start: 11, ra: 3.2, dec: 58},
+  {name: "Geminids", month: 11, start: 13, ra: 7.5, dec: 33}
+];
+
 function meteorWindow(date, latitude, longitude) {
-  const month = date.getUTCMonth() + 1,
-    day = date.getUTCDate();
-  let ra, dec;
-  if (month === 8 && day >= 11 && day <= 13)
-    [ra, dec] = [3.2, 58]; // Perseids
-  else if (month === 12 && day >= 13 && day <= 15)
-    [ra, dec] = [7.5, 33]; // Geminids
-  else return false;
+  const shower = showers.find(s => date.getUTCMonth() === s.month &&
+    date.getUTCDate() >= s.start && date.getUTCDate() < s.start + 3);
+  if (!shower) return false;
   const observer = new Astronomy.Observer(latitude, longitude, 0);
-  return Astronomy.Horizon(date, observer, ra, dec).altitude > 0;
+  return Astronomy.Horizon(date, observer, shower.ra, shower.dec).altitude > 0;
 }
 
 class SkyEvents {
@@ -39,7 +39,7 @@ class SkyEvents {
     if (
       !day &&
       e.sd_total > 0 &&
-      Math.abs(date - e.peak.date) <= 60000 * e.sd_total &&
+      Math.abs(date - e.peak.date) <= 60000 * e.sd_partial &&
       SunCalc.getMoonPosition(date, lat, lon).altitude > 0
     )
       return "blood";
@@ -52,17 +52,60 @@ class SkyEvents {
     const { day } = sunlightAt(band, t);
     const moonPhase = SunCalc.getMoonIllumination(clock.currentDate).phase;
     const hours = forecast.day(clock, now);
-    const layers = weatherLayers(settings.weather.value ? hours : [], band);
+    const layers = weatherLayers(settings.weather.value ? hours : []);
     const row = hours[Math.floor(t / 60)];
     let kind = settings.weather.value ? weatherKind(row) : "clear";
+    let shadow;
     if (settings.events.value) {
       const eclipse = this.eclipse(clock, lat, lon, moonPhase, day);
-      if (eclipse) kind = eclipse;
+      if (eclipse) {
+        kind = eclipse;
+        shadow = eclipseShadow(this.eclipseInfo, day, +clock.currentDate);
+      }
       else if (!day && (row?.cloud ?? 0) < 75) {
         if (forecast.auroraAt(clock, lat, lon)) kind = "aurora";
         else if (meteorWindow(clock.currentDate, lat, lon)) kind = "meteors";
       }
     }
-    return { band, bands, t, kind, moonPhase, hours, layers };
+    return { band, bands, t, kind, shadow, moonPhase, hours, windHours: forecast.wind(clock, now), layers, lat, lon };
   }
+}
+
+// Use local contact times. The path angle is illustrative on the small dial.
+function eclipseShadow(e, solar, time) {
+  const peak = solar ? +e.peak.time.date : +e.peak.date;
+  const before = time < peak;
+  const span = solar
+    ? Math.abs((before ? e.partial_begin : e.partial_end).time.date - peak)
+    : e.sd_partial * 60000;
+  const inner = solar
+    ? Math.abs(((before ? e.total_begin : e.total_end)?.time.date ?? peak) - peak)
+    : e.sd_total * 60000;
+  return shadowGeometry(solar, (time - peak) / span, inner / span, e.kind, e.obscuration);
+}
+
+function shadowGeometry(solar, phase, inner, kind, obscuration) {
+  const t = Math.min(1, Math.abs(phase));
+  if (!solar) {
+    const edge = Math.min(1, (1 - t) / (1 - inner));
+    return {phase, amount: skyEase(edge), edge};
+  }
+  // Recover the closest separation of equal apparent discs from the covered area.
+  let offset = 0;
+  if (kind === "partial") {
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 14; i++) {
+      const x = (lo + hi) / 2;
+      const area = 2 * (Math.acos(x) - x * Math.sqrt(1 - x * x)) / Math.PI;
+      if (area > obscuration) lo = x;
+      else hi = x;
+    }
+    offset = lo + hi;
+  }
+  const ratio = kind === "annular" ? Math.sqrt(obscuration) : kind === "total" ? 1.035 : 1;
+  const limit = Math.abs(1 - ratio);
+  const x = t < inner ? limit * t / inner :
+    limit + (Math.sqrt((1 + ratio) ** 2 - offset ** 2) - limit) * (t - inner) / (1 - inner);
+  const amount = obscuration * (1 - skyEase((t - inner) / (1 - inner)));
+  return {phase, amount, x: Math.sign(phase) * x, y: offset, ratio, kind};
 }

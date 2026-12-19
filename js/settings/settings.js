@@ -60,6 +60,7 @@ function Settings()
     option("wind", "Wind ribbons");
     option("weather", "Cloud, rain, fog and snow");
     option("events", "Sky events");
+    option("constellations", "Constellation guides", false);
     option("forecast", "Online forecasts");
     option("shareLocation", "Forecasts for custom coordinates", false);
     new ElementLabel().setupWithLink(parent, "Weather data by ", "Open-Meteo", "https://open-meteo.com/", ". Sends the default Auckland position or enabled custom coordinates rounded to 0.01°.");
