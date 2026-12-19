@@ -2,12 +2,13 @@ function DrawShared()
 {
     this.size = null;
 
-    this.calcOrbitLocation = function(x, y, degrees, radius)
-    {
-        var x = x - y * 2 * radius * Math.cos((degrees-90) * Math.PI / 180);
-        var y = y - y * 2 *-radius * Math.sin((degrees-90) * Math.PI / 180);
-        return {x:x, y:y};
-    }
+    this.angle = (rotation, fraction) => (fraction * 360 - rotation - 90) * Math.PI / 180;
+
+    this.calcOrbitLocation = (x, y, degrees, radius) => {
+        const angle = this.angle(degrees, 0);
+        return {x: x + this.size.height * radius * Math.cos(angle),
+                y: y + this.size.height * radius * Math.sin(angle)};
+    };
 
     this.drawCircGraduation = function(context, x, y, degrees, radius, lineLength, lineWidth, lineColor)
     {
@@ -15,14 +16,19 @@ function DrawShared()
         context.strokeStyle = lineColor;
         let outer = this.calcOrbitLocation(x, y, degrees, radius);
         let inner = this.calcOrbitLocation(x, y, degrees, radius - lineLength);
-        context.stroke(new Path2D(`M ${outer.x} ${outer.y} L ${inner.x} ${inner.y}`));
+        context.beginPath();
+        context.moveTo(outer.x, outer.y);
+        context.lineTo(inner.x, inner.y);
+        context.stroke();
     }
 
     this.drawCircle = function(context, x, y, radius, lineWidth, lineColor)
     {
         context.lineWidth = lineWidth;
         context.strokeStyle = lineColor;
-        return context.stroke(new Path2D(`M ${x}, ${y} m ${-radius * this.size.height}, 0 a ${radius * this.size.height},${radius * this.size.height} 0 1, 1 0, 0.1`));
+        context.beginPath();
+        context.arc(x, y, radius * this.size.height, 0, Math.PI * 2);
+        context.stroke();
     }
 
     this.setSize = function(size)

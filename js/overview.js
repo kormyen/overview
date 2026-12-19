@@ -1,207 +1,85 @@
 "use strict";
 
-function Overview()
-{
-  this.timeData = null;
-  this.moonData = null;
-  this.sunData = null;
-  this.tideData = null;
+function Overview() {
+  const canvas = this.canvas = document.createElement("canvas");
+  canvas.id = "overview";
+  document.body.append(canvas);
+  const ctx = canvas.getContext("2d");
+  const clock = this.timeData = new TimeGregorian(new Date());
+  clock.offset = 0;
+  const moon = new OverviewMoon();
+  const sun = new SunCalcWrapper();
+  const tide = new StormglassWrapper();
+  const shared = new DrawShared();
+  const year = new DrawSun(shared, .46, 2, .02, .01, .005);
+  const earth = new DrawEarth(shared, new DrawSunlight(shared), .25, 2, .02, .01, .005);
+  const lunar = new DrawMoon(shared);
+  const water = new DrawTide(shared);
+  let width, height, ratio, available, input, timer, frame;
 
-  this.canvas = document.createElement("canvas"); 
-  this.canvas.id = "overview";
-  
-  this.size = null;
-
-  const SIZE_REFERENCE = 1024;
-
-  const LINE_WIDTH = 2;
-  const LINE_LENGTH_TINY = 0.005;
-  const LINE_LENGTH_SMALL = 0.0075;
-  const LINE_LENGTH_MEDIUM = 0.01;
-  const LINE_LENGTH_LARGE = 0.02;
-
-  const IRL_MOON_DIAMETER = 3476; // km
-  const IRL_EARTH_DIAMETER = 12742; // km
-  const IRL_EARTH_MOON_RATIO = IRL_MOON_DIAMETER / IRL_EARTH_DIAMETER;
-
-  const SUN_SIZE = 0.46;
-  const EARTH_SIZE = 0.25;
-  const TIDE_SIZE_LOW = 0.35;
-  const TIDE_SIZE_HIGH = 0.45;
-  const MOON_SIZE = EARTH_SIZE / 10;//EARTH_SIZE * IRL_EARTH_MOON_RATIO;
-
-  const MOON_DISTANCE = 0.31; // 0.375;
-
-  this.drawShared = new DrawShared();
-  this.drawSun = new DrawSun(this.drawShared, SUN_SIZE, LINE_WIDTH, LINE_LENGTH_LARGE, LINE_LENGTH_MEDIUM, LINE_LENGTH_TINY);
-  this.drawSunlight = new DrawSunlight(this.drawShared);
-  this.drawEarth = new DrawEarth(this.drawShared, this.drawSunlight, EARTH_SIZE, LINE_WIDTH, LINE_LENGTH_LARGE, LINE_LENGTH_MEDIUM, LINE_LENGTH_TINY);
-  this.drawMoon = new DrawMoon(this.drawShared);
-  this.drawTide = new DrawTide(this.drawShared);
-
-  this.setData = function(timeData, moonData, sunData, tideData)
-  {
-    this.timeData = timeData;
-    this.moonData = moonData;
-    this.sunData = sunData;
-    this.tideData = tideData;
-
-    this.update();
+  function resize() {
+    const panel = state.mode === globals.MODE_SETTINGS ? settings.container.offsetWidth : 0;
+    const space = window.innerWidth - panel || window.innerWidth;
+    if (width === innerWidth && height === innerHeight && ratio === devicePixelRatio && available === space) return;
+    width = innerWidth;
+    height = innerHeight;
+    available = space;
+    ratio = devicePixelRatio;
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    canvas.style.width = width + "px";
+    canvas.style.height = height + "px";
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const size = Math.min(space, height);
+    shared.setSize({height: size});
+    earth.lineWidth = Math.max(1, size / 512);
+    year.setLineWidth(earth.lineWidth);
   }
 
-  this.display = function()
-  {
-    document.body.appendChild(this.canvas);
-  }
-
-  this.startUpdateLoop = function()
-  {
-    this.update();
-    setInterval(() => { this.update(); }, 1000 / settings.targetFps);
-  }
-
-  this.getContext = function()
-  {
-    return this.canvas.getContext('2d');
-  }
-
-  this.changeValue = function(value)
-  {
-    this.timeData.changeValue(value);
-  }
-
-  this.clearCanvas = function()
-  {
-    this.getContext().clearRect(0, 0, this.canvas.width, this.canvas.height);
-  }
-
-  this.drawTellurion = function()
-  {
-    // Shared variables
-    let context = this.getContext();
-    let cx = this.size.width / 2; // center position horizontal
-    if (state.mode == globals.MODE_SETTINGS)
-    {
-      cx = (this.size.width - 400) / 2;
+  const draw = timestamp => {
+    frame = null;
+    const active = input.advance(timestamp);
+    const now = Date.now();
+    clock.update(settings.zone.value || undefined, now);
+    const lat = settings.latitude.value, lon = settings.longitude.value;
+    sun.updateGregorian(clock, lat, lon);
+    const key = settings.tide.value ? settings.stormglassKey.value.trim() : "";
+    if (state.mode !== globals.MODE_SETTINGS) {
+      tide.updateTides(lat, lon, key, now)?.then(this.refresh);
     }
-    let cy = this.size.height / 2; // center position vertical
-    let degreesEarthRotated = this.calcEarthDegreeOffsetShared();
-
-    if (!settings.earthRotate.value)
-    {
-      degreesEarthRotated = 0;
+    const matching = key && tide.key === key && tide.location === [Number(lat), Number(lon)].join(",");
+    const series = matching && tide.result?.covers(+clock.currentDate) ? tide.result : null;
+    const status = tide.status || "";
+    if (settings.tideStatus.textContent !== status) settings.tideStatus.textContent = status;
+    resize();
+    ctx.clearRect(0, 0, width, height);
+    const x = available / 2, y = height / 2;
+    const orbit = settings.earthRotate.value ?
+      -360 * (clock.currentDaysIntoYear - 1 + clock.currentDayPercentage) / clock.currentYearsTotalDays : 0;
+    const rotation = orbit + (settings.midnightTop.value ? 0 : 180);
+    if (series) water.display(ctx, x, y, clock, series, rotation, .35, .45);
+    if (settings.timeOfDay.value) earth.display(ctx, x, y, clock, rotation, sun.result);
+    if (settings.moon.value) {
+      moon.updateGregorian(clock.currentDate);
+      const pos = shared.calcOrbitLocation(x, y, orbit - 360 * moon.currentLuationPercentage, .31);
+      lunar.display(ctx, pos.x, pos.y, .025 * shared.size.height, moon.currentLuationPercentage,
+        orbit, settings.colorSecondary, settings.colorBackground, settings.colorBackground);
     }
+    if (settings.year.value) year.display(ctx, x, y, clock, settings.colorPrimary, settings.colorSecondary, settings.colorTertiary);
+    input.readout(clock, series, active);
+    if (active) this.refresh();
+    else timer = setTimeout(this.refresh, 1000);
+  };
 
-    this.timeData.update(); // HACK: Not sure why this is required here, but this.timeData.currentDate seems invalid otherwise for drawTide it was always noon but minutes updated.
+  this.refresh = () => {
+    clearTimeout(timer);
+    if (!frame && !document.hidden) frame = requestAnimationFrame(draw);
+  };
 
-    if (settings.tide.value && this.tideData.stateDataReady)
-    {
-      this.drawTide.display(context, cx, cy, this.timeData, this.tideData.result, TIDE_SIZE_LOW, TIDE_SIZE_HIGH);
-    }
-
-    // Eath (24h time of day)
-    if (settings.timeOfDay.value)
-    {
-      this.drawEarth.display(context, cx, cy, this.timeData, degreesEarthRotated, this.sunData.result, settings.colorPrimary, settings.colorSecondary, settings.colorBackground);
-    }
-
-    // Moon (synodic month)
-    if (settings.moon.value)
-    {
-      let moonPos = this.drawShared.calcOrbitLocation(cx, cy, degreesEarthRotated -(360 * this.moonData.currentLuationPercentage), MOON_DISTANCE);
-      this.drawMoon.display(context, moonPos.x, moonPos.y, MOON_SIZE * this.size.height, this.moonData.currentLuationPercentage, degreesEarthRotated, settings.colorSecondary, settings.colorBackground, settings.colorBackground);
-    } 
-    
-    // Sun (date of month and month in year)
-    if (settings.year.value)
-    {
-      this.drawSun.display(context, cx, cy, this.timeData, settings.colorPrimary, settings.colorSecondary, settings.colorTertiary);
-    }
-  }
-
-  // This calculates a degree offset representing the rotation of the 24h earth due to orbiting the sun (year date display).
-  this.calcEarthDegreeOffsetShared = function()
-  {
-    let degreesPerDay = 360 / this.timeData.currentYearsTotalDays;
-    let degreesDayCurrent = this.timeData.currentDayPercentage * degreesPerDay;
-    let degreesIntoYearCurrent = degreesPerDay * this.timeData.currentDaysIntoYear;
-
-    let result = 0;
-    result -= degreesIntoYearCurrent; // offset for days into year.
-    result -= degreesDayCurrent; // offset for time-of-day.
-    result += degreesPerDay; // offset to align to date graduations.
-
-    return result;
-  }
-
-  this.update = function()
-  {
-    if (this.timeData != null && this.moonData != null)
-    {
-      this.timeData.update();
-      this.moonData.updateGregorian(this.timeData.currentDate);
-      this.sunData.updateGregorian(this.timeData.currentDate, settings.latitude.value, settings.longitude.value);
-
-      if (settings.tide.value == true)
-      {
-        this.tideData.updateTides(settings.latitude.value, settings.longitude.value);
-      }
-
-      this.setCanvasSize();
-      this.clearCanvas();
-      this.drawTellurion();
-
-      if (state.mode == globals.MODE_SETTINGS)
-      {
-        settings.update();
-      }
-    }
-    else
-    {
-      console.error('Missing data');
-    }
-  }
-
-  this.setCanvasSize = function()
-  {
-    let curSize = 0;
-    // Set responsive (fit to screen) 1:1 resizing.
-    // if (window.innerHeight >= window.innerWidth)
-    // {
-    //   curSize = window.innerWidth;
-    //   this.size = { width:curSize, height:curSize, ratio:window.devicePixelRatio };
-    // } 
-    // else 
-    // {
-    //   curSize = window.innerHeight;
-    //   this.size = { width:curSize, height:curSize, ratio:window.devicePixelRatio };
-    // }
-
-    this.size = { width:window.innerWidth, height:window.innerHeight, ratio:window.devicePixelRatio };
-
-    // Set high DPI canvas, if high devicePixelRatio.
-    this.canvas.width = this.size.width * this.size.ratio;
-    this.canvas.height = this.size.height * this.size.ratio;
-
-    // Set html canvas size as expected.
-    this.canvas.style.width = this.size.width + "px";
-    this.canvas.style.height = this.size.height + "px";
-
-    // Set internal canvas scale as expected.
-    this.getContext().scale(window.devicePixelRatio, window.devicePixelRatio);
-
-    this.drawShared.setSize(this.size);
-    this.drawEarth.setSize(this.size);
-    this.drawTide.setSize(this.size);
-
-    // Set scale adjusted line width to fix the line appearing to be thicker on smaller resolutions
-    let curLineWidth = curSize/SIZE_REFERENCE * LINE_WIDTH;
-    this.drawEarth.setLineWidth(curLineWidth);
-    this.drawSun.setLineWidth(curLineWidth);
-  }
-
-  window.onresize = function(event)
-  {
-    overview.update();
-  }
+  this.start = controls => {
+    input = controls;
+    window.addEventListener("resize", this.refresh);
+    document.addEventListener("visibilitychange", this.refresh);
+    this.refresh();
+  };
 }

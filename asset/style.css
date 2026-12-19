@@ -210,3 +210,86 @@ input:checked + .overview-slider:before {
 .overview-setting-label-link {
   color: var(--color-secondary);
 }
+body { margin: 0; }
+#overview { touch-action: none; cursor: grab; }
+#overview:active { cursor: grabbing; }
+.overview-settings-container {
+  box-sizing: border-box;
+  top: 0;
+  height: 100%;
+  width: min(420px, 100%);
+  overscroll-behavior: contain;
+}
+.overview-button select {
+  max-width: 60%;
+  border: none;
+  background: transparent;
+  color: var(--color-primary);
+  font-size: 16px;
+}
+.overview-setting-label:empty { display: none; }
+.overview-setting-label { flex: 0 0 auto; flex-wrap: wrap; }
+#settingsToggle, #now {
+  border: none;
+  border-radius: 24px;
+  cursor: pointer;
+  color: var(--color-primary);
+  background: var(--color-dark);
+  min-height: 44px;
+}
+#settingsToggle {
+  position: fixed;
+  top: 12px;
+  right: 16px;
+  z-index: 2;
+  width: 44px;
+  display: grid;
+  place-items: center;
+  transition: opacity .3s;
+}
+#settingsToggle svg, #settingsToggle svg *, #travel > div { background: transparent; }
+#settingsToggle.idle[aria-expanded=false]:not(:hover):not(:focus-visible) { opacity: .16; }
+#settingsToggle[aria-expanded=true] svg { display: none; }
+#settingsToggle[aria-expanded=true]::before { content: "\00d7"; font-size: 26px; }
+#travel {
+  z-index: 1;
+  position: fixed;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 94vw;
+  padding: 0 8px;
+  border-radius: 22px;
+  background: rgba(27,32,34,.94);
+  color: var(--color-primary);
+  text-align: center;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+#when { padding: 12px 8px; }
+#tideInfo { white-space: pre-line; line-height: 1.45; padding: 0 8px 10px; font-size: 13px; }
+#now { padding: 0 12px; pointer-events: auto; }
+#now:hover { color: white; }
+:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -3px; }
+@media (max-width: 700px) {
+  .overview-settings-container { width: 100%; }
+  .overview-button { padding: 10px 16px; text-align: left; }
+  .overview-switch { flex-shrink: 0; }
+  .overview-setting-input-text { max-width: 54%; }
+  .overview-setting-label { padding: 0 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+@media (min-aspect-ratio: 7/5) and (min-width: 900px) {
+  #travel {
+    left: 18px;
+    bottom: 18px;
+    transform: none;
+    max-width: min(300px, calc(50vw - 42vh));
+    text-wrap: balance;
+    line-height: 1.5;
+  }
+}

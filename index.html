@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <link rel="stylesheet" href="asset/style.css"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Overview</title>
 
   <script src="js/data/time/timegregorian.js"></script>
@@ -33,6 +34,15 @@
   <div class="overview-settings-container" id="settingsContainer">
   </div>
 
+  <button id="settingsToggle" aria-label="Settings" aria-controls="settingsContainer" aria-expanded="false">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+      <path d="M3 7h5m4 0h9M3 17h9m4 0h5"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="17" r="2"/>
+    </svg>
+  </button>
+  <div id="travel" hidden>
+    <div id="when"></div><div id="tideInfo"></div>
+    <button id="now" hidden>Return to now</button>
+  </div>
   <script type="text/javascript">
     var globals = new Globals();
     var settings = new Settings();
@@ -41,19 +51,10 @@
     var state = new State();
 
     var overview = new Overview();
-    overview.setData(new TimeGregorian(new Date()), new OverviewMoon(), new SunCalcWrapper(), new StormglassWrapper());
-    overview.display();
-    overview.startUpdateLoop();
-
-    var input = new Input(overview.canvas);
-
-    state.setup(input);
+    state.setup();
     settings.setupState();
-
-    overview.canvas.addEventListener("changeValue", function (e)
-    {
-      overview.changeValue(e.detail);
-    });
+    var input = new Input(overview);
+    overview.start(input);
   </script>
 </body>
 </html>

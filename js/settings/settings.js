@@ -53,6 +53,18 @@ function Settings()
     this.geolocation.button.addEventListener("getBrowserGeolocation", this, true);
     this.settings.push(this.geolocation);
 
+    const zone = document.createElement("label");
+    zone.className = "overview-button";
+    zone.textContent = "Time zone";
+    this.zone = document.createElement("select");
+    this.zone.add(new Option("Device time", ""));
+    for (const name of ["UTC", ...(Intl.supportedValuesOf?.("timeZone") || ["Pacific/Auckland"])]) {
+      this.zone.add(new Option(name.replaceAll("_", " "), name));
+    }
+    this.zone.value = localStorage.getItem("settingZone") || "";
+    zone.append(this.zone);
+    parent.append(zone);
+
     // Auto-request browser geolocation if previously enabled
     if (this.geolocation.value)
     {
@@ -65,7 +77,6 @@ function Settings()
 
     this.timeOfDay = new ElementCheckbox();
     this.timeOfDay.setup(this.container, "Show day", "settingTimeOfDay", true);
-    // this.timeOfDay.button.addEventListener("settingChecked", this, true);
     this.settings.push(this.timeOfDay);
 
     this.timeHand = new ElementCheckbox();
@@ -74,13 +85,10 @@ function Settings()
 
     this.earthRotate = new ElementCheckbox();
     this.earthRotate.setup(this.container, "Rotation", "settingEarthRotate", false);
-    // this.earthRotate.button.addEventListener("settingChecked", this, true);
-    this.earthRotate.hide();
     this.settings.push(this.earthRotate);
 
     this.midnightTop = new ElementCheckbox();
     this.midnightTop.setup(this.container, "Midnight Top", "settingMidnightTop", true);
-    this.midnightTop.hide();
     this.settings.push(this.midnightTop);
 
     this.sunBands = new ElementCheckbox();
@@ -142,7 +150,14 @@ function Settings()
 
     this.stormglassKey = new ElementText();
     this.stormglassKey.setup(this.container, "Stormglass API key", "settingStormglassKey", globals.DEFAULT_API_KEY);
+    this.stormglassKey.input.type = "password";
+    this.stormglassKey.input.placeholder = globals.DEFAULT_API_KEY;
+    if (this.stormglassKey.value === globals.DEFAULT_API_KEY) this.stormglassKey.setValue("");
+    this.stormglassKey.defaultValue = "";
     this.settings.push(this.stormglassKey);
+    this.tideStatus = document.createElement("span");
+    this.tideStatus.className = "overview-setting-label";
+    parent.append(this.tideStatus);
 
     this.tide = new ElementCheckbox();
     this.tide.setup(this.container, "Show Tide", "settingShowTide", true);
@@ -157,26 +172,16 @@ function Settings()
     let resetButton = new ElementButton();
     resetButton.setup(this.container, "RESET", ()=>{ this.resetDefaults(); });
 
-    // VISUAL
-    this.targetFps = 60;
-
     // SETUP
     this.hideSettings();
   }
 
   this.update = function()
   {
-    if (this.stormglassKey.input.value != globals.DEFAULT_API_KEY 
-      && this.stormglassKey.input.value != null)
-    {
-      this.tide.show();
-    }
-    else
-    {
-      this.tide.hide();
-    }
+    if (this.stormglassKey.input.value.trim()) this.tide.show();
+    else this.tide.hide();
   }
-  
+
   this.setupState = function()
   {
     window.addEventListener(globals.MODE_TELLURION, this, true);
@@ -212,55 +217,18 @@ function Settings()
 
   this.requestBrowserGeolocation = function()
   {
-    // Check permission status first before requesting position
-    navigator.permissions.query({ name: "geolocation" }).then((result) => {
-      if (result.state === "granted")
-      {
-        console.log("Permission already granted, get position without prompting");
-        // Permission already granted, get position without prompting
-        navigator.geolocation.getCurrentPosition(
-          (position) => {
-            this.latitude.setValue(position.coords.latitude);
-            this.latitude.save();
-            this.longitude.setValue(position.coords.longitude);
-            this.longitude.save();
-            console.log("Geolocation enabled: " + position.coords.latitude + ", " + position.coords.longitude);
-          },
-          (error) => {
-            console.error("Geolocation error: " + error.message);
-            this.geolocation.setValue(false);
-            this.geolocation.save();
-          }
-        );
-      }
-      else if (result.state === "prompt")
-      {
-        console.log("Permission not yet decided, prompt the user");
-        // Permission not yet decided, prompt the user
-        if (navigator.geolocation)
-        {
-          navigator.geolocation.getCurrentPosition(
-            (position) => {
-              this.latitude.setValue(position.coords.latitude);
-              this.latitude.save();
-              this.longitude.setValue(position.coords.longitude);
-              this.longitude.save();
-              console.log("Geolocation enabled: " + position.coords.latitude + ", " + position.coords.longitude);
-            },
-            (error) => {
-              console.error("Geolocation error: " + error.message);
-              this.geolocation.setValue(false);
-              this.geolocation.save();
-            }
-          );
-        }
-      }
-      else if (result.state === "denied")
-      {
-        console.error("Geolocation permission denied");
-        this.geolocation.setValue(false);
-      }
-    });
+    const failed = () => {
+      this.geolocation.setValue(false);
+      this.geolocation.save();
+    };
+    if (!navigator.geolocation) return failed();
+    navigator.geolocation.getCurrentPosition(({coords}) => {
+      if (!this.geolocation.value) return;
+      this.latitude.setValue(coords.latitude);
+      this.longitude.setValue(coords.longitude);
+      this.latitude.save();
+      this.longitude.save();
+    }, failed);
   }
 
   this.hideSettings = function()
@@ -271,38 +239,12 @@ function Settings()
   {
     this.container.style.display = "flex";
     
-    if (this.timeOfDay.value)
-    {
-      // this.earthRotate.show();
-      // this.midnightTop.show();
-      this.sunBands.show();
-      this.earthOutline.show();
-      this.graduationMinimal.show();
-      this.graduationHighlight.show();
-      this.graduationSunlight.show();
-      this.graduationRiseSetDisplay.show();
+    for (const field of [this.timeHand, this.earthRotate, this.midnightTop, this.sunBands,
+      this.earthOutline, this.graduationMinimal, this.graduationHighlight,
+      this.graduationSunlight, this.graduationRiseSetDisplay]) {
+      if (this.timeOfDay.value) field.show();
+      else field.hide();
     }
-    else
-    {
-      // this.earthRotate.hide();
-      // this.midnightTop.hide();
-      this.sunBands.hide();
-      this.earthOutline.hide();
-      this.graduationMinimal.hide();
-      this.graduationHighlight.hide();
-      this.graduationSunlight.hide();
-      this.graduationRiseSetDisplay.hide();
-    }
-
-    // if (this.earthRotate.value)
-    // {
-    //   this.midnightTop.setValue(false);
-    //   this.midnightTop.hide();
-    // }
-    // else if (this.timeOfDay.value)
-    // {
-    //   this.midnightTop.show();
-    // }
   }
 
   this.saveSettings = function()
@@ -311,7 +253,7 @@ function Settings()
     {
       this.settings[i].save();      
     }
-    console.log("Settings saved!");
+    localStorage.setItem("settingZone", this.zone.value);
   }
 
   this.resetDefaults = function()
@@ -331,6 +273,7 @@ function Settings()
         }
       }
     }
+    this.zone.value = "";
     this.saveSettings();
   }
 }

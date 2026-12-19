@@ -8,9 +8,17 @@ A digital [tellurion](https://en.wikipedia.org/wiki/Tellurion).
 
 [**Live web version here**](https://overview-psi.vercel.app/)
 
-- Drag left and right to time travel.
-- Press ESC for settings.
+- Drag left or right to travel through time. Hold further from the starting point to move faster.
+- Tap or click for the date, time and upcoming tides. Double-click, press Space or choose **Return to now** to reset.
+- Press Escape or use the top-right button for settings. Choose a time zone to match remote coordinates. The default follows your device.
+- Enable **Time Hand** to show a triangular time marker.
 - Add a (free) [Stormglass](https://stormglass.io/) API key to enable tide visuals.
+
+The tide dot shows the interpolated height between Stormglass extremes. The outline blends adjacent days opposite the marker to close the curve. A dashed outline and times marked with ≈ indicate estimates outside forecast coverage, based on average intervals and heights for up to a year either side. These are illustrative and unsuitable for navigation. API keys and forecasts are saved in this browser.
+
+## Tests
+
+Run `node --test tests/overview.test.cjs` with Node.js 22 or newer. Tests use simulated tide data and require no API key.
 
 ## Abstract
 
@@ -42,6 +50,19 @@ This is a 24h clock face design that more literally references the origins of ho
 > Source: [Wikipedia: Overview Effect](https://en.wikipedia.org/wiki/Overview_effect)
 
 ## Changelog
+
+#### 3.3 &mdash; Interaction
+
+- Touch and mouse time travel, temporary readout, return to now, responsive settings and a triangular time hand.
+- Height-based tide curve, current level and next high and low tides.
+
+#### 3.2 &mdash; Rendering
+
+- Animate during interaction and update once per second while idle. Reuse the canvas, calendar, solar events and tide data.
+
+#### 3.1 &mdash; Accuracy
+
+- Correct daylight saving, sunlight orientation, tide timestamps, forecast expiry and location changes.
 
 #### 3.0 &mdash; Tide 2026-01-23
 

@@ -42,6 +42,7 @@ function ElementText()
 
         let input = document.createElement("input");
         input.type = "text";
+        input.setAttribute("aria-label", labelText);
         input.classList.add("overview-setting-input-text");
         input.value = value;
 

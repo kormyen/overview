@@ -1,152 +1,141 @@
 "use strict";
 
-function Input(canvas)
-{  
-  this.mouse = { x: 0, y: 0, down: false }
-  this.mouseDown = { x: 0, y: 0 }
-  this.mouseChangeValue = 0;
-  this.sendValue = 0;
-  this.escapePressed = false;
+function Input(view) {
+  const {canvas, timeData} = view;
+  const toggle = document.getElementById("settingsToggle");
+  const travel = document.getElementById("travel");
+  const when = document.getElementById("when");
+  const info = document.getElementById("tideInfo");
+  const now = document.getElementById("now");
+  let pointer, start, speed = 0, last = 0, revealUntil = 0, fade;
+  let dateFormat, timeFormat, zone;
 
-  const eventSettingsToggled = new CustomEvent("settingsToggled");
+  function reveal() {
+    toggle.classList.remove("idle");
+    clearTimeout(fade);
+    fade = setTimeout(() => toggle.classList.add("idle"), 3200);
+  }
+  window.addEventListener("pointermove", reveal);
+  window.addEventListener("pointerdown", reveal);
+  reveal();
 
-  window.addEventListener('mousemove', ev => this.mouseMove(ev), false);
-  window.addEventListener('touchmove', ev => this.mouseMove(ev), false);
-
-  window.addEventListener('mousedown', ev => this.mouseDown(ev), false);
-  window.addEventListener('touchstart', ev => this.mouseDown(ev), false);
-
-  window.addEventListener('mouseup', ev => this.mouseUp(ev), false);
-  window.addEventListener('touchup',  ev => this.mouseUp(ev), false);
-  window.addEventListener('touchend',  ev => this.mouseUp(ev), false);
-  window.addEventListener('touchcancel',  ev => this.mouseUp(ev), false);
-
-  window.addEventListener("keydown", ev => this.toggleSettings(ev), false);
-  window.addEventListener("keyup", ev => this.keyUp(ev), false);
-
-  setInterval(() => { this.update(); }, 1000 / settings.targetFps);
-
-  this.isMouseOverSettings = function()
-  {
-    if (state.mode !== globals.MODE_SETTINGS) {
-      return false;
-    }
-    
-    const settingsPanel = document.getElementById('settingsContainer');
-    if (!settingsPanel) {
-      return false;
-    }
-    
-    const rect = settingsPanel.getBoundingClientRect();
-    return this.mouse.x >= rect.left && 
-           this.mouse.x <= rect.right && 
-           this.mouse.y >= rect.top && 
-           this.mouse.y <= rect.bottom;
+  function stop() {
+    pointer = undefined;
+    speed = 0;
   }
 
-  this.update = function()
-  {
-    if (this.mouse.down)
-    {
-      this.sendEvent();
-    }
-    else if (this.sendValue != 0 && this.sendValue)
-    {
-      this.sendValue *= 0.925;
-      if (Math.abs(this.sendValue) <= 0.01)
-      {
-        this.sendValue = 0;
-      }
-      this.sendEvent();
-    }
+  function toggleSettings() {
+    stop();
+    document.activeElement.blur();
+    window.dispatchEvent(new CustomEvent("settingsToggled"));
+    const open = state.mode === globals.MODE_SETTINGS;
+    toggle.setAttribute("aria-expanded", open);
+    toggle.setAttribute("aria-label", open ? "Close settings" : "Settings");
+    settings.update();
+    toggle.blur();
+    view.refresh();
+    reveal();
   }
 
-  this.sendEvent = function()
-  {
-    let evt = new CustomEvent('changeValue', { detail:this.setupValue(this.sendValue) });
-    canvas.dispatchEvent(evt);
+  function reset() {
+    stop();
+    timeData.offset = 0;
+    revealUntil = 0;
+    view.refresh();
   }
 
-  this.setupValue = function(value)
-  {
-    let sign = Math.sign(value);
-    return value * value * sign;
-  }
-
-  this.mouseMove = function(event)
-  {
-    event.preventDefault();
-    this.mouse.x = event.pageX;
-    this.mouse.y = event.pageY;
-    if (event.touches && event.touches.length > 0)
-    {
-      this.mouse.x = event.touches[0].pageX;
-      this.mouse.y = event.touches[0].pageY;
-    }
-
-    this.mouseChangeValue = (this.mouse.x - this.mouseDown.x);
-    if (this.mouse.down)
-    {
-      this.sendValue = this.mouseChangeValue;
-    }
-  }
-
-  this.mouseDown = function(event)
-  {
-    if (!this.isMouseOverSettings())
-    {
+  toggle.addEventListener("click", toggleSettings);
+  settings.container.addEventListener("click", () => {
+    settings.showSettings();
+    settings.update();
+    view.refresh();
+  });
+  settings.container.addEventListener("input", () => {
+    settings.update();
+    view.refresh();
+  });
+  now.addEventListener("click", reset);
+  canvas.addEventListener("dblclick", reset);
+  window.addEventListener("keydown", event => {
+    if (event.repeat) return;
+    if (event.key === "Escape") toggleSettings();
+    if (event.code === "Space" && state.mode !== globals.MODE_SETTINGS &&
+        !event.target.closest("button,input,select")) {
       event.preventDefault();
+      reset();
+    }
+  });
 
-      // TOUCH
-      if (event.touches && event.touches.length > 0)
-      {
-        this.setMouseDownValues(event.touches[0].pageX, event.touches[0].pageY);
+  canvas.addEventListener("pointerdown", event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    canvas.setPointerCapture(event.pointerId);
+    pointer = event.pointerId;
+    start = event.clientX;
+    speed = 0;
+    last = performance.now();
+    view.refresh();
+  });
+  canvas.addEventListener("pointermove", event => {
+    if (event.pointerId !== pointer) return;
+    const distance = event.clientX - start;
+    speed = Math.abs(distance) < 3 ? 0 : distance * Math.abs(distance) * 3.6;
+  });
+  canvas.addEventListener("pointerup", event => {
+    if (event.pointerId === pointer) {
+      pointer = undefined;
+      revealUntil = performance.now() + 3500;
+      view.refresh();
+    }
+  });
+  canvas.addEventListener("pointercancel", stop);
+  window.addEventListener("blur", stop);
+
+  this.advance = timestamp => {
+    const delta = Math.max(0, Math.min(50, timestamp - last));
+    last = timestamp;
+    if (speed) {
+      // Keep fast, sustained scrubbing inside the supported calendar.
+      const realTime = Date.now();
+      const next = realTime + Math.round(timeData.offset + speed * delta);
+      timeData.offset = Math.max(Date.UTC(1000, 0), Math.min(Date.UTC(9999, 0), next)) - realTime;
+      revealUntil = timestamp + 3500;
+      if (pointer === undefined) {
+        speed *= Math.exp(-delta / 215);
+        if (Math.abs(speed) < .4) speed = 0;
       }
-
-      // MOUSE
-      switch (event.which) {
-        case 1:
-            // Left Mouse button pressed.
-            this.setMouseDownValues(event.pageX, event.pageY);
-            break;
-        default:
-            // Other
-            break;
-      }
     }
-  }
+    return pointer !== undefined || speed !== 0;
+  };
 
-  this.setMouseDownValues = function(x, y)
-  {
-    this.mouse.down = true;
-    this.mouseDown.x = x;
-    this.mouseDown.y = y;
-    this.mouse.x = x;
-    this.mouse.y = y;
-    this.mouseChangeValue = (this.mouse.x - this.mouseDown.x);
-    this.sendValue = this.mouseChangeValue;
-  }
-  
-  this.mouseUp = function(event)
-  {
-    event.preventDefault();
-    this.mouse.down = false;
-  }
-
-  this.toggleSettings = function(event)
-  {
-    if (event.key == "Escape" && !this.escapePressed)
-    {
-      this.escapePressed = true;
-      window.dispatchEvent(eventSettingsToggled);
+  this.readout = (clock, series, active) => {
+    const show = active || performance.now() < revealUntil;
+    travel.hidden = state.mode === globals.MODE_SETTINGS || (!show && !clock.offset);
+    if (travel.hidden) return;
+    now.hidden = !clock.offset;
+    when.hidden = !show;
+    info.hidden = !show || !series;
+    if (!show) return;
+    if (!dateFormat || zone !== clock.zone) {
+      zone = clock.zone;
+      dateFormat = new Intl.DateTimeFormat("en-NZ", {timeZone: zone, dateStyle: "medium", timeStyle: "short"});
+      timeFormat = new Intl.DateTimeFormat("en-NZ", {timeZone: zone, weekday: "short", hour: "numeric", minute: "2-digit"});
     }
-  }
-
-  this.keyUp = function(event)
-  {
-    if (event.key == "Escape")
-    {
-      this.escapePressed = false;
+    const minutes = Math.floor(Math.abs(clock.offset) / 60000);
+    const offset = [Math.floor(minutes / 1440) + "d", Math.floor(minutes / 60) % 24 + "h", minutes % 60 + "m"]
+      .filter(s => !s.startsWith("0")).join(" ") || "<1m";
+    when.textContent = dateFormat.format(clock.currentDate) + (clock.offset ?
+      "  ·  " + (clock.offset < 0 ? "−" : "+") + offset : "");
+    if (!series) return;
+    const t = +clock.currentDate;
+    const label = series.estimated(t) ? "Estimated tide" : "Tide forecast";
+    const lines = [label + " " + series.height(t).toFixed(2) + " m"];
+    const seen = new Set();
+    for (let i = series.next(t); seen.size < 2; i++) {
+      const event = series.event(i);
+      if (seen.has(event.type)) continue;
+      seen.add(event.type);
+      lines.push((event.estimated ? "≈ " : "") + (event.type === "high" ? "High " : "Low ") + timeFormat.format(event.time));
     }
-  }
+    info.textContent = lines[0] + "\n" + lines.slice(1).join("  \u00b7  ");
+  };
 }
