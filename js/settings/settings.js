@@ -29,6 +29,45 @@ function Settings()
     let titleSettings = new ElementH1();
     titleSettings.setup(this.container, "Settings");
 
+    const option = (name, label, initial = true) => {
+      const box = this[name] = new ElementCheckbox();
+      box.setup(parent, label, "sky-" + name, initial);
+      this.settings.push(box);
+    };
+    option("sky", "Weather dial");
+    const examples = document.createElement("label");
+    examples.className = "overview-button";
+    examples.textContent = "Preview";
+    this.sample = document.createElement("select");
+    this.sample.add(new Option("Live clock", ""));
+    SKY_EXAMPLES.forEach((name, i) => this.sample.add(new Option(name, String(i))));
+    examples.append(this.sample);
+    parent.append(examples);
+    this.sample.disabled = !this.sky.value;
+    const brightness = document.createElement("label");
+    brightness.className = "overview-button";
+    const amount = document.createElement("span");
+    this.glow = document.createElement("input");
+    this.glow.type = "range";
+    this.glow.max = "200";
+    this.glow.step = "5";
+    this.glow.value = localStorage.getItem("sky-glow") ?? "150";
+    this.glow.oninput = () => amount.textContent = "Glow " + this.glow.value + "%";
+    this.glow.oninput();
+    brightness.append(amount, this.glow);
+    parent.append(brightness);
+    option("nearby", "Nearby hour marks only");
+    option("wind", "Wind ribbons");
+    option("weather", "Cloud, rain, fog and snow");
+    option("events", "Sky events");
+    option("forecast", "Online forecasts");
+    option("shareLocation", "Forecasts for custom coordinates", false);
+    new ElementLabel().setupWithLink(parent, "Weather data by ", "Open-Meteo", "https://open-meteo.com/", ". Sends the default Auckland position or enabled custom coordinates rounded to 0.01°.");
+    new ElementLabel().setupWithLink(parent, "Aurora forecast by ", "NOAA SWPC", "https://www.swpc.noaa.gov/products/aurora-30-minute-forecast", ". Location checked on this device.");
+    this.weatherStatus = document.createElement("div");
+    this.weatherStatus.className = "overview-setting-label";
+    parent.append(this.weatherStatus);
+
     // GEOLOCATION
     let titleGeolocation = new ElementH2();
     titleGeolocation.setup(this.container, "Geolocation");
@@ -88,7 +127,7 @@ function Settings()
     this.settings.push(this.earthRotate);
 
     this.midnightTop = new ElementCheckbox();
-    this.midnightTop.setup(this.container, "Midnight Top", "settingMidnightTop", true);
+    this.midnightTop.setup(this.container, "Midnight Top", "settingMidnightTop", false);
     this.settings.push(this.midnightTop);
 
     this.sunBands = new ElementCheckbox();
@@ -178,6 +217,8 @@ function Settings()
 
   this.update = function()
   {
+    this.sample.disabled = !this.sky.value;
+    if (!this.sky.value) this.sample.value = "";
     if (this.stormglassKey.input.value.trim()) this.tide.show();
     else this.tide.hide();
   }
@@ -242,7 +283,7 @@ function Settings()
     for (const field of [this.timeHand, this.earthRotate, this.midnightTop, this.sunBands,
       this.earthOutline, this.graduationMinimal, this.graduationHighlight,
       this.graduationSunlight, this.graduationRiseSetDisplay]) {
-      if (this.timeOfDay.value) field.show();
+      if (this.timeOfDay.value && !(this.sky.value && field === this.timeHand)) field.show();
       else field.hide();
     }
   }
@@ -253,6 +294,7 @@ function Settings()
     {
       this.settings[i].save();      
     }
+    localStorage.setItem("sky-glow", this.glow.value);
     localStorage.setItem("settingZone", this.zone.value);
   }
 
@@ -274,6 +316,9 @@ function Settings()
       }
     }
     this.zone.value = "";
+    this.glow.value = "150";
+    this.glow.oninput();
+    this.sample.value = "";
     this.saveSettings();
   }
 }

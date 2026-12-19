@@ -28,6 +28,12 @@
   <script src="js/settings/elementH2.js"></script>
   <script src="js/settings/elementLabel.js"></script>
   <script src="js/input.js"></script>
+  <script src="js/lib/astronomy.browser.min.js"></script>
+  <script src="js/data/weather/forecast.js"></script>
+  <script src="js/data/weather/scenes.js"></script>
+  <script src="js/data/weather/events.js"></script>
+  <script src="js/draw/weather.js"></script>
+  <script src="js/draw/sky.js"></script>
   <script src="js/overview.js"></script>
 </head>
 <body>  
@@ -39,8 +45,9 @@
       <path d="M3 7h5m4 0h9M3 17h9m4 0h5"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="17" r="2"/>
     </svg>
   </button>
+  <button id="exitPreview" hidden></button>
   <div id="travel" hidden>
-    <div id="when"></div><div id="tideInfo"></div>
+    <div id="when"></div><div id="weatherInfo"></div><div id="tideInfo"></div>
     <button id="now" hidden>Return to now</button>
   </div>
   <script type="text/javascript">

@@ -228,7 +228,8 @@ body { margin: 0; }
   font-size: 16px;
 }
 .overview-setting-label:empty { display: none; }
-.overview-setting-label { flex: 0 0 auto; flex-wrap: wrap; }
+.overview-setting-label { flex: 0 0 auto; line-height: 1.4; color: #bbc3c5; }
+.overview-setting-label:not(:empty):not([hidden]) { display: block; }
 #settingsToggle, #now {
   border: none;
   border-radius: 24px;
@@ -293,3 +294,24 @@ body { margin: 0; }
     line-height: 1.5;
   }
 }
+
+#weatherInfo:not(:empty) { padding: 0 8px 10px; }
+#weatherInfo { white-space: pre-line; }
+#exitPreview {
+  position: fixed;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  background: rgba(13,24,43,.85);
+  color: white;
+  border: 0;
+  border-radius: 20px;
+  padding: 10px 16px;
+  cursor: pointer;
+  width: max-content;
+  max-width: 94vw;
+}
+.overview-button span:not(.overview-slider) { background: transparent; }
+.overview-button input[type=range] { max-width: 50%; accent-color: #9ed8cb; }
+.overview-button option { color: var(--color-highlight); }

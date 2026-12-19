@@ -11,14 +11,27 @@ A digital [tellurion](https://en.wikipedia.org/wiki/Tellurion).
 - Drag left or right to travel through time. Hold further from the starting point to move faster.
 - Tap or click for the date, time and upcoming tides. Double-click, press Space or choose **Return to now** to reset.
 - Press Escape or use the top-right button for settings. Choose a time zone to match remote coordinates. The default follows your device.
-- Enable **Time Hand** to show a triangular time marker.
+- Open **Settings → Preview** to try 15 examples. Close Settings to see the full screen. Select **Back to live** to exit.
+- Turn off **Weather dial** to use the original clock and its optional **Time Hand**.
 - Add a (free) [Stormglass](https://stormglass.io/) API key to enable tide visuals.
 
-The tide dot shows the interpolated height between Stormglass extremes. The outline blends adjacent days opposite the marker to close the curve. A dashed outline and times marked with ≈ indicate estimates outside forecast coverage, based on average intervals and heights for up to a year either side. These are illustrative and unsuitable for navigation. API keys and forecasts are saved in this browser.
+## Weather dial
+
+The Sun or the phase of the Moon marks the time on a fixed 24-hour dial. Noon is at the top by default. The gold arc runs from sunrise to sunset. The nearest marks show hours and the smaller marks show quarters of an hour. The default glow is 150%.
+
+Each inner ribbon points downwind. Longer ribbons indicate stronger winds. Weak winds fade out. The current hour is gold. Tap the dial for wind speed in knots, direction **from** in degrees and hourly rain. More rain gives more drops with a small increase in size. Two lightning bolts mark the first and last boundaries of a forecast storm.
+
+[Open-Meteo](https://open-meteo.com/en/docs) supplies hourly forecasts. The app requests the default Auckland position. For other locations, enable **Forecasts for custom coordinates**. The app rounds coordinates to 0.01° before transmission to Open-Meteo. Turn off **Online forecasts** to stop both weather and aurora requests. These forecasts stay in memory. Outside coverage, the clock omits missing data.
+
+The app checks the global [NOAA aurora forecast](https://www.swpc.noaa.gov/products/aurora-30-minute-forecast) locally. Aurora, possible rainbows and the Perseid and Geminid peak periods are indications only. [Astronomy Engine](https://github.com/cosinekitty/astronomy) calculates local solar eclipse contacts and total lunar eclipse times. Samples use illustrative conditions and tides with Auckland Airport wind data from the [IEM archive](https://mesonet.agron.iastate.edu/request/download.phtml).
+
+## Tides
+
+The weather dial shows the tide outside the clock. The line fades out in the bottom 30% of the tide range. On the original clock, the tide dot shows the interpolated height between Stormglass extremes. The outline blends adjacent days opposite the marker to close the curve. A dashed outline and times marked with ≈ indicate estimates outside forecast coverage, based on average intervals and heights for up to a year either side. These are illustrative and unsuitable for navigation. Stormglass keys and tide forecasts are saved in this browser.
 
 ## Tests
 
-Run `node --test tests/overview.test.cjs` with Node.js 22 or newer. Tests use simulated tide data and require no API key.
+Run `node --test tests/*.cjs` with Node.js 22 or newer. Tests use simulated tide data and require no API key.
 
 ## Abstract
 

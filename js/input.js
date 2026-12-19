@@ -5,6 +5,7 @@ function Input(view) {
   const toggle = document.getElementById("settingsToggle");
   const travel = document.getElementById("travel");
   const when = document.getElementById("when");
+  const weather = document.getElementById("weatherInfo");
   const info = document.getElementById("tideInfo");
   const now = document.getElementById("now");
   let pointer, start, speed = 0, last = 0, revealUntil = 0, fade;
@@ -39,6 +40,7 @@ function Input(view) {
 
   function reset() {
     stop();
+    settings.sample.value = "";
     timeData.offset = 0;
     revealUntil = 0;
     view.refresh();
@@ -46,6 +48,12 @@ function Input(view) {
 
   toggle.addEventListener("click", toggleSettings);
   settings.container.addEventListener("click", () => {
+    settings.showSettings();
+    settings.update();
+    view.refresh();
+  });
+  // Checkbox changes are committed after the browser dispatches the click.
+  settings.container.addEventListener("change", () => {
     settings.showSettings();
     settings.update();
     view.refresh();
@@ -67,6 +75,7 @@ function Input(view) {
   });
 
   canvas.addEventListener("pointerdown", event => {
+    if (settings.sample.value) return;
     if (!event.isPrimary || event.button !== 0) return;
     canvas.setPointerCapture(event.pointerId);
     pointer = event.pointerId;
@@ -107,9 +116,9 @@ function Input(view) {
     return pointer !== undefined || speed !== 0;
   };
 
-  this.readout = (clock, series, active) => {
+  this.readout = (clock, series, active, scene) => {
     const show = active || performance.now() < revealUntil;
-    travel.hidden = state.mode === globals.MODE_SETTINGS || (!show && !clock.offset);
+    travel.hidden = scene?.example || state.mode === globals.MODE_SETTINGS || (!show && !clock.offset);
     if (travel.hidden) return;
     now.hidden = !clock.offset;
     when.hidden = !show;
@@ -125,6 +134,17 @@ function Input(view) {
       .filter(s => !s.startsWith("0")).join(" ") || "<1m";
     when.textContent = dateFormat.format(clock.currentDate) + (clock.offset ?
       "  ·  " + (clock.offset < 0 ? "−" : "+") + offset : "");
+    const conditions = [];
+    const row = scene?.hours[Math.floor(scene.t / 60)];
+    if (scene && !row && settings.forecast.value) conditions.push("No hourly weather data");
+    if (row && settings.wind.value && row.speed != null && row.from != null)
+      conditions.push("Wind from " + row.from + "° · " + row.speed + " kn");
+    if (row && settings.weather.value && row.rain != null)
+      conditions.push("Rain " + row.rain + " mm/h");
+    const event = {aurora: "Aurora forecast", meteors: "Meteor shower season", eclipse: "Solar eclipse", blood: "Total lunar eclipse"}[scene?.kind];
+    if (event) conditions.push(event);
+    if (scene?.layers.rainbows?.some(t => Math.abs(scene.t-t)<15)) conditions.push("Possible rainbow");
+    weather.textContent = conditions.join(" · ");
     if (!series) return;
     const t = +clock.currentDate;
     const label = series.estimated(t) ? "Estimated tide" : "Tide forecast";

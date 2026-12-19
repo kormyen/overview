@@ -1,0 +1,136 @@
+"use strict";
+
+function sunlightAt(band, minute) {
+  if (band.missing) return { day: band.full, distance: band.full ? 720 : -720, edge: 0 };
+  const rise = band.rise * 1440,
+    set = band.set * 1440;
+  const day = (minute - rise + 1440) % 1440 < (set - rise + 1440) % 1440;
+  const delta = (m) => Math.abs(((minute - m + 2160) % 1440) - 720);
+  const edge = delta(rise) < delta(set) ? rise : set;
+  return { day, distance: (day ? 1 : -1) * delta(edge), edge };
+}
+
+function weatherKind(row) {
+  if (!row) return "clear";
+  if (row.code >= 95) return "storm";
+  if (row.snow > 0 || [71, 73, 75, 77, 85, 86].includes(row.code)) return "snow";
+  if (row.rain > 0) return "rain";
+  if ([45, 48].includes(row.code)) return "fog";
+  return row.cloud >= 25 ? "cloud" : "clear";
+}
+
+function weatherLayers(hours, band) {
+  const layers = { clouds: [], rain: [], snow: [], fog: [], storms: [], rainbows: [] };
+  for (let h = 0; h < 24; h++) {
+    const row = hours[h];
+    if (!row) continue;
+    const start = h * 60,
+      end = start + 60,
+      kind = weatherKind(row);
+    if (row.cloud >= 15) layers.clouds.push([start, end, row.cloud / 100, kind === "storm"]);
+    if (row.rain > 0) layers.rain.push([start, end, row.rain]);
+    if (kind === "snow") layers.snow.push([start, end, row.snow || 0.1]);
+    if (kind === "fog") layers.fog.push([start, end]);
+    if (kind === "storm") {
+      const prev = layers.storms.at(-1);
+      if (prev?.[1] === start) prev[1] = end;
+      else layers.storms.push([start, end]);
+    }
+    // A brief clearing after rain is a possibility, not a sighting.
+    if (
+      hours[h - 1]?.rain > 0 &&
+      row.rain === 0 &&
+      row.cloud != null &&
+      row.cloud < 50 &&
+      sunlightAt(band, start + 15).day
+    )
+      layers.rainbows.push(start + 15);
+  }
+  return layers;
+}
+
+// Illustrations are deliberately separate from the live forecast and local time.
+const SKY_EXAMPLES = [
+  "Clear",
+  "Partly cloudy",
+  "Fog",
+  "Light rain · 0.5 mm/h",
+  "Rain · 3 mm/h",
+  "Heavy rain · 12 mm/h",
+  "Thunderstorm",
+  "Snow",
+  "Rainbow",
+  "Twilight",
+  "Aurora",
+  "Meteor shower",
+  "Blood Moon",
+  "Solar eclipse",
+  "Clear night"
+];
+// Auckland Airport NZAA, 3, 18, 22 and 24 January 2026 NZDT. IEM METAR archive.
+// prettier-ignore
+const EXAMPLE_WINDS=[
+  [[120,7],[80,6],[60,5],[40,3],[30,2],[350,3],[320,4],[30,2],[360,1],[270,2],[290,3],[200,4],[210,5],[210,5],[220,7],[240,12],[210,13],[200,13],[210,10],[180,6],[170,6],[170,7],[130,8],[100,10]],
+  [[70,9],[80,6],[110,9],[120,13],[120,13],[120,11],[90,9],[150,6],[130,8],[120,15],[120,18],[100,14],[100,13],[120,14],[110,16],[100,14],[120,14],[100,12],[110,12],[110,16],[100,10],[90,8],[100,8],[110,10]],
+  [[30,9],[30,9],[50,7],[310,4],[200,6],[230,8],[270,14],[260,20],[260,22],[260,20],[260,17],[260,12],[250,20],[270,19],[270,18],[260,20],[260,21],[260,23],[250,21],[260,19],[260,17],[260,17],[260,19],[260,17]],
+  [[290,9],[260,17],[250,17],[260,25],[280,18],[270,16],[280,19],[270,22],[270,25],[270,26],[280,23],[280,20],[270,27],[260,30],[270,27],[260,28],[260,32],[260,25],[260,24],[260,24],[260,23],[250,17],[260,20],[270,19]]
+];
+
+function exampleScene(index) {
+  const day = [3, 1, 0, 2, 2, 2, 3, 0, 1, 3, 0, 0, 0, 2, 2][index];
+  const t = [683, 831, 420, 925, 925, 925, 1090, 495, 985, 1264, 1395, 92, 1338, 753, 1382][index];
+  const [rise, set] = [
+    [367, 1245],
+    [381, 1243],
+    [386, 1241],
+    [388, 1240]
+  ][day];
+  const band = { rise: rise / 1440, set: set / 1440 };
+  const hours = EXAMPLE_WINDS[day].map(([from, speed]) => ({ from, speed }));
+  const layers = weatherLayers(hours, band);
+  const kind = [
+    "clear",
+    "cloud",
+    "fog",
+    "rain",
+    "rain",
+    "rain",
+    "storm",
+    "snow",
+    "rainbow",
+    "clear",
+    "aurora",
+    "meteors",
+    "blood",
+    "eclipse",
+    "clear"
+  ][index];
+  if (kind === "cloud")
+    layers.clouds = [
+      [341, 679, 0.85],
+      [735, 1061, 0.8],
+      [1057, 1173, 0.42]
+    ];
+  if (kind === "fog") layers.fog = [[240, 600]];
+  if (kind === "snow")
+    layers.snow = [
+      [343, 689, 1],
+      [772, 1066, 0.8]
+    ];
+  if (kind === "rainbow") layers.rainbows = [985];
+  if (["rain", "storm", "rainbow"].includes(kind)) {
+    const start = kind === "storm" ? 960 : 840,
+      end = kind === "storm" ? 1170 : kind === "rainbow" ? 970 : 1020;
+    layers.clouds = [[start - 34, end + 34, 0.95, kind === "storm"]];
+    if (kind === "storm") layers.storms = [[start, end]];
+    for (let lo = start; lo < end; lo += 60) {
+      const n = (lo - start) / 60;
+      layers.rain.push([
+        lo,
+        Math.min(end, lo + 60),
+        kind === "storm" ? [4, 12, 8, 2][n] : kind === "rainbow" ? [3, 1, 0.5][n] : [0.5, 3, 12][index - 3]
+      ]);
+    }
+  }
+  return { t, band, hours, layers, kind, moonPhase: [0.49, 0.91, 0.11, 0.18][day], example: true };
+}
