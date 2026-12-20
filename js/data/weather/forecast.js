@@ -250,7 +250,7 @@ class SkyForecast {
     const rows = this.marine.data;
     if (!rows?.length || !(now < this.marine.expires)) return null;
     // Cache the two occurrences of each notch around the selected time.
-    // Keep the nearest readings intact for interpolation at the marker.
+    // Blend each passed notch into its next occurrence over one hour.
     const time = +clock.currentDate;
     const key = [Math.floor(time / HOUR_MS), clock.zone].join("/");
     if (this.waveKey !== key || this.waveRows !== rows) {
@@ -259,7 +259,7 @@ class SkyForecast {
       this.wavePairs = Array.from({length: 24}, () => ({}));
       for (const row of rows) {
         const delta = row.time - time;
-        if (delta < -7 * HOUR_MS || delta > 25 * HOUR_MS) continue;
+        if (delta < -2 * HOUR_MS || delta > 25 * HOUR_MS) continue;
         const h = wallTime(new Date(row.time), clock.zone).getUTCHours();
         if (delta <= 0) this.wavePairs[h].past = row;
         else this.wavePairs[h].future ??= row;
@@ -268,9 +268,9 @@ class SkyForecast {
     return this.wavePairs.map(({past, future}) => {
       if (!past && !future) return null;
       const age = (time - (past?.time ?? future.time - DAY_MS)) / HOUR_MS;
-      if (age <= 2) return past ?? null;
-      if (age >= 6) return future ?? null;
-      const f = skyEase((age - 2) / 4);
+      if (age <= 0) return past ?? null;
+      if (age >= 1) return future ?? null;
+      const f = skyEase(age);
       if (past?.height == null || future?.height == null) {
         const height = past?.height ?? future?.height;
         if (height == null) return null;
@@ -282,8 +282,35 @@ class SkyForecast {
     });
   }
 
-  day(clock, now) {
+  // Repeat whole days only for the display. The timeline and live feed
+  // retain the original timestamps and never receive simulated events.
+  displayWeather(clock, now, lat, lon) {
     const rows = now < this.weather.expires ? this.weather.data : null;
+    const time = +clock.currentDate;
+    if (!rows?.length || (time >= rows[0].time && time <= rows.at(-1).time)) return rows;
+    const cycle = 24 * Math.floor(rows.length / 24);
+    if (!cycle) return rows;
+    const key = [clock.day, clock.zone, lat, lon].join("/");
+    if (this.simulation?.source === rows && this.simulation.key === key) return this.simulation.rows;
+
+    // Cover the entire local day plus the rolling 24-hour cloud window.
+    const first = Math.floor((clock.noon - rows[0].time) / HOUR_MS) - 16;
+    const simulated = Array.from({length: 58}, (_, n) => {
+      const index = first + n;
+      if (rows[index]) return rows[index];
+      const source = rows[((index % cycle) + cycle) % cycle];
+      const time = rows[0].time + index * HOUR_MS;
+      // Keep UV dark at night and scale the borrowed profile for the new season.
+      const altitude = t => Math.max(0, Math.sin(SunCalc.getPosition(new Date(t - HOUR_MS / 2), lat, lon).altitude));
+      const uv = source.uv == null ? null : source.uv *
+        Math.min(2, altitude(time) / Math.max(.1, altitude(source.time))) ** 2;
+      return {...source, time, uv, simulated: true};
+    });
+    this.simulation = {source: rows, key, rows: simulated};
+    return simulated;
+  }
+
+  day(clock, now, rows = now < this.weather.expires ? this.weather.data : null) {
     const key = [clock.day, clock.zone, clock.currentDate - wallTime(clock.currentDate, clock.zone)].join(
       "/"
     );
@@ -314,8 +341,7 @@ class SkyForecast {
     return this.rainbowTimes;
   }
 
-  upcoming(clock, now) {
-    const rows = now < this.weather.expires ? this.weather.data : null;
+  upcoming(clock, now, rows = now < this.weather.expires ? this.weather.data : null) {
     const time = +clock.currentDate;
     const key = [clock.day, Math.floor(clock.currentDayPercentage * 24), Math.floor(time / HOUR_MS), clock.zone].join("/");
     if (this.windKey !== key || this.windRows !== rows) {

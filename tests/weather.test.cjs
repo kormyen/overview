@@ -709,16 +709,16 @@ test("wave contour rolls through local midnight and reverses without a daily res
   }));
   const at = ms => forecast.waves(clockAt(ctx, new Date(midnight + ms).toISOString(), "Pacific/Auckland"), 0);
   const before = at(-1), during = at(0), after = at(1);
-  assert.equal(during[20].height, 2);
-  assert.equal(during[23].height, 1);
+  assert.equal(during[20].height, 3);
+  assert.equal(during[23].height, 3);
   assert.equal(during[0].height, 3);
-  assert.equal(ctx.waveHeightAt(during, 23.5), 2);
+  assert.equal(ctx.waveHeightAt(during, 23.5), 3);
   for (let i = 0; i < 24; i++)
     assert.ok(Math.abs(before[i].height - after[i].height) < .000001);
-  assert.ok(at(hour / 2)[20].height > during[20].height);
-  assert.equal(at(2 * hour)[20].height, 3);
+  assert.equal(at(-hour / 2)[23].height, 2);
+  assert.equal(at(-hour)[23].height, 1);
   assert.deepEqual(at(-1), before);
-  assert.equal(at(-2 * hour)[20].height, 1);
+  assert.equal(at(-2 * hour)[20].height, 3);
 });
 
 test("sunlight peaks at the strongest daylight UV interval, with a daylight midpoint fallback", () => {
@@ -974,4 +974,57 @@ test("sea reading preserves negative levels, direction and missing data", () => 
   assert.equal(ctx.tideReading(scene, null, 0), "-0.5↓");
   scene.waves[1] = null;
   assert.equal(ctx.tideReading(scene, null, 0), "");
+});
+
+test("tide rolls forward immediately behind the marker without changing the selected sea reading", () => {
+  const ctx = load();
+  for (const file of ["draw/sky", "input"])
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file + ".js"), "utf8"), ctx);
+  const hour = 3600000;
+  const rows = Array.from({length: 28}, (_, i) => ({
+    time: i * hour, height: i < 24 ? 1 : 3, seaLevel: i < 24 ? -.5 : 1.5
+  }));
+  const at = time => ctx.marineAt(rows, time, "seaLevel");
+  const point = age => ctx.rollingHeight(at, hour * (1 + age), 1 - age / 24);
+  assert.equal(point(0), -.5);
+  assert.ok(point(.1) > -.5);
+  assert.ok(Math.abs(point(.5) - .5) < 1e-9);
+  assert.equal(point(1), 1.5);
+  const time = hour * 1.5;
+  assert.equal(ctx.rollingHeight(at, time, 0), ctx.rollingHeight(at, time, 1));
+  const scene = {marineRows: rows, waves: Array(24).fill({height: 2, seaLevel: .5}), t: 90};
+  assert.equal(ctx.selectedMarineAt(scene, time, "height"), 1);
+  assert.equal(ctx.tideReading(scene, null, time), "-0.5");
+  assert.equal(ctx.marineAt(rows, -hour, "height"), null);
+});
+
+test("weather repeats outside forecast coverage without changing live data or timeline events", () => {
+  const ctx = load(), forecast = new ctx.SkyForecast(), hour = 3600000;
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/data/weather/timeline.js"), "utf8"), ctx);
+  const start = Date.UTC(2026, 11, 20);
+  const rows = Array.from({length: 72}, (_, i) => ({
+    time: start + i * hour, cloud: 65, code: 2, temperature: i % 24,
+    speed: 9, from: 270, uv: 4, rain: 0, showers: 0
+  }));
+  forecast.weather.data = rows;
+  forecast.weather.expires = 100;
+  ctx.settings = {weather:{value:true}, events:{value:false}};
+  const events = new ctx.SkyEvents();
+  const scene = days => events.current(clockAt(ctx, new Date(start + days * 24 * hour).toISOString()),
+    0, 0, [null,null,null,{rise:.25,set:.75}], forecast, 0);
+  for (const days of [-500, 500]) {
+    const example = scene(days);
+    assert.equal(example.simulated, true);
+    assert.equal(example.uv, 0);
+    assert.equal(example.temperature, 0);
+    assert.ok(example.windHours.every(Boolean));
+    assert.equal(example.cloudLayers.clouds.length, 24);
+    assert.deepEqual(scene(days).hours, example.hours);
+    assert.equal(scene(1).simulated, false);
+    assert.equal(forecast.rows, rows);
+  }
+  assert.equal(ctx.forecastTimeline(forecast, start + 500 * 24 * hour, 0, 0, 0).length, 0);
+  assert.ok(rows.every(row => !row.simulated));
+  forecast.weather.data = null;
+  assert.equal(scene(500).simulated, false);
 });

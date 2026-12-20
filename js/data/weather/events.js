@@ -51,8 +51,9 @@ class SkyEvents {
       t = clock.currentDayPercentage * 1440;
     const { day } = sunlightAt(band, t);
     const moonPhase = SunCalc.getMoonIllumination(clock.currentDate).phase;
-    const hours = forecast.day(clock, now);
-    const {windHours, cloudLayers, cloudStart, cloudFraction} = forecast.upcoming(clock, now);
+    const rows = forecast.displayWeather(clock, now, lat, lon);
+    const hours = forecast.day(clock, now, rows);
+    const {windHours, cloudLayers, cloudStart, cloudFraction} = forecast.upcoming(clock, now, rows);
     const layers = weatherLayers(settings.weather.value ? hours : []);
     const row = hours[Math.floor(t / 60)];
     let kind = settings.weather.value ? weatherKind(row) : "clear";
@@ -73,10 +74,12 @@ class SkyEvents {
         else if (meteorWindow(clock.currentDate, lat, lon)) kind = "meteors";
       }
     }
-    const uv = now < forecast.weather.expires ? uvAt(forecast.weather.data, +clock.currentDate) : null;
+    const uv = uvAt(rows, +clock.currentDate);
     return { band, bands, t, kind, shadow, rainbowStrength, moonPhase, hours, windHours, layers,
-      daily: forecast.daily, temperature: temperatureAt(forecast.rows, +clock.currentDate),
+      simulated: !!rows && rows !== forecast.weather.data,
+      daily: forecast.daily, temperature: temperatureAt(rows, +clock.currentDate),
       uv, waves: forecast.waves(clock, now),
+      marineRows: now < forecast.marine.expires ? forecast.marine.data : null,
       cloudLayers: settings.weather.value ? cloudLayers : layers,
       cloudStart: settings.weather.value ? cloudStart : null, cloudFraction, lat, lon };
   }

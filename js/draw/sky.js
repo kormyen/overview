@@ -448,7 +448,7 @@ function DrawSky(shared) {
     if (tide || waves) {
       const waterGlow = gain * (1 - depth) * (1 + .16 * Math.sin(seconds * .93));
       drawSkyTide(c, a, clock, tide ? series : null, tide && scene.example, waves,
-        waterGlow, settings.tide.value, settings.tideMarks.value, moving ? seconds : null);
+        waterGlow, settings.tide.value, settings.tideMarks.value, moving ? seconds : null, scene.marineRows);
     }
     if (settings.wind.value) wind();
     weather.image?.paintFrame?.(seconds);
@@ -540,9 +540,9 @@ function DialBlur() {
 }
 
 // Interpolate between hourly heights without drawing across a missing hour.
-function waveHeightAt(hours, h, field = "height") {
+function waveHeightAt(hours, h, field = "height", wrap = true) {
   const i = Math.floor(h), f = h - i;
-  const at = n => hours[(n + 24) % 24]?.[field];
+  const at = n => hours[wrap ? (n + 24) % 24 : n]?.[field];
   const a = at(i), b = at(i + 1);
   if (a == null || !f) return a ?? null;
   if (b == null) return null;
@@ -552,21 +552,35 @@ function waveHeightAt(hours, h, field = "height") {
   return a + (b - a) * skyEase(f) + f * (1 - f) * ((1 - f) * left - f * right);
 }
 
-function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = true, showMarks = false, seconds = null) {
+function marineAt(rows, time, field) {
+  return waveHeightAt(rows, (time - rows[0].time) / HOUR_MS, field, false);
+}
+
+// Blend after sampling, so only the hour behind the marker changes days.
+function rollingHeight(at, time, fraction) {
+  const ahead = fraction * DAY_MS;
+  const age = (DAY_MS - ahead) / HOUR_MS;
+  if (age >= 1) return at(time + ahead);
+  const recent = at(time + ahead - DAY_MS);
+  if (age <= 0) return recent;
+  const next = at(time + ahead);
+  if (recent == null || next == null) return recent ?? next;
+  return recent + (next - recent) * skyEase(age);
+}
+
+function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = true, showMarks = false, seconds = null, rows = null) {
   const pi = Math.PI;
   const origin = example ? 0 : clock.currentDayPercentage;
   const marine = showLevel && !series && !example && waves?.some(row => row?.seaLevel != null);
   const tide = !!(series || example || marine);
   c.save();
-  // Blend the opposite side of the dial over adjacent revolutions, as in DrawTide.
+  const seaAt = series ? time => series.height(time) : time => marineAt(rows, time, "seaLevel");
+  const waveAt = time => marineAt(rows, time, "height");
   const points = tide ? Array.from({ length: 241 }, (_, j) => {
-    const f = j / 240,
-      u = a((origin + f) * 1440);
-    if (marine) return [u, waveHeightAt(waves, (origin + f) * 24, "seaLevel")];
+    const f = j / 240, u = a((origin + f) * 1440);
     if (example) return [u, 1.4 * Math.cos(2 * (u - 0.58)) + .3 * Math.cos(u - 1.1)];
-    const t = +clock.currentDate + f * DAY_MS;
-    const blend = (1 - Math.cos(Math.max(0, Math.min(1, 3 * f - 1)) * pi)) / 2;
-    return [u, series.height(t) * (1 - blend) + series.height(t - DAY_MS) * blend];
+    if (marine && !rows?.length) return [u, waveHeightAt(waves, (origin + f) * 24, "seaLevel")];
+    return [u, rollingHeight(seaAt, +clock.currentDate, f)];
   }) : [];
   const heights = points.map((p) => p[1]),
     min = Math.min(...heights.filter(Number.isFinite)),
@@ -670,7 +684,8 @@ function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = 
   const contour = Array.from({length: steps + 1}, (_, i) => {
     const hour = (origin + i / steps) * 24;
     const angle = a(hour * 60);
-    const h = waves ? waveHeightAt(waves, hour) : null;
+    const h = waves && rows?.length ? rollingHeight(waveAt, +clock.currentDate, i / steps)
+      : waves ? waveHeightAt(waves, hour) : null;
     let radius;
     if (tide) {
       if (heights[i] == null) return null;

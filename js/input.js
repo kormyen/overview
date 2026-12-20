@@ -484,6 +484,7 @@ function Input(view) {
     setText(clockTime, time.replace(":", ""));
     const date = [wall.getUTCFullYear(), pad(wall.getUTCMonth()+1), pad(wall.getUTCDate())].join("-");
     setText(clockDate, date);
+    document.getElementById("simulated").hidden = !scene?.simulated;
     const row = scene?.hours[Math.floor(scene.t / 60)];
     const wind = settings.wind.value, uv = settings.uv.value, rain = settings.weather.value, waves = settings.waves.value;
     weather.hidden = !scene || !settings.forecast.value;
@@ -491,7 +492,7 @@ function Input(view) {
     uvIndex.parentElement.parentElement.hidden = !uv;
     rainRate.parentElement.parentElement.hidden = !rain;
     waveHeight.parentElement.parentElement.hidden = !waves;
-    const height = scene?.waves ? waveHeightAt(scene.waves, scene.t / 60) : null;
+    const height = scene?.waves ? selectedMarineAt(scene, +clock.currentDate, "height") : null;
     setText(waveHeight, height == null ? "—" : height.toFixed(1));
     const level = waves && settings.tide.value && scene ? tideReading(scene, series, +clock.currentDate) : "";
     setText(seaLevel, level);
@@ -526,9 +527,16 @@ function Input(view) {
   };
 }
 
+// The selected reading must never include tomorrow's values from the blended dial.
+function selectedMarineAt(scene, time, field, minutes = 0) {
+  return scene.marineRows?.length
+    ? marineAt(scene.marineRows, time + minutes * 60000, field)
+    : scene.waves && waveHeightAt(scene.waves, (scene.t + minutes) / 60, field);
+}
+
 function tideReading(scene, series, time) {
   const at = minutes => series ? series.height(time + minutes * 60000)
-    : scene.waves && waveHeightAt(scene.waves, (scene.t + minutes) / 60, "seaLevel");
+    : selectedMarineAt(scene, time, "seaLevel", minutes);
   const level = at(0);
   if (!Number.isFinite(level)) return "";
   const change = (at(5) ?? level) - (at(-5) ?? level);
