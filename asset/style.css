@@ -159,7 +159,7 @@ input:focus-visible + .overview-slider { outline: 2px solid white; outline-offse
   place-items: center;
 }
 #settingsToggle { opacity: calc(.6 * var(--controls-opacity, 1)); }
-#weatherInfo small { opacity: .6; }
+#weatherInfo small, #weatherInfo .stack, #clockDate { opacity: .6; }
 #settingsToggle svg, #settingsToggle svg *, #travel > div { background: transparent; }
 #settingsToggle[aria-expanded=true] { visibility: hidden; }
 #travel, #travel * {
@@ -171,6 +171,7 @@ input:focus-visible + .overview-slider { outline: 2px solid white; outline-offse
 }
 #travel.concealed { visibility: hidden; }
 #travel {
+  --row-gap: min(3vh, 40px);
   opacity: var(--controls-opacity, 1);
   position: fixed;
   inset: 0;
@@ -262,15 +263,16 @@ body:is(.dragging, .ruler-fading) #travel #simulated { opacity: 0; pointer-event
 @media (orientation: portrait) {
   #conditions {
     --conditions-center: calc(25vh - 20vw + env(safe-area-inset-top) / 2);
-    top: var(--conditions-center);
-    transform: translate(-50%, max(-50%, calc(var(--settings-top) + 48px - var(--conditions-center))));
+    --card-center: calc(var(--conditions-center) - 10px);
+    top: var(--card-center);
+    transform: translate(-50%, max(-50%, calc(var(--settings-top) + var(--settings-clearance, 48px) - var(--card-center))));
   }
 }
 #weatherInfo:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  row-gap: min(3vh, 40px);
+  row-gap: var(--row-gap);
 }
 #weatherInfo > div {
   flex: 0 0 28%;
@@ -288,11 +290,12 @@ body:is(.dragging, .ruler-fading) #travel #simulated { opacity: 0; pointer-event
   line-height: 1;
 }
 #weatherInfo .reading > :first-child { justify-self: end; }
-#weatherInfo .reading:has(#windSpeed) { grid-template-columns: 3.5ch .9em; }
+#weatherInfo .reading:has(#rainRate) { grid-template-columns: 2.5ch .85em; }
+#weatherInfo .reading:has(#windSpeed) { grid-template-columns: 2ch .9em; }
 #weatherInfo .reading:has(#uvIndex) { grid-template-columns: 1.35ch .45em; }
 #weatherInfo .reading:has(#temperature) { grid-template-columns: 2ch .5em; }
-#weatherInfo .reading:has(#seaLevel:not(:empty)) { grid-template-columns: 3ch .95em; }
-#weatherInfo #waveHeight { justify-self: end; }
+#weatherInfo .reading:has(#visibility) { grid-template-columns: 3.5ch .94em; }
+#weatherInfo .reading:has(#seaLevel) { grid-template-columns: 3ch 1.1em; }
 #weatherInfo .stack {
   display: flex;
   flex-direction: column;
@@ -301,16 +304,16 @@ body:is(.dragging, .ruler-fading) #travel #simulated { opacity: 0; pointer-event
   height: .72em;
   height: 1cap;
 }
-#weatherInfo :is(.stack, #seaLevel:not(:empty) + #waveHeight) .clockDigit {
+#weatherInfo .stack .clockDigit {
   line-height: 1;
   margin-block: -.14em;
 }
 #windFrom { text-align: center; }
 #windGust { padding-right: .45em; }
-#weatherInfo .stack > div, #seaLevel:not(:empty) + #waveHeight { font-size: .41em; line-height: .75; line-height: 1cap; }
-#weatherInfo .stack:has(> :last-child:empty):not(:has(#uvHigh)) { justify-content: center; }
+#weatherInfo .stack > div { font-size: .41em; line-height: .75; line-height: 1cap; }
+#weatherInfo .stack:has(> :last-child:empty) { justify-content: center; }
 #weatherInfo .stack:has(> :first-child:empty) { justify-content: center; }
-#weatherInfo .stack:not(:has(> :not(:empty))), #seaLevel:empty, #waveHeight:empty { display: none; }
+#weatherInfo .stack:not(:has(> :not(:empty))) { display: none; }
 #weatherInfo > div > span {
   display: block;
   text-transform: uppercase;
@@ -330,7 +333,7 @@ body:is(.dragging, .ruler-fading) #travel #simulated { opacity: 0; pointer-event
   display: grid;
   grid-template-columns: 44px 44px 1fr 44px 44px;
   align-items: center;
-  margin: 0 auto;
+  margin: var(--row-gap) auto 0;
 }
 #timeRuler { position: relative; grid-column: 3; height: 44px; container-type: inline-size; }
 #now { grid-column: 1; }
@@ -360,6 +363,9 @@ body:is(.dragging, .ruler-fading) #playback > button { opacity: 0; pointer-event
 }
 @keyframes return-to-now {
   to { transform: rotate(-1turn); }
+}
+@media (orientation: portrait) and (min-width: 560px) {
+  #conditions { --settings-clearance: 38px; }
 }
 @media (orientation: portrait) and (min-aspect-ratio: 9/16) {
   #conditions { --conditions-center: 13vh; }

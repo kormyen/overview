@@ -95,6 +95,16 @@ const SKY_EXAMPLES = [
 // Central Auckland, Open-Meteo weather and marine forecasts for 20 Dec 2026.
 // Local hours 00–23. These values are for illustration only, never alerts.
 const AUCKLAND = {lat: -36.85, lon: 174.76, zone: "Pacific/Auckland"};
+// Illustrative hourly visibility in metres for the offline sample.
+const AUCKLAND_VISIBILITY = [
+  25400, 24800, 23200, 21800, 19300, 18500, 20100, 23900, 28800, 33400, 32100, 29100,
+  21400, 18600, 20200, 16900, 14200, 17600, 12500, 16300, 19400, 21700, 25200, 26100
+];
+// Hourly sea surface temperatures in °C for the simulated Auckland day.
+const AUCKLAND_SEA_TEMPERATURE = [
+  21.7, 21.6, 21.6, 21.5, 21.4, 21.4, 21.3, 21.3, 21.3, 21.2, 21.3, 21.3,
+  21.3, 21.3, 21.3, 21.3, 21.3, 21.3, 21.3, 21.3, 21.3, 21.2, 21.1, 21.0
+];
 const AUCKLAND_SAMPLE = [
   [237, 8.6, 20.2, 16.5, 0.0, 0, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0.26, -0.03],
   [237, 8.8, 17.5, 16.7, 0.0, 0, 0.0, 0.0, 0.0, 12, 12, 0, 0, 0.26, 0.42],

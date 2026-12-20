@@ -23,10 +23,11 @@ The clock starts with central Auckland weather and Auckland time. You can explor
 | Reading | Main value | Small values |
 | --- | --- | --- |
 | Wind | Speed in knots | Gust speed and direction the wind comes from |
-| UV | Current UV index | Daily peak |
+| UV | Current UV index | Daily high and low |
 | Temp | Temperature in °C | Daily high and low |
-| Rain | Rain rate in mm/h | |
-| Sea | Tide height or modelled sea level in metres | Significant wave height in metres (∼) |
+| Rain | Rain rate in mm/h | Daily high and low |
+| Vis | Forecast visibility in kilometres | Daily high and low |
+| Sea | Tide height or modelled sea level in metres | Significant wave height in metres (∼) and sea surface temperature in °C |
 
 A dash indicates missing data. Turn off **Show high and low temperatures** to keep only the current temperature. Add a [Stormglass](https://stormglass.io/) key in **Weather and location** for local tide heights and the next high and low tide times.
 

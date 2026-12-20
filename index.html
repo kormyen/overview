@@ -131,7 +131,7 @@
         </div>
         <div><span>UV</span>
           <div class="reading"><div id="uvIndex"></div><div class="stack">
-            <div id="uvHigh" title="Daily UV high"></div>
+            <div id="uvHigh" title="Daily UV high"></div><div id="uvLow" title="Daily UV low"></div>
           </div></div>
         </div>
         <div><span>Temp <small>°C</small></span>
@@ -139,9 +139,21 @@
             <div id="tempHigh" title="Daily high"></div><div id="tempLow" title="Daily low"></div>
           </div></div>
         </div>
-        <div><span>Rain <small>mm/h</small></span><div class="reading"><div id="rainRate"></div></div></div>
+        <div><span>Rain <small>mm/h</small></span>
+          <div class="reading"><div id="rainRate"></div><div class="stack">
+            <div id="rainHigh" title="Daily high (mm/h)"></div><div id="rainLow" title="Daily low (mm/h)"></div>
+          </div></div>
+        </div>
+        <div title="Visibility in kilometres"><span>Vis <small>km</small></span>
+          <div class="reading"><div id="visibility"></div><div class="stack">
+            <div id="visHigh" title="Daily high (km)"></div><div id="visLow" title="Daily low (km)"></div>
+          </div></div>
+        </div>
         <div><span>Sea <small>m</small></span>
-          <div class="reading"><div id="seaLevel"></div><div id="waveHeight" title="Wave height (m)"></div></div>
+          <div class="reading"><div id="seaLevel"></div><div class="stack">
+            <div id="waveHeight" title="Wave height (m)"></div>
+            <div id="seaTemperature" title="Sea surface temperature (°C)"></div>
+          </div></div>
         </div>
       </div>
       <div id="skyInfo"></div>

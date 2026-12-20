@@ -26,6 +26,8 @@ function forecastRows({ hourly }) {
     return {
       time: seconds * 1000,
       temperature: at("temperature_2m"),
+      visibility: at("visibility"),
+      directSun: at("direct_normal_irradiance"),
       gust: at("wind_gusts_10m"),
       speed: at("wind_speed_10m"),
       from: at("wind_direction_10m"),
@@ -42,6 +44,10 @@ function forecastRows({ hourly }) {
   });
 }
 
+function hourlyRain(row) {
+  return row?.rain == null && row?.showers == null ? null : (row.rain ?? 0) + (row.showers ?? 0);
+}
+
 function forecastHour(rows, i) {
   const row = rows[i];
   // Gust maxima and precipitation totals cover the hour ending at the reported timestamp.
@@ -49,7 +55,7 @@ function forecastHour(rows, i) {
   return {
     ...row,
     gust: end?.gust ?? null,
-    rain: end?.rain == null && end?.showers == null ? null : (end.rain || 0) + (end.showers || 0),
+    rain: hourlyRain(end),
     snow: end?.snow ?? null
   };
 }
@@ -74,7 +80,9 @@ function marineRows({hourly, latitude, longitude}, lat, lon) {
       throw new Error("Invalid wave forecast time");
     const height = hourly.wave_height[i];
     const level = hourly.sea_level_height_msl?.[i];
+    const temperature = hourly.sea_surface_temperature?.[i];
     return {time: seconds * 1000, seaLevel: Number.isFinite(level) ? level : null,
+      seaTemperature: Number.isFinite(temperature) ? temperature : null,
       height: Number.isFinite(height) && height >= 0 ? height : null};
   });
 }
@@ -91,11 +99,11 @@ function uvAt(rows, time) {
   return b == null || b < 0 ? null : a + (b - a) * f;
 }
 
-function temperatureAt(rows, time) {
+function instantAt(rows, time, field) {
   if (!rows?.length) return null;
   const position = (time - rows[0].time) / HOUR_MS;
   const i = Math.floor(position), f = position - i;
-  const a = rows[i]?.temperature, b = rows[i + 1]?.temperature;
+  const a = rows[i]?.[field], b = rows[i + 1]?.[field];
   if (a == null || !f) return a ?? null;
   return b == null ? null : a + (b - a) * f;
 }
@@ -108,23 +116,43 @@ function dailyReadings(rows, clock) {
   const start = rows[0].time, end = rows[rows.length - 1].time;
   let missingTemp = localDay(start - HOUR_MS) >= clock.day || localDay(end + HOUR_MS) <= clock.day;
   let missingUV = localDay(start - 1.5 * HOUR_MS) >= clock.day || localDay(end + .5 * HOUR_MS) <= clock.day;
-  let high, low, uv;
+  let missingVis = missingTemp, missingRain = missingUV;
+  let high, low, uv, uvLow, visHigh, visLow, rainHigh, rainLow;
   for (const row of rows) {
     if (Math.abs(row.time - clock.noon) > 14 * HOUR_MS) continue;
     if (localDay(row.time - HOUR_MS / 2) === clock.day) {
+      const rain = hourlyRain(row);
+      if (rain == null) missingRain = true;
+      else {
+        rainHigh = Math.max(rainHigh ?? rain, rain);
+        rainLow = Math.min(rainLow ?? rain, rain);
+      }
       if (row.uv == null || row.uv < 0) missingUV = true;
-      else uv = Math.max(uv ?? 0, row.uv);
+      else {
+        uv = Math.max(uv ?? 0, row.uv);
+        uvLow = Math.min(uvLow ?? row.uv, row.uv);
+      }
     }
     const wall = wallTime(new Date(row.time), clock.zone);
     if (Math.floor(+wall / DAY_MS) !== clock.day) continue;
     const minute = wall.getUTCHours() * 60 + wall.getUTCMinutes();
+    if (row.visibility == null) missingVis = true;
+    else {
+      visHigh = Math.max(visHigh ?? row.visibility, row.visibility);
+      visLow = Math.min(visLow ?? row.visibility, row.visibility);
+    }
     if (row.temperature == null) missingTemp = true;
     else {
       if (!high || row.temperature > high.temperature) high = {temperature: row.temperature, minute};
       if (!low || row.temperature < low.temperature) low = {temperature: row.temperature, minute};
     }
   }
-  return {high: missingTemp ? null : high, low: missingTemp ? null : low, uv: missingUV ? null : uv};
+  return {
+    high: missingTemp ? null : high, low: missingTemp ? null : low,
+    uv: missingUV ? null : uv, uvLow: missingUV ? null : uvLow,
+    visHigh: missingVis ? null : visHigh, visLow: missingVis ? null : visLow,
+    rainHigh: missingRain ? null : rainHigh, rainLow: missingRain ? null : rainLow
+  };
 }
 
 function forecastDay(rows, clock) {
@@ -242,7 +270,7 @@ class SkyForecast {
     const query = new URLSearchParams({
       latitude: lat.toFixed(2),
       longitude: lon.toFixed(2),
-      hourly: [...WEATHER_FIELDS, ...CLOUD_FIELDS, "uv_index", "temperature_2m", "wind_gusts_10m"].join(","),
+      hourly: [...WEATHER_FIELDS, ...CLOUD_FIELDS, "uv_index", "temperature_2m", "wind_gusts_10m", "visibility", "direct_normal_irradiance"].join(","),
       wind_speed_unit: "kn",
       timeformat: "unixtime",
       past_days: 2,
@@ -253,7 +281,7 @@ class SkyForecast {
     const marineURL = allow && settings.waves?.value
       ? "https://marine-api.open-meteo.com/v1/marine?" + new URLSearchParams({
           latitude: query.get("latitude"), longitude: query.get("longitude"),
-          hourly: "wave_height,sea_level_height_msl", cell_selection: "sea", timeformat: "unixtime",
+          hourly: "wave_height,sea_level_height_msl,sea_surface_temperature", cell_selection: "sea", timeformat: "unixtime",
           past_days: 2, forecast_days: 7
         })
       : null;
@@ -345,7 +373,8 @@ class SkyForecast {
       const h = wallTime(new Date(time), clock.zone).getUTCHours();
       const sample = AUCKLAND_SAMPLE[h];
       const daylight = SunCalc.getPosition(new Date(time - HOUR_MS / 2), lat, lon).altitude > 0;
-      return {...sample, time, seaLevel: demoSeaLevel(time), uv: daylight ? sample.uv : 0, simulated: true};
+      return {...sample, time, visibility: AUCKLAND_VISIBILITY[h], seaTemperature: AUCKLAND_SEA_TEMPERATURE[h],
+        seaLevel: demoSeaLevel(time), uv: daylight ? sample.uv : 0, simulated: true};
     });
     this.sample = {key, rows};
     return rows;

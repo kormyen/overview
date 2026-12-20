@@ -51,13 +51,21 @@ function Input(view) {
   const tempLow = document.getElementById("tempLow");
   const seaLevel = document.getElementById("seaLevel");
   const uvHigh = document.getElementById("uvHigh");
+  const uvLow = document.getElementById("uvLow");
   const uvIndex = document.getElementById("uvIndex");
+  const seaTemperature = document.getElementById("seaTemperature");
   const waveHeight = document.getElementById("waveHeight");
+  const visibility = document.getElementById("visibility");
   const rainRate = document.getElementById("rainRate");
+  const visHigh = document.getElementById("visHigh");
+  const visLow = document.getElementById("visLow");
+  const rainHigh = document.getElementById("rainHigh");
+  const rainLow = document.getElementById("rainLow");
   const skyInfo = document.getElementById("skyInfo");
   const conditions = document.getElementById("conditions");
   const readings = new Map([
-    windSpeed, windGust, temperature, tempHigh, tempLow, seaLevel, waveHeight, uvHigh, uvIndex, rainRate
+    windSpeed, windGust, temperature, tempHigh, tempLow, seaLevel, waveHeight, seaTemperature, uvHigh, uvLow, uvIndex,
+    rainRate, rainHigh, rainLow, visibility, visHigh, visLow
   ].map(element => [element, rollingReadout(element, reduced)]));
   const directions = "N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW".split(" ");
   const pad = n => String(n).padStart(2, "0");
@@ -587,20 +595,31 @@ function Input(view) {
     windSpeed.parentElement.parentElement.hidden = !wind;
     uvIndex.parentElement.parentElement.hidden = !uv;
     rainRate.parentElement.parentElement.hidden = !rain;
-    waveHeight.parentElement.parentElement.hidden = !waves;
+    seaLevel.parentElement.parentElement.hidden = !waves;
     const height = scene?.waves ? selectedMarineAt(scene, +clock.currentDate, "height") : null;
     const level = waves && settings.tide.value && scene ? tideReading(scene, series, +clock.currentDate) : "";
     const reading = (element, text) => readings.get(element)(text, clock.travelRate || 0);
-    reading(seaLevel, level);
-    reading(waveHeight, height == null ? (level ? "" : "—") : height.toFixed(1) + "∼");
-    const datum = series ? "Tide height (m)" : "Sea level relative to mean sea level (m)";
+    const water = waves && scene ? selectedMarineAt(scene, +clock.currentDate, "seaTemperature") : null;
+    const wave = height == null ? "" : height.toFixed(1) + "∼";
+    reading(seaLevel, level || wave || "—");
+    reading(waveHeight, level ? wave : "");
+    reading(seaTemperature, water == null ? "" : water.toFixed(1) + "°");
+    const datum = !level ? "Wave height (m)" : series ? "Tide height (m)" : "Sea level relative to mean sea level (m)";
     if (seaLevel.title !== datum) seaLevel.title = datum;
-    reading(windSpeed, row?.speed == null ? "—" : row.speed.toFixed(1));
+    reading(windSpeed, row?.speed == null ? "—" : row.speed.toFixed(0));
     setText(windFrom, row?.from == null || !row.speed ? "" : directions[Math.round(row.from / 22.5) % 16]);
     reading(windGust, row?.gust == null ? "" : String(Math.round(row.gust)));
-    const range = settings.temperatureRange.value && scene?.daily;
+    const range = scene?.daily;
+    reading(uvLow, scene?.daily?.uvLow == null ? "" : String(Math.round(scene.daily.uvLow)));
     reading(temperature, scene?.temperature == null ? "—" : String(Math.round(scene.temperature)));
+    const metres = scene?.visibility;
+    reading(visibility, metres == null ? "—" : (metres / 1000).toFixed(1));
     reading(tempHigh, range?.high ? String(Math.round(range.high.temperature)) : "");
+    const daily = scene?.daily;
+    reading(visHigh, daily?.visHigh == null ? "" : (daily.visHigh / 1000).toFixed(1));
+    reading(visLow, daily?.visLow == null ? "" : (daily.visLow / 1000).toFixed(1));
+    reading(rainHigh, daily?.rainHigh == null ? "" : daily.rainHigh.toFixed(1));
+    reading(rainLow, daily?.rainLow == null ? "" : daily.rainLow.toFixed(1));
     reading(tempLow, range?.low ? String(Math.round(range.low.temperature)) : "");
     reading(uvHigh, scene?.daily?.uv == null ? "" : String(Math.round(scene.daily.uv)));
     reading(uvIndex, scene?.uv == null ? "—" : String(Math.round(scene.uv)));

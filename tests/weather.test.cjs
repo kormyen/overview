@@ -52,6 +52,21 @@ test("hourly rain includes showers and uses the end of the interval across midni
   assert.throws(() => ctx.forecastRows({ hourly }), /Invalid forecast/);
 });
 
+test("visibility is instantaneous and missing samples do not become zero", () => {
+  const ctx = load();
+  const hourly = {time: [0, 3600], visibility: [280, 25220]};
+  for (const key of ["wind_speed_10m", "wind_direction_10m", "weather_code", "cloud_cover", "rain", "showers", "snowfall"])
+    hourly[key] = [0, 0];
+  const at = ms => ctx.instantAt(ctx.forecastRows({hourly}), ms, "visibility");
+  assert.equal(at(0), 280);
+  assert.equal(at(1800000), 12750);
+  hourly.visibility = [0, null];
+  assert.equal(at(0), 0);
+  assert.equal(at(1800000), null);
+  delete hourly.visibility;
+  assert.equal(at(0), null);
+});
+
 test("daylight saving skips a missing hour and selects the correct repeated hour", () => {
   const ctx = load();
   const hours = (iso, start) =>
@@ -576,7 +591,11 @@ test("wave contour follows local hours and never crosses missing data or distant
   const ctx = load();
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
   const payload = {latitude: -36.71, longitude: 174.79,
-    hourly: {time: [0, 3600, 7200, 10800], wave_height: [0, 1.6, null, 2], sea_level_height_msl: [-1, 1, null, 0]}};
+    hourly: {time: [0, 3600, 7200, 10800], wave_height: [0, 1.6, null, 2],
+      sea_surface_temperature: [20.6, 21, null, -1], sea_level_height_msl: [-1, 1, null, 0]}};
+  assert.equal(ctx.marineAt(forecast.marine.data, 1800000, "seaTemperature"), 20.8);
+  assert.equal(ctx.marineAt(forecast.marine.data, 5400000, "seaTemperature"), null);
+  assert.equal(ctx.marineAt(forecast.marine.data, 10800000, "seaTemperature"), -1);
   const forecast = new ctx.SkyForecast();
   forecast.marine.data = ctx.marineRows(payload, -36.85, 174.76);
   forecast.marine.expires = 1000;
@@ -609,7 +628,7 @@ test("marine feed shares location consent and can be disabled separately", () =>
   const query = new URL(marine).searchParams;
   assert.equal(query.get("latitude"), "-36.89");
   assert.equal(query.get("longitude"), "174.12");
-  assert.equal(query.get("hourly"), "wave_height,sea_level_height_msl");
+  assert.equal(query.get("hourly"), "wave_height,sea_level_height_msl,sea_surface_temperature");
   ctx.settings.waves.value = false;
   refresh();
   assert.equal(marine, null);
@@ -949,6 +968,25 @@ test("cloud masks reuse the same shape samples and resume full detail after trav
   assert.ok(render(false, .9, 240) > initial);
   cloud.hide();
   assert.ok(render(false, .9) >= initial);
+test("daily visibility uses local instants and rain uses hours ending through midnight", () => {
+  const ctx = load();
+  const clock = clockAt(ctx, "2026-12-20T03:00Z", "Pacific/Auckland");
+  const start = Date.parse("2026-12-19T11:00Z");
+  const rows = Array.from({length: 25}, (_, i) => ({
+    time: start + i * 3600000, visibility: i === 24 ? 90000 : 280 + i * 1000,
+    rain: i === 0 ? 99 : i === 24 ? 3 : 0, showers: i === 24 ? 1 : 0
+  }));
+  const daily = ctx.dailyReadings(rows, clock);
+  assert.equal(daily.visLow, 280);
+  assert.equal(daily.visHigh, 23280);
+  assert.equal(daily.rainHigh, 4);
+  assert.equal(daily.rainLow, 0);
+  assert.equal(ctx.dailyReadings(rows.slice(0, 24), clock).rainHigh, null);
+  rows[5].visibility = null;
+  assert.equal(ctx.dailyReadings(rows, clock).visLow, null);
+  assert.equal(ctx.dailyReadings(rows, clock).rainHigh, 4);
+});
+
 });
 
 test("local temperature range and UV peak follow the selected day and exclude partial days", () => {
@@ -963,11 +1001,15 @@ test("local temperature range and UV peak follow the selected day and exclude pa
   assert.equal(high.minute, 1380);
   assert.equal(low.temperature, 0);
   assert.equal(uv, 11);
-  assert.equal(ctx.temperatureAt(rows, start + 3.5 * hour), 3.5);
+  assert.equal(ctx.dailyReadings(rows, clock).uvLow, 0);
+  assert.equal(ctx.dailyReadings(rows.slice(0, 24), clock).uvLow, null);
+  const sunlit = rows.map(row => ({...row, uv: row.uv + 2}));
+  assert.equal(ctx.dailyReadings(sunlit, clock).uvLow, 2);
+  assert.equal(ctx.instantAt(rows, start + 3.5 * hour, "temperature"), 3.5);
   assert.equal(ctx.dailyReadings(rows.slice(1), clock).high, null);
   assert.equal(ctx.dailyReadings(rows.slice(0, 24), clock).uv, null);
   rows[4].temperature = null;
-  assert.equal(ctx.temperatureAt(rows, start + 3.5 * hour), null);
+  assert.equal(ctx.instantAt(rows, start + 3.5 * hour, "temperature"), null);
   assert.equal(ctx.dailyReadings(rows, clock).low, null);
   assert.equal(ctx.forecastHour([{gust: 5}, {gust: 23}], 0).gust, 23);
 });

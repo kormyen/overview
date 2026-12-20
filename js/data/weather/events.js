@@ -54,12 +54,14 @@ class SkyEvents {
     const rows = forecast.displayWeather(clock, now, lat, lon);
     const simulatedWeather = !!rows && rows !== forecast.weather.data;
     let hours = forecast.day(clock, now, rows);
+    let daily = forecast.daily;
     const bow = simulatedWeather && day && settings.weather.value ? demoRainbowMinute(band, t) : null;
     if (bow != null) {
       // Copy only the shower hour. Never write the demo into a saved forecast.
       const h = Math.floor((bow + 1439) % 1440 / 60);
       hours = hours.slice();
       hours[h] = {...hours[h], rain: Math.max(2.5, hours[h]?.rain ?? 0)};
+      if (daily?.rainHigh != null) daily = {...daily, rainHigh: Math.max(daily.rainHigh, hours[h].rain)};
     }
     const {windHours, cloudLayers, cloudStart, cloudFraction} = forecast.upcoming(clock, now, rows);
     const layers = weatherLayers(settings.weather.value ? hours : []);
@@ -98,7 +100,8 @@ class SkyEvents {
     const marineRows = sampleSea ? forecast.sampleWeather(clock, lat, lon) : liveSea;
     return { band, bands, t, kind, shadow, rainbowStrength, moonPhase, hours, windHours, layers,
       simulated: !!sampleSea || simulatedWeather,
-      daily: forecast.daily, temperature: temperatureAt(rows, +clock.currentDate),
+      daily, temperature: instantAt(rows, time, "temperature"),
+      visibility: instantAt(rows, time, "visibility"),
       uv, waves: forecast.waves(clock, now, marineRows),
       saved: forecast.weather.saved(now) || forecast.marine.saved(now),
       marineRows,
