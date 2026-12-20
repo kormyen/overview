@@ -113,7 +113,18 @@ function Settings()
     weatherPage.append(this.weatherStatus);
 
     new ElementH2().setup(weatherPage, "Local tides");
-    new ElementLabel().setup(weatherPage, "Coastal sea levels use a model. Add a Stormglass key for local high and low tide times and heights.");
+    new ElementLabel().setup(weatherPage, "Sea estimates height above chart datum (CD). Central Auckland uses 1.94 m. For another port, enter the local mean sea level (MSL) above chart datum in metres. Otherwise Sea shows metres relative to MSL. Do not use these estimates for navigation.");
+    this.chartDatum = new ElementText();
+    this.chartDatum.setup(weatherPage, "MSL above chart datum (m)", "settingChartDatum", "");
+    this.chartDatum.input.type = "number";
+    this.chartDatum.input.step = "any";
+    this.chartDatum.input.placeholder = "Auto";
+    this.settings.push(this.chartDatum);
+    // An offset is only valid for the port where it was entered.
+    for (const field of [this.latitude, this.longitude]) {
+      field.input.addEventListener("input", () => this.chartDatum.setValue(""));
+    }
+    new ElementLabel().setup(weatherPage, "Add a Stormglass key for local high and low tide times and heights.");
     this.stormglassKey = new ElementText();
     this.stormglassKey.setup(weatherPage, "Stormglass API key", "settingStormglassKey", globals.DEFAULT_API_KEY);
     this.stormglassKey.input.type = "password";
@@ -178,6 +189,8 @@ function Settings()
     source("Hourly weather and wind in knots from ", "Open-Meteo", "https://open-meteo.com/", ".");
     source("Wave forecasts from ", "Open-Meteo Marine", "https://open-meteo.com/en/docs/marine-weather-api",
       " (ECMWF, DWD, NOAA and Copernicus Marine). The ring brightens as the tide rises. Without tide data, brightness shows relative wave height.");
+    source("Auckland chart datum from ", "LINZ standard port tidal levels",
+      "https://www.linz.govt.nz/guidance/marine-information/tide-prediction-guidance/standard-port-tidal-levels", ".");
     source("Aurora forecasts from ", "NOAA SWPC", "https://www.swpc.noaa.gov/products/aurora-30-minute-forecast",
       ". The clock checks your location on this device.");
     source("The tide ring uses modelled sea level. Add a ", "Stormglass", "https://stormglass.io/",
@@ -244,6 +257,8 @@ function Settings()
     if (!navigator.geolocation) return failed();
     navigator.geolocation.getCurrentPosition(({coords}) => {
       if (!this.geolocation.value) return;
+      this.chartDatum.setValue("");
+      this.chartDatum.save();
       this.latitude.setValue(coords.latitude);
       this.longitude.setValue(coords.longitude);
       this.latitude.save();

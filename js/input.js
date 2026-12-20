@@ -93,6 +93,7 @@ function Input(view) {
   const temperature = document.getElementById("temperature");
   const tempHigh = document.getElementById("tempHigh");
   const tempLow = document.getElementById("tempLow");
+  const seaUnit = document.getElementById("seaUnit");
   const seaLevel = document.getElementById("seaLevel");
   const uvHigh = document.getElementById("uvHigh");
   const uvLow = document.getElementById("uvLow");
@@ -665,14 +666,17 @@ function Input(view) {
     rainRate.parentElement.parentElement.hidden = !rain;
     seaLevel.parentElement.parentElement.hidden = !waves;
     const height = scene?.waves ? selectedMarineAt(scene, +clock.currentDate, "height") : null;
-    const level = waves && settings.tide.value && scene ? tideReading(scene, series, +clock.currentDate) : "";
+    const offset = chartDatumOffset(view.location, settings.chartDatum.value);
+    const level = waves && settings.tide.value && scene ? tideReading(scene, series, +clock.currentDate, offset) : "";
     const reading = (element, text) => readings.get(element)(text, clock.travelRate || 0);
     const water = waves && scene ? selectedMarineAt(scene, +clock.currentDate, "seaTemperature") : null;
     const wave = height == null ? "" : height.toFixed(1) + "∼";
     reading(seaLevel, level || wave || "—");
     reading(waveHeight, level ? wave : "");
     reading(seaTemperature, water == null ? "" : water.toFixed(1) + "°");
-    const datum = !level ? "Wave height (m)" : series ? "Tide height (m)" : "Sea level relative to mean sea level (m)";
+    setText(seaUnit, !level ? "m" : offset == null ? "m MSL" : "m CD");
+    const datum = !level ? "Wave height (m)" : offset == null ? "Level relative to mean sea level (m)" :
+      "Estimated height above chart datum (m). Do not use for navigation.";
     if (seaLevel.title !== datum) seaLevel.title = datum;
     reading(windSpeed, row?.speed == null ? "—" : row.speed.toFixed(0));
     setText(windFrom, row?.from == null || !row.speed ? "" : directions[Math.round(row.from / 22.5) % 16]);
@@ -697,7 +701,7 @@ function Input(view) {
     if (!series) return;
     const t = +clock.currentDate;
     const label = series.estimated(t) ? "Estimated tide" : "Tide forecast";
-    const lines = [label + " " + series.height(t).toFixed(2) + " m"];
+    const lines = [label + " " + (series.height(t) + (offset ?? 0)).toFixed(2) + (offset == null ? " m MSL" : " m CD")];
     const seen = new Set();
     for (let i = series.next(t); seen.size < 2; i++) {
       const event = series.event(i);
@@ -717,9 +721,16 @@ function selectedMarineAt(scene, time, field) {
     : scene.waves && waveHeightAt(scene.waves, scene.t / 60, field);
 }
 
-function tideReading(scene, series, time) {
-  const level = series ? series.height(time) : selectedMarineAt(scene, time, "seaLevel");
-  if (!Number.isFinite(level)) return "";
+// Apply the local reference only to displayed heights. The ring uses relative levels.
+function chartDatumOffset({lat, lon}, custom = "") {
+  if (custom.trim() && Number.isFinite(Number(custom))) return Number(custom);
+  return lat === AUCKLAND.lat && lon === AUCKLAND.lon ? 1.94 : null;
+}
+
+function tideReading(scene, series, time, offset = null) {
+  const raw = series ? series.height(time) : selectedMarineAt(scene, time, "seaLevel");
+  if (!Number.isFinite(raw)) return "";
+  const level = raw + (offset ?? 0);
   return (series?.estimated(time) ? "≈" : "") + (Math.abs(level) < .05 ? "0.0" : level.toFixed(1));
 }
 

@@ -1018,10 +1018,17 @@ test("sea reading preserves negative levels without direction arrows and handles
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file + ".js"), "utf8"), ctx);
   const scene = {t: 30, waves: [{seaLevel: -1}, {seaLevel: 0}]};
   assert.equal(ctx.tideReading(scene, null, 0), "-0.5");
+  const auckland = {lat: -36.85, lon: 174.76};
+  const offset = ctx.chartDatumOffset(auckland);
+  assert.equal(offset, 1.94);
+  assert.equal(ctx.chartDatumOffset({lat: -36.92, lon: 174.76}), null);
+  assert.equal(ctx.chartDatumOffset(auckland, "0"), 0);
+  assert.equal(ctx.tideReading(scene, null, 0, offset), "1.4");
+  assert.equal(ctx.tideReading(scene, {height: () => -1, estimated: () => true}, 0, offset), "≈0.9");
   scene.waves.reverse();
   assert.equal(ctx.tideReading(scene, null, 0), "-0.5");
   scene.waves[1] = null;
-  assert.equal(ctx.tideReading(scene, null, 0), "");
+  assert.equal(ctx.tideReading(scene, null, 0, offset), "");
 });
 
 test("cloud motion speeds up with playback, reverses and eases back to live speed", () => {

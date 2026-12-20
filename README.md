@@ -66,6 +66,8 @@ The [star data](js/data/stars/catalog.js) are adapted from [HYG v4.1 by David Na
 
 ## Tides
 
+**Sea** shows estimated water height in metres above chart datum (CD) for central Auckland. The clock adds the [LINZ Auckland mean sea level](https://www.linz.govt.nz/guidance/marine-information/tide-prediction-guidance/standard-port-tidal-levels) of 1.94 m to the model level. Open-Meteo uses global mean sea level, which can differ from local mean sea level. For other ports, enter the local MSL above chart datum in **Weather and location** or the clock shows levels relative to MSL. Changing coordinates clears the manual value. These are estimates, not gauge measurements or water depths. Do not use them for navigation.
+
 The weather dial shows the tide outside the clock. The line is invisible in the lowest 20% of the height range on the dial. Above that level, it fades in smoothly to 100% opacity at the highest level. Stormglass keys and tide forecasts are saved in this browser.
 
 ## Hosting
