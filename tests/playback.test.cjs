@@ -5,7 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const day = 86400000;
 
-function player(debug, reduced = false) {
+function player(debug, reduced = false, halfWidth = 180) {
   let t = 0;
   const elements = new Map();
   function getElementById(id) {
@@ -34,13 +34,13 @@ function player(debug, reduced = false) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8"), ctx);
   const timeData = { offset: 0 };
   const canvas = getElementById("overview");
-  const input = new ctx.Input({ canvas, timeData, debug, dial: {x: 180, y: 320, height: 640, deadZone: 24, swipeTop: 452}, refresh() {} });
+  const input = new ctx.Input({ canvas, timeData, debug, dial: {x: halfWidth, y: 320, height: 640, deadZone: 24, swipeTop: 452}, refresh() {} });
   return {
     get rate() { return timeData.travelRate; },
     get blur() { return timeData.spinBlur; },
     get trail() { return timeData.trail; },
     pointer(type, x, y, id = 1) {
-      canvas["onpointer" + type]({type: "pointer" + type, clientX: 180 + x, clientY: 320 + y,
+      canvas["onpointer" + type]({type: "pointer" + type, clientX: halfWidth + x, clientY: 320 + y,
         button: 0, isPrimary: id === 1, pointerId: id});
     },
     guide(alpha = false, marker, arcs = []) {
@@ -52,7 +52,11 @@ function player(debug, reduced = false) {
         moveTo(x, y) { path.push([x,y]); },
         lineTo(x, y) { path.push([x,y]); },
         arc(x,y,r,...angles) { path.push([x,y,r]); if (!x && !y) arcs.push(angles); },
-        stroke() { paths.push(alpha ? this.globalAlpha : path); }
+        stroke() {
+          if (alpha === "gold") {
+            if (this.strokeStyle === "#ffcc73") paths.push(path);
+          } else paths.push(alpha ? this.globalAlpha : path);
+        }
       }, marker);
       return paths;
     },
@@ -237,6 +241,20 @@ test("the lower ruler tracks speed and reverses at the touch origin", () => {
   assert.deepEqual(p.guide(), []);
 });
 
+test("one gold marker follows displacement and eases back to centre on release", () => {
+  const p = player();
+  const gold = () => p.guide("gold");
+  p.pointer("down", -60, 180);
+  p.pointer("move", 20, 180);
+  p.at(500);
+  assert.deepEqual(gold(), [[[80,-8],[80,8]]]);
+  p.pointer("move", -100, 180);
+  assert.deepEqual(gold(), [[[-40,-8],[-40,8]]]);
+  p.pointer("up", -100, 180);
+  p.at(750);
+  assert.deepEqual(gold(), [[[-20,-8],[-20,8]]]);
+});
+
 test("the extended ruler reaches both edges without a line to the touch ring", () => {
   const p = player();
   p.pointer("down", -80, 180);
@@ -287,9 +305,43 @@ test("jump blur follows speed and direction and clears at both ends", () => {
   assert.equal(ctx.jumpBlur(eclipse, 1), 0);
 });
 
-test("horizontal swipes stay sharp for the first day, then blur only at high speed", () => {
+test("both ends of the ruler stop at 30 days per second on all screens", () => {
+  for (const half of [160, 195, 600, 1440]) {
+    for (const sign of [-1, 1]) {
+      const p = player(undefined, false, half);
+      p.pointer("down", -sign * 20, 180);
+      p.pointer("move", sign * half, 180);
+      assert.equal(p.at(20), sign * 30 * day * .02);
+    }
+  }
+});
+
+test("the outer ruler accelerates in both directions and slows when pulled back", () => {
   for (const sign of [-1, 1]) {
     const p = player();
+    p.pointer("down", 0, 180);
+    const rate = (x, t) => {
+      p.pointer("move", sign * x, 180);
+      p.at(t);
+      return sign * p.rate;
+    };
+    assert.equal(rate(120, 20), 120 * 120 * 3.6);
+    const midway = rate(153, 40);
+    const edge = rate(177, 60);
+    assert.ok(midway > 6 * day / 1000 && midway < edge);
+    assert.equal(edge, 30 * day / 1000);
+    assert.equal(rate(100, 80), 36000);
+    rate(177, 100);
+    p.pointer("up", sign * 177, 180);
+    p.at(150);
+    p.at(170);
+    assert.ok(sign * p.rate > 0 && sign * p.rate < edge * .5);
+  }
+});
+
+test("horizontal swipes stay sharp for the first day, then blur only at high speed", () => {
+  for (const sign of [-1, 1]) {
+    const p = player(undefined, false, 400);
     p.pointer("down", 0, 180);
     p.pointer("move", sign * 240, 180);
     for (let t = 50; t <= 400; t += 50) {
@@ -439,7 +491,11 @@ test("dial and swipe guides fade for half a second on drag and release", () => {
     p.pointer("up", 100, y);
     assert.deepEqual(p.guide(true), full);
     p.at(750);
-    assert.deepEqual(p.guide(true), half);
+    // The gold marker travels back on release, so fewer ruler ticks stay lit.
+    if (y) {
+      assert.equal(p.guide(true).at(-1), .5);
+      assert.equal(p.guide(true).at(-2), .425);
+    } else assert.deepEqual(p.guide(true), half);
     p.at(1000);
     assert.deepEqual(p.guide(), []);
   }
@@ -455,4 +511,31 @@ test("a tap or hold never shows a guide, even with slight finger movement", () =
     p.pointer("up", 92, y);
     assert.deepEqual(p.guide(), []);
   }
+});
+
+test("repeated lower drags resume the ruler fade and marker without a reset", () => {
+  const p = player();
+  const state = () => [p.guide(true).at(-2), p.guide("gold")[0][0][0]];
+  p.pointer("down", 0, 180);
+  p.pointer("move", 80, 180);
+  p.at(500);
+  p.pointer("up", 80, 180);
+  p.at(700);
+  const fading = state();
+  p.pointer("down", 10, 180);
+  assert.deepEqual(state(), fading);
+  p.at(750);
+  assert.deepEqual(state(), [.425, 40]);
+  p.pointer("move", -30, 180);
+  assert.deepEqual(state(), [.425, 40]);
+  p.at(830);
+  assert.ok(state()[0] > .425);
+  assert.equal(state()[1], 0);
+  const midway = state();
+  p.pointer("up", -30, 180);
+  p.pointer("down", 0, 180);
+  p.pointer("move", 30, 180);
+  assert.deepEqual(state(), midway);
+  p.at(1330);
+  assert.deepEqual(state(), [.85, 30]);
 });

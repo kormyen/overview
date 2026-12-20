@@ -12,7 +12,7 @@ The clock starts with central Auckland weather and Auckland time. You can explor
 
 - **Tap the dial** to hide or show the time, date, readings and controls. The time uses four digits, so 1430 means 14:30. The date uses YYYY MM DD. Readings stay visible during a drag if you had them open.
 - **Turn the dial** clockwise to move forward or anticlockwise to go back. One turn moves 24 hours. Release to stop.
-- **Drag below the dial** to move faster. Drag right to advance or left to rewind. Drag farther to increase speed. The ruler below the date lights up in the direction of travel. Release to slow down or touch again to stop.
+- **Drag below the dial** to move faster. Drag right to advance or left to rewind. Drag farther to increase speed. Near either end of the ruler, the clock advances or rewinds up to 30 days per second. The ruler below the date lights up in the direction of travel. Release to slow down or touch again to stop.
 - **Back and Forward** move 24 hours in one second. With reduced motion, the change is immediate. Use **Return to now**, double-click the dial or press Space to reset.
 - **Timeline** shows sky events for the next five years from the displayed time. Weather events appear within the forecast period. Select an event to move the clock to its local time.
 - **Settings** opens from the upper right or with Escape. Open **Labs** to try cloud styles, sky events and extreme weather. Turn the preview dial without changing the live clock. Select **Return to clock** to exit. These examples are illustrations only.

@@ -17,12 +17,27 @@ function Input(view) {
   const timelineToggle = document.getElementById("timelineToggle");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   let jump, dismissed = false;
+  let controlsOpacity = 1, controlsFade;
   let releasedGuide;
   const guideDuration = 500;
   function guideEase(value, range = guideDuration) {
     const f = Math.max(0, Math.min(1, value / range));
     return f * f * (3 - 2 * f);
   }
+  function guideOpacity(guide, now) {
+    if (reduced.matches) return 1;
+    if (guide.released != null) return guide.opacity * guideEase(guideDuration - (now - guide.released));
+    const from = guide.fromOpacity ?? 0;
+    return from + (1 - from) * guideEase(now - guide.started);
+  }
+
+  function rulerOffset(guide, now) {
+    if (guide.released != null)
+      return guide.offset * guideEase(guideDuration - (now - guide.released));
+    const carry = (guide.carry ?? 0) * (1 - guideEase(now - guide.started, 160));
+    return guide.touchX - guide.startX + carry;
+  }
+
   let drag, turn = 0, previewDelta = 0, speed = 0, swipeDelta = 0, last = 0;
   const clockTime = document.getElementById("clockTime");
   const clockDate = document.getElementById("clockDate");
@@ -227,6 +242,7 @@ function Input(view) {
     if (!event.isPrimary || event.button !== 0) return;
     const debug = !!view.debug?.active;
     if (!view.dial) return;
+    const returning = releasedGuide;
     stop();
     const pill = event.currentTarget === simulated;
     if (pill) pillDragged = false;
@@ -235,6 +251,8 @@ function Input(view) {
     const onRuler = rulerBox && event.clientX >= rulerBox.left && event.clientX <= rulerBox.right &&
       event.clientY >= rulerBox.top && event.clientY <= rulerBox.bottom;
     const swipe = pill || onRuler || event.clientY > view.dial.swipeTop;
+    // Keep the return animation running until the new gesture actually moves.
+    if (swipe && returning?.swipe) releasedGuide = returning;
     swipeDelta = 0;
     drag = {debug, swipe, pill, startX: event.clientX, touchX: event.clientX, touchY: event.clientY,
       id: event.pointerId, point: dialPoint(event), moved: false, guideFade: 1};
@@ -243,7 +261,15 @@ function Input(view) {
   }
 
   function beginDrag() {
-    if (!drag.moved) drag.started = performance.now();
+    if (!drag.moved) {
+      drag.started = performance.now();
+      if (drag.swipe && releasedGuide?.swipe) {
+        drag.fromOpacity = guideOpacity(releasedGuide, drag.started);
+        if (drag.fromOpacity > 0)
+          drag.carry = rulerOffset(releasedGuide, drag.started) - (drag.touchX - drag.startX);
+        releasedGuide = undefined;
+      }
+    }
     drag.moved = true;
     if (drag.pill) pillDragged = true;
   }
@@ -253,7 +279,7 @@ function Input(view) {
       drag.touchX = event.clientX;
       drag.touchY = event.clientY;
       const distance = drag.touchX - drag.startX;
-      speed = Math.abs(distance) < 3 ? 0 : distance * Math.abs(distance) * 3.6;
+      speed = swipeSpeed(distance, view.dial.x);
       if (speed) beginDrag();
       return;
     }
@@ -287,14 +313,16 @@ function Input(view) {
     if (event.pointerId !== drag?.id) return;
     if (event.type === "pointerup") {
       move(event);
-      if (!drag.pill && !drag.debug && !drag.moved && !view.debug?.open && toggle.getAttribute("aria-expanded") !== "true")
+      if (!drag.pill && !drag.debug && !drag.moved && !view.debug?.open && toggle.getAttribute("aria-expanded") !== "true") {
         dismissed = !dismissed;
+        controlsFade = {start: performance.now(), from: controlsOpacity};
+      }
     }
     // Keep the final geometry independent of any subsequent swipe inertia.
     const released = performance.now();
-    const opacity = drag.moved && guideEase(released - drag.started);
+    const opacity = drag.moved && guideOpacity(drag, released);
     if (!reduced.matches && opacity && drag.guideFade)
-      releasedGuide = {...drag, released, opacity, speed};
+      releasedGuide = {...drag, released, opacity, offset: drag.swipe ? rulerOffset(drag, released) : 0};
     const debug = drag.debug;
     if (event.type !== "pointerup" || reduced.matches || debug) speed = 0;
     drag = undefined;
@@ -336,7 +364,9 @@ function Input(view) {
       swipeDelta += drag?.debug ? delta : timeData.offset - previous;
       if (!reduced.matches) timeData.spinBlur = swipeBlur(speed, swipeDelta);
       if (!drag) {
-        speed *= Math.exp(-dt / 215);
+        // Shed the extra edge speed quickly, then coast at the normal rate.
+        const daysPerSecond = Math.abs(speed) * 1000 / DAY_MS;
+        speed *= Math.exp(-dt / (215 / Math.max(1, daysPerSecond / 3)));
         if (Math.abs(speed) < .4) speed = 0;
       }
     } else if (turn) {
@@ -351,19 +381,23 @@ function Input(view) {
     timeData.fastTravel = fast && !reduced.matches;
     timeData.trail = !jump || !timeData.fastTravel ? 0 :
       Math.sign(rate) * Math.min(1, Math.log(Math.abs(rate) / 12000) / 4);
+    if (controlsFade) {
+      const f = reduced.matches ? 1 : Math.max(0, Math.min(1, (timestamp - controlsFade.start) / 300));
+      controlsOpacity = controlsFade.from + ((dismissed ? 0 : 1) - controlsFade.from) * f * f * (3 - 2 * f);
+      if (f === 1) controlsFade = null;
+    }
     if (releasedGuide && timestamp - releasedGuide.released >= guideDuration) releasedGuide = undefined;
-    return !!jump || !!drag || !!speed || !!releasedGuide;
+    return !!jump || !!drag || !!speed || !!releasedGuide || !!controlsFade;
   };
 
   this.drawGuide = (c, marker) => {
-    const guide = drag || releasedGuide;
+    const guide = drag?.moved ? drag : releasedGuide;
     if (!guide?.moved || (!guide.swipe && (!guide.point || !guide.guideFade))) {
       if (rulerBox && !drag?.moved) drawRuler(c, null, 0);
       return;
     }
     const now = performance.now();
-    const opacity = reduced.matches ? 1 : drag ? guideEase(now - guide.started)
-      : guide.opacity * guideEase(guideDuration - (now - guide.released));
+    const opacity = guideOpacity(guide, now);
     c.save();
     c.lineCap = "round";
     c.strokeStyle = "#e3faff";
@@ -417,21 +451,19 @@ function Input(view) {
     c.restore();
   };
 
-  // The same ticks stay under the date throughout a swipe. Displacement
-  // controls speed, so the gold centre always means zero, wherever we start.
+  // Move the gold marker by the finger displacement, even for off-centre starts.
   function drawRuler(c, guide, opacity) {
     const {x, height} = view.dial;
     const cx = rulerBox ? rulerBox.left + rulerBox.width / 2 : x;
     const y = rulerBox ? rulerBox.top + rulerBox.height / 2 : height - 32;
     const half = rulerBox ? Math.max(4, rulerBox.width / 2 - 3) : Math.min(x * .5, 110);
     const count = Math.max(4, Math.round(half / 5.5));
-    const rate = guide ? guide.speed ?? speed : 0;
-    const progress = Math.sign(rate) * Math.sqrt(Math.abs(rate) / (Math.abs(rate) + 36000));
     const step = half / count;
     const left = guide ? Math.floor(cx / step) : count;
     const right = guide ? Math.floor((2 * x - cx) / step) : count;
-    const offset = (progress < 0 ? left : right) * step * progress;
-    const base = rulerBox ? 1 : opacity;
+    const distance = guide ? rulerOffset(guide, performance.now()) : 0;
+    const offset = Math.max(2 - cx, Math.min(2 * x - cx - 2, distance));
+    const base = rulerBox ? controlsOpacity : opacity;
     c.save();
     c.translate(cx, y);
     c.lineCap = "round";
@@ -455,7 +487,7 @@ function Input(view) {
       tick(at, (major ? 3.6 : 2) + 2.5 * lit, alpha * (major ? .65 : .36) + (major ? .3 : .56) * lit,
         "#fff", .9);
     }
-    tick(0, 8, base, "#ffcc73", 1.6);
+    if (Math.abs(offset) > 2) tick(0, 4, .65 * opacity, "#fff", .9);
     if (guide) {
       const dx = guide.touchX - cx, dy = guide.touchY - y;
       const radius = 19;
@@ -465,17 +497,25 @@ function Input(view) {
       c.beginPath();
       c.arc(dx, dy, radius, 0, Math.PI * 2);
       c.stroke();
-      if (rate) tick(offset, 7, opacity, "#fff", 2);
     }
+    tick(offset, 8, base, "#ffcc73", 1.6);
     c.restore();
   }
 
   this.readout = (clock, series, scene) => {
     if (timeline.open) updateTimeline();
     document.body.classList.toggle("dragging", !!drag?.moved);
+    document.body.classList.toggle("ruler-fading", !!releasedGuide?.swipe);
     const editing = state.mode === globals.MODE_SETTINGS;
-    document.body.classList.toggle("controls-hidden", dismissed && !editing && !scene?.example);
-    travel.hidden = scene?.example || editing || dismissed;
+    const showSettings = editing || scene?.example;
+    const alpha = showSettings ? 1 : controlsOpacity;
+    if (this.lastOpacity !== alpha) {
+      this.lastOpacity = alpha;
+      document.body.style.setProperty("--controls-opacity", alpha);
+    }
+    const inactive = dismissed && !showSettings;
+    if (travel.inert !== inactive) toggle.inert = travel.inert = inactive;
+    travel.hidden = showSettings || (dismissed && !controlsFade);
     now.disabled = !clock.offset && !jump;
     if (travel.hidden) {
       rulerBox = null;
@@ -547,6 +587,16 @@ function tideReading(scene, series, time) {
 function eventDuration(delta) {
   const days = Math.abs(delta) / DAY_MS;
   return 1000 * Math.max(0.5, Math.min(1, days / 7), days / 365.25);
+}
+
+// Blend the normal drag speed into a fixed limit near either ruler edge.
+function swipeSpeed(distance, halfWidth) {
+  const px = Math.abs(distance);
+  if (px < 3) return 0;
+  const f = Math.max(0, Math.min(1, (px / halfWidth - .72) / .26));
+  const limit = 30 * DAY_MS / 1000;
+  const base = Math.min(limit, px * px * 3.6);
+  return Math.sign(distance) * (base + (limit - base) * f * f * (3 - 2 * f));
 }
 
 // Keep the first day of a swipe sharp, including when it crosses midnight.
