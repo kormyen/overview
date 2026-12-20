@@ -59,16 +59,18 @@ function lightningChannel(seed, tip, angle, edgeR) {
   const radius = edgeR(angle + lean) + 36;
   const length = radius * Math.cos(lean) - tip;
   const offset = radius * Math.sin(lean);
-  const count = Math.ceil(length / 9);
+  const count = Math.ceil(length / 6);
   const trunk = [[0, 0]], forks = [];
-  let bend = 0;
+  let bend = 0, drift = 0;
   for (let i = 1; i < count; i++) {
     const f = (i + random() * .6 - .3) / count;
-    bend = .72 * bend + (random() - .5) * 17;
+    if (i % 4 === 1) drift = .62 * drift + (random() - .5) * 21;
+    bend = .72 * bend + .28 * drift + (random() - .5) * 10;
     trunk.push([length * f, offset * f + bend * Math.sin(Math.PI * f) ** .5]);
   }
   trunk.push([length, offset]);
-  for (let i = 0; i < Math.min(5, 2 + length / 95); i++) {
+  const twigs = [];
+  for (let i = 0; i < Math.min(7, 3 + length / 78); i++) {
     let [x, y] = trunk[Math.floor(count * (.36 + .55 * random()))];
     const branch = [[x, y]];
     const side = random() < .5 ? -1 : 1;
@@ -79,13 +81,36 @@ function lightningChannel(seed, tip, angle, edgeR) {
       branch.push([x, y]);
     }
     forks.push(branch);
+    if (random() < .65) {
+      let [tx, ty] = branch[2 + Math.floor(random() * 2)];
+      const twig = [[tx, ty]];
+      for (let j = 0; j < 4; j++) {
+        tx -= span * (.06 + .12 * random());
+        ty -= side * (random() - .25) * 7;
+        twig.push([tx, ty]);
+      }
+      twigs.push(twig);
+    }
   }
-  return {trunk, forks, length, offset, width: 2.2 + random(), echo: random() < .6 ? .54 : 0};
+  return {trunk, forks, twigs, length, offset, width: 2.4 + random(), echo: random() < .6 ? .54 : 0};
+}
+
+// Points run from the narrow tip towards the source. Offset both sides
+// along the local normal so even steep segments taper to a single point.
+function lightningOutline(points, width) {
+  return points.map(([x, y], i) => {
+    const [ax, ay] = points[Math.max(0, i - 1)];
+    const [bx, by] = points[Math.min(i + 1, points.length - 1)];
+    const f = i / (points.length - 1);
+    const half = width * .5 * f ** .65 * (1 + .12 * Math.sin(i * 2.3));
+    const scale = half / (Math.hypot(bx - ax, by - ay) || 1);
+    return [x, y, (ay - by) * scale, (bx - ax) * scale];
+  });
 }
 
 // The dial has a radius of 165 design units. Extend the weather to the actual
 // edges of a rectangular screen, and fade it independently of the clock rim.
-function weatherCanvas(width, height, a, layers, kind, rotation, moving = false) {
+function weatherCanvas(width, height, a, layers, kind, rotation, moving = false, auroraNight = null) {
   const layer = document.createElement("canvas"),
     scale = Math.min(1.8, 1800 / Math.max(width, height));
   layer.width = Math.round(width * scale);
@@ -117,7 +142,7 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false)
   if (moving && (layers.fog.length || kind === "meteors")) {
     backdrop = weatherCanvas(width, height, a, {fog: layers.fog, rain: [], snow: [], storms: [], rainbows: []}, kind === "aurora" ? "fog" : kind, rotation);
   }
-  const aurora = kind === "aurora" ? new Aurora(width, height, rotation) : null;
+  const aurora = kind === "aurora" ? new Aurora(width, height, rotation, auroraNight ?? [1080, 720]) : null;
   const whiteout = layers.snow.filter(([, , rate]) => rate > 1);
   function paint(seconds) {
     if (moving) {
@@ -158,7 +183,7 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false)
   const strikes = layers.storms.flatMap(([start, end]) => [start, end].map((minute, side) => {
     const tip = 181;
     const period = 3.25 + (start % 11) * .08;
-    let previous, channel, angle;
+    let previous, channel, angle, spine, branches;
     return seconds => {
       const time = seconds + start * .137 + side * period * .5;
       const cycle = moving ? Math.floor(time / period) : 0;
@@ -166,43 +191,53 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false)
       if (cycle !== previous) {
         angle = a(moving ? lightningMinute(start, end, side, cycle) : minute);
         channel = lightningChannel(1 + minute * 7919 + cycle * 104729, tip, angle, edgeR);
+        spine = lightningOutline(channel.trunk, channel.width);
+        branches = [
+          ...channel.forks.map(points => lightningOutline(points.slice().reverse(), channel.width * .44)),
+          ...channel.twigs.map(points => lightningOutline(points.slice().reverse(), channel.width * .22))
+        ];
         previous = cycle;
       }
-      const {trunk, forks, length, offset, width: core, echo} = channel;
+      const {length, offset, echo} = channel;
       const flash = moving ? lightningPulse(age, echo) : 1;
       if (flash <= .002) return;
       c.save();
       c.rotate(angle);
       c.translate(tip, 0);
-      c.lineJoin = c.lineCap = "round";
-      function stroke(points, weight, color) {
+      function ribbon(points, size, color) {
         c.beginPath();
-        for (const [x, y] of points) c.lineTo(x, y);
-        c.strokeStyle = color;
-        c.lineWidth = weight;
-        c.stroke();
+        for (const [x, y, dx, dy] of points) c.lineTo(x + dx * size, y + dy * size);
+        for (let i = points.length - 1; i >= 0; i--) {
+          const [x, y, dx, dy] = points[i];
+          c.lineTo(x - dx * size, y - dy * size);
+        }
+        c.fillStyle = color;
+        c.fill();
       }
+      // Light the entry first, then the channel. The return stroke follows
+      // the main path while the smaller branches fade independently.
       c.globalAlpha = flash;
-      glow(length - 36, offset, 235, "143,63,255", .86);
-      glow(length - 40, offset, 110, "226,178,255", .92);
-      glow(length * .44, offset * .44, 82, "182,127,255", .57);
-      // Reveal the channel from the screen edge down to the hour mark.
+      glow(length - 36, offset, 210, "129,80,255", .65);
+      glow(length - 40, offset, 92, "209,194,255", .88);
       if (moving && age < .09) {
         c.beginPath();
-        c.rect(length * (1 - skyEase(age / .09)) - 3, -height - width, length + 16, 2 * (height + width));
+        c.rect(length * (1 - skyEase(age / .09)), -height - width, length + 16, 2 * (height + width));
         c.clip();
       }
-      glow(0, 0, 25, "185,119,255", .96);
-      dot(0, 0, 2.1, "#f3e2ff");
-      for (const branch of forks) {
-        stroke(branch, 4, "#a764ff60");
-        stroke(branch, 1, "#f2eaffdd");
+      glow(length * .44, offset * .44, 78, "151,119,255", .43);
+      glow(0, 0, 22, "174,139,255", .52);
+      c.globalAlpha = moving ? lightningPulse(age) ** 1.4 : 1;
+      for (const branch of branches) {
+        ribbon(branch, 3, "#937aff50");
+        ribbon(branch, 1, "#ebeaff");
       }
-      c.shadowColor = "#b066ff";
-      c.shadowBlur = 15 * scale;
-      stroke(trunk, core * 6, "#993dff47");
-      stroke(trunk, core * 2.6, "#cb97ff9e");
-      stroke(trunk, core, "#fffbff");
+      c.globalAlpha = flash;
+      c.shadowColor = "#9372ff";
+      c.shadowBlur = 13 * scale;
+      ribbon(spine, 6, "#924aff42");
+      ribbon(spine, 2.4, "#bba1ffac");
+      c.shadowBlur = 0;
+      ribbon(spine, 1, "#ffffff");
       c.restore();
     };
   }));
@@ -398,7 +433,12 @@ function drawRainbow(c, width, height, angle, opacity, seconds, glow, dot, openi
 
 // Sample each curtain across the screen. The soft field needs much less
 // resolution than the dial. Reuse its buffer and interpolate on display.
-function Aurora(width, height, rotation) {
+function Aurora(width, height, rotation, [sunset, duration]) {
+  // Centre the curtains on local solar midnight, even with a rotated dial.
+  const centre = (sunset + duration / 2) * Math.PI / 720;
+  rotation += centre;
+  const cos = Math.abs(Math.cos(rotation)), sin = Math.abs(Math.sin(rotation));
+  const span = width * cos + height * sin, rise = height * cos + width * sin;
   const canvas = document.createElement("canvas");
   const scale = 320 / Math.max(width, height);
   const w = canvas.width = Math.max(1, Math.round(width * scale));
@@ -407,12 +447,21 @@ function Aurora(width, height, rotation) {
   const pixels = image.data;
   const layers = [
     // position, amplitude, wavelength factor, speed, width, RGB
-    [.31, .16, 4.2, .41, .15, 117, 70, 255],
-    [.54, .21, 4.8, -.55, .12, 27, 199, 255],
-    [.68, .18, 5.6, .69, .09, 48, 255, 159],
-    [.78, .13, 6.8, -.38, .07, 156, 255, 186]
+    [.66, .085, 4.2, .41, .105, 117, 70, 255],
+    [.74, .095, 4.8, -.55, .082, 27, 199, 255],
+    [.81, .088, 5.6, .69, .065, 48, 255, 159],
+    [.87, .067, 6.8, -.38, .05, 156, 255, 186]
   ];
-  this.draw = (c, time) => {
+  const mask = new Float32Array(w * h);
+  const arc = duration * Math.PI / 720;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      mask[x + y * w] = nightMask(((x + .5) / w - .5) * span, ((y + .5) / h - .5) * rise,
+        Math.PI / 2 - arc / 2, arc);
+    }
+  }
+  this.draw = (c, seconds) => {
+    const time = seconds * .62;
     pixels.fill(0);
     for (const [base, amp, freq, speed, spread, red, green, blue] of layers) {
       for (let x = 0; x < w; x++) {
@@ -438,15 +487,13 @@ function Aurora(width, height, rotation) {
     // Convert the accumulated light to straight alpha for the weather canvas.
     for (let i = 0; i < pixels.length; i += 4) {
       const a = Math.max(pixels[i], pixels[i+1], pixels[i+2]);
-      pixels[i+3] = a;
+      pixels[i+3] = a * mask[i / 4];
       if (a) for (let j = i; j < i + 3; j++) pixels[j] *= 255 / a;
     }
     ctx.putImageData(image, 0, 0);
     c.save();
     c.globalCompositeOperation = "screen";
     c.rotate(rotation);
-    const cos = Math.abs(Math.cos(rotation)), sin = Math.abs(Math.sin(rotation));
-    const span = width * cos + height * sin, rise = height * cos + width * sin;
     c.drawImage(canvas, -span / 2, -rise / 2, span, rise);
     c.restore();
   };
@@ -492,6 +539,7 @@ function meteorFlight(size, progress) {
   };
 }
 
+const METEOR_SPEED = .65;
 class MeteorShower {
   flights = [];
 
@@ -512,7 +560,7 @@ class MeteorShower {
         // Stagger the passes and move each new trail to a nearby path.
         const duration = 2050 - 610 * size;
         const period = duration + 1300 + (i * 971 % 2900);
-        const elapsed = now - this.started + i * 1297;
+        const elapsed = (now - this.started) * METEOR_SPEED + i * 1297;
         const cycle = Math.floor(elapsed / period);
         const progress = (elapsed % period) / duration;
         this.active = true;
@@ -539,7 +587,7 @@ class MeteorShower {
         }
         const delay = visible && !flight ? (i * 1297 % 1700) : 0;
         const start = now + delay;
-        const duration = 950 - size * 180 + (i * 137 % 215);
+        const duration = (950 - size * 180 + (i * 137 % 215)) / METEOR_SPEED;
         const opacity = flight?.opacity ?? meteorFlight(size, from).opacity;
         flight = this.flights[i] = {visible, position: flight?.position, from, start, end: start + duration, progress: from, opacity, initial: opacity};
       }
@@ -831,7 +879,34 @@ function cloudPixel(data, i, style, x, y, d, cover, live = false, seconds = null
   data[i+3] = 255*opacity*edge*cover;
 }
 
+// Integrate the animation phase instead of scaling the absolute timestamp.
+// Two simulated hours per second give 4x motion. Long jumps approach 8x.
+function CloudMotion() {
+  let last;
+  this.seconds = 0;
+  this.speed = 1;
+  this.advance = (now, rate = 0) => {
+    if (last == null) this.seconds = now / 1000;
+    const dt = (now - (last ?? now)) / 1000;
+    last = now;
+    if (dt > .5 || dt < 0) {
+      this.speed = 1;
+      this.seconds += Math.max(0, dt);
+      return;
+    }
+    const target = 1 + (rate < 0 ? 9 : 7) * rate / (9600 + Math.abs(rate));
+    this.speed += (target - this.speed) * (1 - Math.exp(-dt / .09));
+    this.seconds += dt * this.speed;
+  };
+}
+
+// Rewinding can take the animation phase below zero.
+function cloudSlot(index) {
+  return ((index % 3) + 3) % 3;
+}
+
 function CloudLayer() {
+  const motion = new CloudMotion();
   // Composite behind precipitation, the rainbow and the dial.
   this.draw = (ctx, width, height) => {
     if (current) ctx.drawImage(current, -width / 2, -height / 2, width, height);
@@ -861,7 +936,7 @@ function CloudLayer() {
     }
     const fields = Array.from({length: moving ? 3 : 1}, () => new Map());
     function texture(shape, seconds) {
-      const field = fields[moving ? Math.round(seconds * 5) % 3 : 0];
+      const field = fields[moving ? cloudSlot(Math.round(seconds * 5)) : 0];
       let cached = field.get(shape);
       if (!cached) {
         cached = { pixels: new Uint8ClampedArray(width * height * 4), ready: new Uint8Array(width * height) };
@@ -916,10 +991,10 @@ function CloudLayer() {
   }
   function addSunlight(ctx, x, y, angle, size, alpha, rose, uvGlow) {
     const glow = ctx.createRadialGradient(x, y, 0, x, y, (345 + rose * 300) * size);
-    // The yellow core stays near the Sun. Only low sunlight colours the outer clouds pink.
+    // Cream highlights stay near the Sun. Only low sunlight colours the outer clouds pink.
     const mix = (day, twilight) => day + (twilight - day) * rose;
-    glow.addColorStop(0, "#fff3ab");
-    glow.addColorStop(.24, `rgba(255,${mix(232,141)},${mix(161,97)},.93)`);
+    glow.addColorStop(0, "#fff7e1");
+    glow.addColorStop(.24, `rgba(255,${mix(240,160)},${mix(208,116)},.93)`);
     glow.addColorStop(.55, `rgba(255,${mix(244,72)},${mix(201,139)},${mix(.35,.96)})`);
     glow.addColorStop(.8, `rgba(235,${mix(237,65)},${mix(224,152)},${rose * .58})`);
     glow.addColorStop(1, "rgba(235,65,152,0)");
@@ -935,7 +1010,7 @@ function CloudLayer() {
       haze.addColorStop(.35, "#ff7788ac");
       haze.addColorStop(.72, "#af7ef552");
       haze.addColorStop(1, "#af7ef500");
-      ctx.globalAlpha = Math.min(1, uvGlow * .92);
+      ctx.globalAlpha = Math.min(1, uvGlow * .36);
       ctx.fillStyle = haze;
       ctx.fillRect(0, 0, current.width, current.height);
     }
@@ -948,11 +1023,13 @@ function CloudLayer() {
     this.active = false;
   };
 
-  this.update = (width, height, layers, rotation, style, debug, angle, sunlight, reduced, start, fraction, moving, fast = false) => {
-    const seconds = moving ? performance.now() / 1000 : null;
+  this.update = (width, height, layers, rotation, style, debug, angle, sunlight, reduced, start, fraction, moving, fast = false, rate = 0) => {
+    motion.advance(performance.now(), moving ? rate : 0);
+    const seconds = moving ? motion.seconds : null;
     // Only the diffuse cloud field is sampled more coarsely during fast
     // travel. Leave the dial, stars and precipitation at full resolution.
-    const detail = fast && moving && start ? 160 : 320;
+    const accelerated = Math.abs(motion.speed) > (previousDetail === 160 ? 1.5 : 2.5);
+    const detail = (fast || accelerated) && moving && start ? 160 : 320;
     const keyFor = (data, resolution = detail) => data.clouds.length || data.snow.length ?
       JSON.stringify([width, height, Math.round(rotation * 100), data.clouds, data.snow, style, debug, moving, resolution]) : null;
     const key = keyFor(layers);
@@ -1061,9 +1138,9 @@ function CloudLayer() {
               alpha += contribution;
             }
             if (alpha > 0) {
-              image.data[i] = red / alpha + 34 * dark;
-              image.data[i+1] = green / alpha - 24 * dark;
-              image.data[i+2] = blue / alpha + 72 * dark;
+              image.data[i] = red / alpha;
+              image.data[i+1] = green / alpha;
+              image.data[i+2] = blue / alpha;
               image.data[i+3] = alpha;
             }
             continue;
@@ -1113,7 +1190,7 @@ function CloudLayer() {
     if (seed) {
       for (const source of seed.fields) {
         if (source.index == null) continue;
-        const field = fields[source.index % fields.length];
+        const field = fields[cloudSlot(source.index)];
         field.getContext("2d").drawImage(source, 0, 0, field.width, field.height);
         field.index = source.index;
       }
@@ -1122,7 +1199,7 @@ function CloudLayer() {
     canvas.fields = fields;
     let pending = -1, row = 0;
     function prepare(index, end) {
-      const field = fields[index % fields.length];
+      const field = fields[cloudSlot(index)];
       if (field.index === index) return field;
       if (pending !== index) {
         pending = index;
@@ -1143,7 +1220,9 @@ function CloudLayer() {
       const index = Math.floor(frame), f = frame - index;
       const from = prepare(index, canvas.height);
       const to = prepare(index + 1, canvas.height);
-      prepare(index + 2, Math.ceil(canvas.height * Math.min(1, f + .12)));
+      const reverse = motion.speed < 0;
+      prepare(reverse ? index - 1 : index + 2,
+        Math.ceil(canvas.height * Math.min(1, (reverse ? 1 - f : f) + .12)));
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.globalCompositeOperation = "lighter";
       ctx.globalAlpha = 1 - f;

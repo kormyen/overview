@@ -183,8 +183,8 @@ const SKY_TINT = {
   cloud: [46, 65, 95, 0.28],
   fog: [109, 130, 152, 0.56],
   rain: [20, 51, 82, 0.52],
-  // The fifth channel controls the full-sky lightning glow.
-  storm: [45, 9, 93, 0.91, 1],
+  // A cool rain tint under the local violet storm gradient.
+  storm: [16, 34, 68, 0.55, 1],
   snow: [87, 116, 148, 0.57],
   rainbow: [16, 54, 93, 0.35],
   eclipse: [0, 0, 0, 0]

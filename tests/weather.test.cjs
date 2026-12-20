@@ -609,7 +609,7 @@ test("with constant animation off, meteors hold their position until the shower 
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
   const shower = vm.runInContext("new MeteorShower()", ctx);
   shower.update(0, true, false);
-  const held = shower.update(3000, true, false);
+  const held = shower.update(4000, true, false);
   assert.equal(held.length, 12);
   assert.equal(shower.active, false);
   assert.deepEqual(shower.update(60000, true, false), held);
@@ -745,8 +745,9 @@ test("continuous meteor flights restart, leave smoothly and respect reduced moti
   const large = t => pass(t).find(f => f.path[3] === 1.5);
   const first = large(550);
   assert.ok(large(650).offset < first.offset);
-  assert.equal(large(1500), undefined);
-  assert.notDeepEqual(large(2985).path, first.path);
+  assert.ok(large(1500).offset < first.offset);
+  assert.equal(large(2000), undefined);
+  assert.notDeepEqual(large(4450).path, first.path);
   const later = pass(60000);
   assert.ok(shower.active);
   assert.deepEqual(shower.update(60000, false, false, true), later);
@@ -765,6 +766,10 @@ test("particles fade before recycling and lightning fades between strikes", () =
   assert.ok(fall(.5, 100).position < fall(.5, 50).position);
   assert.ok(fall(1.999, 50).opacity < .001);
   assert.equal(fall(2, 50).opacity, 0);
+  const bolt = ctx.lightningOutline([[0, 0], [1, 10], [0, 20]], 3);
+  const width = ([, , dx, dy]) => Math.hypot(dx, dy);
+  assert.equal(width(bolt[0]), 0);
+  assert.ok(width(bolt[2]) > width(bolt[1]) && width(bolt[1]) > 0);
   assert.equal(ctx.lightningPulse(0, 0), 0);
   assert.equal(ctx.lightningPulse(.09, 0), 1);
   assert.ok(ctx.lightningPulse(2, 0) < .001);
@@ -833,6 +838,11 @@ test("extreme weather styles stay separate from forecast scenes", () => {
       assert.equal(scene.extreme.style, i);
       assert.equal(scene.extreme.name, name);
       assert.ok(scene.extreme.tint.length === 4);
+      if (name === "Cyclone" || name === "Dust storm") {
+        const [start, end] = scene.extreme.window;
+        assert.equal(end - start, name === "Cyclone" ? 480 : 240);
+        assert.equal(scene.t, (start + end) / 2);
+      }
     });
   }
   assert.equal(ctx.exampleScene(0).extreme, undefined);
@@ -976,6 +986,31 @@ test("sea reading preserves negative levels, direction and missing data", () => 
   assert.equal(ctx.tideReading(scene, null, 0), "");
 });
 
+test("cloud motion speeds up with playback, reverses and eases back to live speed", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  const motion = new ctx.CloudMotion();
+  let now = 0;
+  motion.advance(now);
+  function run(rate) {
+    const start = motion.seconds;
+    for (let i = 0; i < 50; i++) motion.advance(now += 20, rate);
+    return motion.seconds - start;
+  }
+  assert.ok(Math.abs(run(0) - 1) < 1e-6);
+  const playback = run(7199);
+  assert.ok(playback > 3 && playback < 4);
+  const jump = run(1e9);
+  assert.ok(jump > playback && jump < 8);
+  assert.ok(run(-1e9) < -5);
+  assert.ok(run(-1e9) < -7);
+  assert.ok(motion.seconds < 0);
+  assert.equal(ctx.cloudSlot(-1), 2);
+  assert.equal(ctx.cloudSlot(-3), 0);
+  run(0);
+  assert.ok(Math.abs(motion.speed - 1) < .001);
+});
+
 test("tide rolls forward immediately behind the marker without changing the selected sea reading", () => {
   const ctx = load();
   for (const file of ["draw/sky", "input"])
@@ -1027,4 +1062,16 @@ test("weather repeats outside forecast coverage without changing live data or ti
   assert.ok(rows.every(row => !row.simulated));
   forecast.weather.data = null;
   assert.equal(scene(500).simulated, false);
+});
+
+test("daylight blue follows UV, preserves twilight and falls back to solar noon", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  const tint = ctx.daylightTint;
+  assert.equal(tint(8, 8, -120, 720), 0);
+  assert.equal(tint(0, 8, 0, 720), 0);
+  assert.ok(tint(1, 8, 120, 720) < 0);
+  assert.ok(tint(8, 8, 320, 720) > tint(4, 8, 360, 720));
+  assert.ok(tint(3, 3, 210, 900) < tint(9, 9, 360, 720));
+  assert.ok(tint(null, null, 360, 720) > tint(null, null, 120, 720));
 });

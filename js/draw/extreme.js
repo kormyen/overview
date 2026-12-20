@@ -87,6 +87,12 @@ function extremeScene(name, style = 0) {
     Cyclone: [23, 40, 74, .92]
   }[name];
   scene.extreme = {name, style, tint};
+  // Sample local exposure, in minutes on the fixed 24-hour preview dial.
+  if (name === "Cyclone" || name === "Dust storm") {
+    const window = name === "Cyclone" ? [660, 1140] : [840, 1080];
+    scene.extreme.window = window;
+    scene.t = (window[0] + window[1]) / 2;
+  }
   if (name === "Blizzard") {
     scene.layers.snow = [[345, 1010, 3.6]];
     scene.kind = "snow";
@@ -94,7 +100,43 @@ function extremeScene(name, style = 0) {
   return scene;
 }
 
-function drawExtreme(c, {name, style}, width, height, time, glow, dot) {
+let extremeLayer;
+function drawExtreme(c, effect, width, height, time, glow, dot) {
+  if (!effect.window) return paintExtreme(c, effect, width, height, time, glow, dot);
+
+  // Mask only the storm. The clock and the rest of the day's sky stay visible.
+  const layer = extremeLayer ??= document.createElement("canvas");
+  if (layer.width !== Math.ceil(width)) layer.width = Math.ceil(width);
+  if (layer.height !== Math.ceil(height)) layer.height = Math.ceil(height);
+  const ctx = layer.getContext("2d");
+  ctx.clearRect(0, 0, layer.width, layer.height);
+  ctx.save();
+  ctx.translate(width / 2, height / 2);
+  const [r, g, b, alpha] = effect.tint;
+  ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+  ctx.fillRect(-width / 2, -height / 2, width, height);
+  paintExtreme(ctx, effect, width, height, time, glow, dot);
+
+  const [start, end] = effect.window;
+  const mask = ctx.createConicGradient(Math.PI / 2 + start * Math.PI / 720, 0, 0);
+  const span = (end - start) / 1440;
+  mask.addColorStop(0, "transparent");
+  mask.addColorStop(span * .22, "white");
+  mask.addColorStop(span * .78, "white");
+  mask.addColorStop(span, "transparent");
+  ctx.globalCompositeOperation = "destination-in";
+  ctx.fillStyle = mask;
+  ctx.fillRect(-width / 2, -height / 2, width, height);
+  const inner = ctx.createRadialGradient(0, 0, 50, 0, 0, 195);
+  inner.addColorStop(0, "transparent");
+  inner.addColorStop(1, "white");
+  ctx.fillStyle = inner;
+  ctx.fillRect(-width / 2, -height / 2, width, height);
+  ctx.restore();
+  c.drawImage(layer, -width / 2, -height / 2);
+}
+
+function paintExtreme(c, {name, style}, width, height, time, glow, dot) {
   let seed = 419;
   const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   const tau = 2 * Math.PI, w = width / 2, h = height / 2;
@@ -146,12 +188,12 @@ function drawExtreme(c, {name, style}, width, height, time, glow, dot) {
     for (let i = 0; i < 60; i++) {
       const y = h * (2 * rand() - 1);
       const x = w * (.64 + rand() * .55 + .3 * sin(time * .48 + y / 140));
-      glow(x, y, 115 + 155 * rand(), color, .32);
+      glow(x, y, 115 + 155 * rand(), color, .32, c);
     }
     for (let i = 0; i < 950; i++) {
       const x = width * ((rand() + time * (.08 + .12 * rand())) % 1 - .5);
       const y = height * (rand() - .5) + 17 * sin(x / 98 + time);
-      dot(x, y, .3 + rand(), "#fff2be88");
+      dot(x, y, .3 + rand(), "#fff2be88", c);
     }
   } else if (name === "Hail") {
     // Use the same impact locations in every comparison. Smaller, distant

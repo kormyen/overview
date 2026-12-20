@@ -15,6 +15,15 @@ function sunlightPeak(band, hours) {
   return minute;
 }
 
+// Centre the colour change on the local UV peak. Keep weak winter days softer.
+function daylightTint(uv, peak, distance, nightLength) {
+  if (distance <= 0) return 0;
+  const strength = uv == null
+    ? Math.sin(Math.PI * distance / Math.max(1, 1440 - nightLength)) ** 2
+    : uv / (.75 * (peak ?? 9) + 2.25);
+  return skyEase(distance / 90) * (skyEase(strength) - .32);
+}
+
 // Sunrise and sunset marks follow the hour fade, with a 50% minimum.
 function skyTickOpacity(distance, riseSet, quarter, nearby) {
   if (!riseSet && (quarter || !nearby)) return 1;
@@ -75,8 +84,11 @@ function DrawSky(shared) {
       ? 9 * Math.sin(pi * Math.max(0, Math.min(1, (t - rise) / (set - rise)))) ** 2
       : scene.uv;
     const showUV = settings.uv.value && settings.timeOfDay.value && day && uv != null && kind !== "eclipse";
-    const gain = Number(settings.glow.value) / 100,
-      moonLight = (.25 + .75 * Math.abs(Math.sin(pi * moonPhase))) * lunarGlow;
+    const gain = Number(settings.glow.value) / 100;
+    // Use the same illuminated fraction as the disc on both halves of the cycle.
+    const phaseCos = Math.cos(2 * pi * moonPhase);
+    const illuminated = (1 - phaseCos) / 2;
+    const moonLight = (.035 + .965 * illuminated) * lunarGlow;
     const uvGlow = showUV ? skyEase(uv / 10) * gain / 1.5 : 0;
     c.save();
     c.translate(x, y);
@@ -88,15 +100,15 @@ function DrawSky(shared) {
       c.strokeStyle = color;
       c.stroke();
     }
-    function dot(x, y, r, col) {
-      c.beginPath();
-      c.arc(x, y, r, 0, 2 * pi);
-      c.fillStyle = col;
-      c.fill();
+    function dot(x, y, r, col, target = c) {
+      target.beginPath();
+      target.arc(x, y, r, 0, 2 * pi);
+      target.fillStyle = col;
+      target.fill();
     }
-    function glow(x, y, r, rgb, k) {
+    function glow(x, y, r, rgb, k, target = c) {
       if (k <= 0.001) return;
-      const g = c.createRadialGradient(x, y, 0, x, y, r);
+      const g = target.createRadialGradient(x, y, 0, x, y, r);
       // Gaussian falloff with a soft outer edge. Use fewer stops for tiny stars.
       const stops = r < 10 ? 5 : 24;
       for (let i = 0; i <= stops; i++) {
@@ -104,7 +116,7 @@ function DrawSky(shared) {
         const alpha = Math.min(1, k) * Math.exp(-7 * f * f) * skyEase((1 - f) * 4);
         g.addColorStop(f, "rgba(" + rgb + "," + alpha + ")");
       }
-      dot(x, y, r, g);
+      dot(x, y, r, g, target);
     }
 
     function background() {
@@ -118,8 +130,11 @@ function DrawSky(shared) {
         c.fillStyle = "rgba(" + rgb + "," + Math.min(1, k) + ")";
         c.fillRect(-width / 2, -height / 2, width, height);
       }
-      wash("6,19,70", night + 0.62 * tw);
-      wash("20,104,163", 0.81 * light);
+      // Keep a faint navy floor at new moon. Totality has its own blackout.
+      const darkness = night * (1 - illuminated);
+      wash([6 - 4 * darkness, 19 - 16 * darkness, 70 - 62 * darkness], night + 0.62 * tw);
+      const dayTint = daylightTint(uv, scene.daily?.uv, dist, nightLength);
+      wash([20 + 38 * dayTint, 104 + 31 * dayTint, 163 + 28 * dayTint], 0.81 * light);
       wash("76,38,137", 0.78 * tw);
       function sky(x, y, rgb, amount) {
         let g = c.createLinearGradient(-x, -y, x, y);
@@ -129,30 +144,35 @@ function DrawSky(shared) {
         c.fillStyle = g;
         c.fillRect(-width / 2, -height / 2, width, height);
       }
-      sky(px, py, "26,175,192", 0.43 * light);
-      sky(px, py, "32,67,162", 0.44 * night);
+      sky(px, py, [26 + 46 * dayTint, 175 + 17 * dayTint, 192 + 31 * dayTint], 0.43 * light);
+      sky(px, py, "32,67,162", 0.44 * night * (1 - .94 * darkness));
       sky(ex, ey, "235,53,92", 0.68 * tw);
       glow(ex, ey, 405, "232,75,88", tw * 0.76 * gain);
-      glow(ex, ey, 206, "255,133,47", tw * 0.84 * gain);
-      glow(px, py, 375, "255,180,63", 0.58 * light * gain * sunBloom * glisten);
-      glow(px, py, 153, "255,188,78", 0.44 * light * gain * sunBloom * glisten);
+      glow(ex, ey, 206, "255,146,87", tw * 0.77 * gain);
+      // Screen the broad gold halo over the blue sky to keep the edges luminous.
+      c.save();
+      c.globalCompositeOperation = "screen";
+      glow(px, py, 365, "255,162,82", 0.32 * light * gain * sunBloom * glisten);
+      glow(px, py, 168, "255,175,66", 0.43 * light * gain * sunBloom * glisten);
+      c.restore();
       if (uvGlow) {
-        glow(px * 1.43, py * 1.43, 188, "157,95,255", .62 * uvGlow);
-        glow(px * 1.33, py * 1.33, 129, "255,104,113", .85 * uvGlow);
-        glow(px * 1.17, py * 1.17, 81, "255,147,54", .88 * uvGlow);
+        glow(px * 1.43, py * 1.43, 188, "157,95,255", .32 * uvGlow);
+        glow(px * 1.33, py * 1.33, 129, "255,104,113", .32 * uvGlow);
+        glow(px * 1.17, py * 1.17, 81, "255,147,54", .44 * uvGlow);
       }
       if (sunWeight < 1 && settings.moon.value) {
         glow(px, py, 370, "84,151,255", (1 - sunWeight) * gain * moonLight * (1 - depth) * (0.14 + 0.34 * night));
         glow(px, py, 109, "176,216,255", (1 - sunWeight) * gain * moonLight * (1 - depth) * (0.23 + 0.29 * night));
       }
 
-      const [red, green, blue, alpha, storm] = scene.extreme?.tint || weather.tint;
+      const [red, green, blue, alpha, storm] = scene.extreme && !scene.extreme.window ? scene.extreme.tint : weather.tint;
       if (alpha) wash([red, green, blue], alpha);
       if (storm) {
-        const spread = Math.hypot(width, height);
-        glow(px, py, spread * .87, "139,50,255", storm * .63);
-        glow(-width * .41, -height * .38, spread * .68, "98,49,222", storm * .52);
-        glow(width * .32, height * .43, spread * .62, "184,43,217", storm * .42);
+        // Place the colour behind the storm, fading back to the sky across the dial.
+        const reach = Math.min(width / Math.abs(Math.cos(a(t))), height / Math.abs(Math.sin(a(t)))) / 2;
+        const x = px * reach / 165, y = py * reach / 165;
+        sky(x, y, "69,35,148", storm * .68);
+        glow(x, y, Math.min(width, height) * .93, "133,58,239", storm * .64);
       }
       if (depth) {
         const solar = kind === "eclipse";
@@ -384,16 +404,16 @@ function DrawSky(shared) {
           c.globalAlpha = sunWeight;
           const amber = skyEase(dist / 90),
             noon = skyEase((dist - 80) / 310);
-          const halo = [255, 133 + 51 * amber + 40 * noon, 61 + 5 * amber + 94 * noon];
+          const halo = [255, 143 + 43 * amber + 32 * noon, 73 + 17 * amber + 58 * noon];
           glow(0, 0, 90, halo, .29 * gain * glisten);
           glow(0, 0, 46, halo, .49 * gain * glisten);
-          glow(0, 0, 23, "255,225,156", .6 * gain * glisten);
-          glow(0, 0, 14, "255,236,184", 0.64 * gain);
+          glow(0, 0, 23, "255,233,196", .6 * gain * glisten);
+          glow(0, 0, 14, "255,247,224", 0.64 * gain);
           dot(
             0,
             0,
             7.4,
-            "rgb(255," + (206 + 35 * amber + 13 * noon) + "," + (134 + 54 * amber + 52 * noon) + ")"
+            "rgb(255," + (225 + 24 * amber + 6 * noon) + "," + (181 + 47 * amber + 22 * noon) + ")"
           );
         }
         if (sunWeight < 1) {
@@ -404,14 +424,15 @@ function DrawSky(shared) {
       }
       function drawMoon() {
         glow(0, 0, 54, "171,201,238", 0.65 * moonLight * gain * (1 - depth));
-        let phase = moonPhase,
-          q = Math.cos(2 * pi * phase);
-        dot(0, 0, 10, "#47515c");
+        // Restore the usual shadow colour by 10% illumination on either crescent.
+        const shade = skyEase(illuminated / .1);
+        dot(0, 0, 10, `rgb(${71 * shade},${81 * shade},${92 * shade})`);
+        if (!illuminated) return;
         c.save();
-        if (phase > 0.5 !== Number(settings.latitude.value) > 0) c.scale(-1, 1);
+        if (moonPhase > 0.5 !== Number(settings.latitude.value) > 0) c.scale(-1, 1);
         c.beginPath();
         c.arc(0, 0, 10, pi / 2, 1.5 * pi);
-        for (let y = -10; y <= 10; y += 0.2) c.lineTo(-q * Math.sqrt(Math.max(0, 100 - y * y)), y);
+        for (let y = -10; y <= 10; y += 0.2) c.lineTo(-phaseCos * Math.sqrt(Math.max(0, 100 - y * y)), y);
         c.fillStyle = "#d2dfef";
         c.fill();
         c.restore();
@@ -421,12 +442,13 @@ function DrawSky(shared) {
     }
     const event = kind === "aurora" || kind === "meteors" ? kind : "";
     const { rain, fog, snow, storms, rainbows } = layers;
-    const effects = [rain, fog, snow, storms];
-    const visible = event || effects.some((values) => values.length);
+    const auroraNight = event === "aurora" ? [band.missing ? 0 : set, nightLength] : null;
+    const effects = [rain, fog, snow, storms, auroraNight];
+    const visible = event || effects.some((values) => values?.length);
     const key = visible ? JSON.stringify([width, height, Math.round(rotation * 1000), effects, event, moving]) : null;
     weather.update(
       key,
-      () => (visible ? weatherCanvas(width, height, a, layers, kind, rotation, moving) : null),
+      () => (visible ? weatherCanvas(width, height, a, layers, kind, rotation, moving, auroraNight) : null),
       weatherTint(scene),
       now,
       reduced.matches || !!scene.debug
@@ -435,8 +457,9 @@ function DrawSky(shared) {
     const sunlight = cloudLight(dist, sunBloom * (1 - (weather.tint[4] || 0)));
     sunlight.uvGlow = uvGlow;
     sunlight.rain = rain;
-    clouds.update(x * 2, height * scale, scene.cloudLayers || layers, rotation, scene.cloudStyle,
-      scene.debug, a(t), sunlight, reduced.matches, scene.cloudStart, scene.cloudFraction, moving, Math.abs(clock.spinBlur) > .2 || clock.fastTravel);
+    clouds.update(x * 2, y * 2, scene.cloudLayers || layers, rotation, scene.cloudStyle,
+      scene.debug, a(t), sunlight, reduced.matches, scene.cloudStart, scene.cloudFraction, moving,
+      Math.abs(clock.spinBlur) > .2 || clock.fastTravel, clock.travelRate);
     clouds.draw(c, width, height);
     if (scene.extreme) drawExtreme(c, scene.extreme, width, height, seconds, glow, dot);
     if (blackout) {
@@ -631,7 +654,7 @@ function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = 
       const strength = (base + weight * alpha * fill * (.53 - base)) / (1 + .26 * j);
       rings[j].addColorStop(f, `rgba(255,255,255,${strength})`);
     }
-    edge.addColorStop(f, "rgba(133,255,236," + weight * (hasRange ? alpha : .78) + ")");
+    edge.addColorStop(f, "rgba(149,246,233," + weight * (hasRange ? alpha : .78) + ")");
   }
 
   // The optional metre marks share the radius scale of the tide curve.
@@ -728,7 +751,7 @@ function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = 
     }
   }
   c.lineJoin = "round";
-  c.strokeStyle = tide || fadeCoverage ? edge : "rgba(133,255,236,.78)";
+  c.strokeStyle = tide || fadeCoverage ? edge : "rgba(149,246,233,.78)";
   if (glow > 0) {
     // As on the sunlight arc, only the blurred light of the wide strokes
     // reaches the canvas. The glow follows the same fade as the fine core.
@@ -743,9 +766,9 @@ function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = 
     c.globalCompositeOperation = "screen";
     trace();
     for (const [width, blur, opacity, color] of [
-      [16, 25, .24, "#18c6d7"],
-      [6, 10, .38, "#28e8df"],
-      [2.5, 4, .48, "#6cfff1"]
+      [16, 25, .24, "#35bdcb"],
+      [6, 10, .38, "#46dcd5"],
+      [2.5, 4, .48, "#80f6eb"]
     ]) {
       c.lineWidth = width;
       c.shadowBlur = blur * scale;
