@@ -80,16 +80,28 @@ class SkyEvents {
       t = clock.currentDayPercentage * 1440;
     const { day } = sunlightAt(band, t);
     const moonPhase = SunCalc.getMoonIllumination(clock.currentDate).phase;
-    const moonKey = [clock.day, clock.zone, lat, lon].join("/");
-    if (this.moonKey !== moonKey) {
+    const dayKey = [clock.day, clock.zone, lat, lon].join("/");
+    if (this.dayKey !== dayKey) {
       this.moon = moonWindow(clock, lat, lon);
-      this.moonKey = moonKey;
+      this.dayKey = dayKey;
     }
     const rows = forecast.displayWeather(clock, now, lat, lon);
     const simulatedWeather = !!rows && rows !== forecast.weather.data;
     let hours = forecast.day(clock, now, rows);
     let daily = forecast.daily;
-    const bow = simulatedWeather && day && settings.weather.value ? demoRainbowMinute(band, t) : null;
+    // Only the first view can introduce a sample shower. Never schedule a replacement.
+    if (this.introShower === undefined) {
+      this.introShower = null;
+      if (simulatedWeather && day && settings.weather.value && !clock.offset) {
+        const minute = demoRainbowMinute(band, t);
+        if (minute >= t) this.introShower = {key: dayKey, minute};
+      }
+    }
+    if (this.introShower && (this.introShower.key !== dayKey || !simulatedWeather ||
+        !day || !settings.weather.value || t >= this.introShower.minute + 5)) {
+      this.introShower = null;
+    }
+    const bow = this.introShower?.minute;
     if (bow != null) {
       // Copy only the shower hour. Never write the demo into a saved forecast.
       const h = Math.floor((bow + 1439) % 1440 / 60);
@@ -108,7 +120,7 @@ class SkyEvents {
       rainbowStrength = rainbows.map(event => rainbowOpacity((clock.currentDate - event.time) / 60000));
       if (bow != null) {
         layers.rainbows = [bow];
-        rainbowStrength = [.9];
+        rainbowStrength = [.9 * (t <= bow ? 1 : rainbowOpacity(t - bow))];
       }
       const eclipse = this.eclipse(clock, lat, lon, moonPhase, day);
       if (eclipse) {

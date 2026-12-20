@@ -1199,7 +1199,7 @@ test("central Auckland uses a labelled weather and sea demo after saved data exp
   assert.equal(ctx.forecastTimeline(forecast, +clock.currentDate, -36.85, 174.76, forecast.weather.expires).length, 0);
 });
 
-test("daytime demo keeps a shower and rainbow on the dial without changing live weather", () => {
+test("only the initial daytime demo gets one shower and rainbow", () => {
   const ctx = load(), forecast = new ctx.SkyForecast(), events = new ctx.SkyEvents();
   ctx.settings = {weather:{value:true}, waves:{value:true}};
   events.eclipse = () => null;
@@ -1207,14 +1207,24 @@ test("daytime demo keeps a shower and rainbow on the dial without changing live 
   const band = {rise:.25, set:.75};
   const scene = minute => events.current(clockAt(ctx, new Date(Date.UTC(2026,11,20,0,minute)).toISOString()),
     0, 0, [,,,band], forecast, 0);
-  for (let m = 360; m < 1080; m += 7) {
-    const {layers, rainbowStrength} = scene(m);
-    const [bow] = layers.rainbows;
-    assert.ok(bow >= m && bow < 1080 && bow <= m + 180);
-    assert.ok(rainbowStrength[0] > 0);
-    assert.ok(layers.rain.some(([lo, hi, amount]) => lo < bow && hi >= bow && amount >= 2.5));
+  const first = scene(390);
+  const [bow] = first.layers.rainbows;
+  assert.equal(bow, 480);
+  assert.ok(first.layers.rain.some(([lo, hi, amount]) => lo < bow && hi >= bow && amount >= 2.5));
+  assert.equal(scene(465).layers.rainbows[0], bow);
+  assert.ok(scene(482).rainbowStrength[0] < first.rainbowStrength[0]);
+  for (const minute of [486, 720, 1050, 390, 1440 + 390]) {
+    assert.equal(scene(minute).layers.rainbows.length, 0);
   }
-  assert.equal(scene(1080).layers.rainbows.length, 0);
+  for (const start of [30, 390]) {
+    const session = new ctx.SkyEvents();
+    session.eclipse = () => null;
+    const view = m => session.current(clockAt(ctx, new Date(Date.UTC(2026,11,20,0,m)).toISOString()),
+      0, 0, [,,,band], forecast, 0);
+    assert.equal(view(start).layers.rainbows.length, start === 30 ? 0 : 1);
+    assert.equal(view(1440 + 390).layers.rainbows.length, 0);
+    assert.equal(view(390).layers.rainbows.length, 0);
+  }
   assert.equal(ctx.demoRainbowMinute({rise:.875, set:.125}, 1430), 120);
   ctx.settings.weather.value = false;
   assert.equal(scene(450).layers.rainbows.length, 0);
