@@ -77,6 +77,8 @@ function DrawSky(shared) {
     const phase = !moving ? 0 : Math.max(-1, Math.min(1, ((now - previewStart) % 12000 - 6000) / 5000));
     const shadow = preview ? shadowGeometry(kind === "eclipse", phase, kind === "blood" ? .32 : .08, "total", 1) : scene.shadow;
     const depth = shadow?.amount || 0;
+    const discRadius = 10;
+    const markerRadius = shadow && kind === "eclipse" ? discRadius + depth * 3.4 : discRadius;
     const blackout = this.blackout = settings.timeOfDay.value ? shadow?.blackout || 0 : 0;
     // Fade the broad daylight bloom early. At totality only the rim emits light.
     const sunBloom = kind === "eclipse" ? (1 - depth) ** 4 : 1;
@@ -389,7 +391,7 @@ function DrawSky(shared) {
         dot(0, 0, 10, copper);
         c.restore();
       } else if (shadow && kind === "eclipse") {
-        const r = 7.4 + depth * 6;
+        const r = markerRadius;
         c.rotate(-.48);
         glow(0, 0, 90, "255,182,72", sunBloom * .48 * gain);
         glow(0, 0, 44, "255,220,158", sunBloom * .66 * gain);
@@ -437,7 +439,7 @@ function DrawSky(shared) {
           dot(
             0,
             0,
-            7.4,
+            discRadius,
             "rgb(255," + (225 + 24 * amber + 6 * noon) + "," + (181 + 47 * amber + 22 * noon) + ")"
           );
         }
@@ -450,13 +452,14 @@ function DrawSky(shared) {
         glow(0, 0, 54, "171,201,238", 0.65 * moonLight * gain * (1 - depth));
         // Restore the usual shadow colour by 10% illumination on either crescent.
         const shade = skyEase(illuminated / .1);
-        dot(0, 0, 10, `rgb(${71 * shade},${81 * shade},${92 * shade})`);
+        dot(0, 0, discRadius, `rgb(${71 * shade},${81 * shade},${92 * shade})`);
         if (!illuminated) return;
         c.save();
         if (moonPhase > 0.5 !== Number(settings.latitude.value) > 0) c.scale(-1, 1);
         c.beginPath();
-        c.arc(0, 0, 10, pi / 2, 1.5 * pi);
-        for (let y = -10; y <= 10; y += 0.2) c.lineTo(-phaseCos * Math.sqrt(Math.max(0, 100 - y * y)), y);
+        c.arc(0, 0, discRadius, pi / 2, 1.5 * pi);
+        for (let y = -discRadius; y <= discRadius; y += 0.2)
+          c.lineTo(-phaseCos * Math.sqrt(Math.max(0, discRadius ** 2 - y * y)), y);
         c.fillStyle = "#d2dfef";
         c.fill();
         c.restore();
@@ -524,8 +527,7 @@ function DrawSky(shared) {
     this.marker = null;
     if (settings.timeOfDay.value) {
       // End the drag guide at the visible rim, including in rotated previews.
-      const radius = shadow && kind === "eclipse" ? 7.4 + depth * 6 : sunWeight < 1 ? 10 : 7.4;
-      this.marker = {angle: a(t), distance: (SKY_TRACK_RADIUS - radius) * scale};
+      this.marker = {angle: a(t), distance: (SKY_TRACK_RADIUS - markerRadius) * scale};
       if (!scene.example && (clock.spinBlur || clock.trail)) travelTrail(clock.spinBlur || clock.trail);
       ticks();
       dial();

@@ -5,7 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const day = 86400000;
 
-function player(debug, reduced = false, halfWidth = 180) {
+function player(debug, reduced = false, halfWidth = 180, rulerCenter = halfWidth) {
   let t = 0;
   const elements = new Map();
   function getElementById(id) {
@@ -34,7 +34,7 @@ function player(debug, reduced = false, halfWidth = 180) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8"), ctx);
   const timeData = { offset: 0 };
   const canvas = getElementById("overview");
-  const input = new ctx.Input({ canvas, timeData, debug, dial: {x: halfWidth, y: 320, height: 640, deadZone: 24, swipeTop: 452}, refresh() {} });
+  const input = new ctx.Input({ canvas, timeData, debug, dial: {rulerCenter, x: halfWidth, y: 320, height: 640, deadZone: 24, swipeTop: 452}, refresh() {} });
   return {
     get rate() { return timeData.travelRate; },
     get blur() { return timeData.spinBlur; },
@@ -270,6 +270,17 @@ test("the extended ruler reaches both edges without a line to the touch ring", (
   assert.deepEqual(p.guide().at(-2), [[65, 26, 19]]);
   p.pointer("move", 65, 288);
   assert.equal(p.guide().at(-2).length, 1);
+});
+
+test("landscape ruler stays in the left column and reaches full speed at its edge", () => {
+  const p = player(undefined, false, 600, 180);
+  p.pointer("down", -420, 180);
+  p.pointer("move", -240, 180);
+  assert.equal(p.at(20), 30 * day * .02);
+  p.pointer("move", 300, 180);
+  p.at(500);
+  for (const [[x, , radius = 0]] of p.guide()) assert.ok(Math.abs(x) + radius <= 180);
+  assert.equal(p.guide("gold")[0][0][0], 178);
 });
 
 test("fast dial turns stay clear while day jumps retain the blue trail", () => {

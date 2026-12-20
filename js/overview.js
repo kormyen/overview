@@ -23,6 +23,39 @@ function Overview() {
   const water = new DrawTide(shared);
   let width, height, ratio, available, input, timer, frame;
 
+  // Measure only on layout changes. Keep the dial steady while the UI fades.
+  const travel = document.getElementById("travel");
+  const when = document.getElementById("when");
+  const conditions = document.getElementById("conditions");
+  let layoutDirty = true, dialLimit = Infinity, rulerCenter;
+  const observer = new ResizeObserver(() => {
+    layoutDirty = true;
+    this.refresh();
+  });
+  observer.observe(when);
+  observer.observe(conditions);
+
+  function fitDial(showControls) {
+    if (layoutDirty && !travel.hidden) {
+      const time = when.getBoundingClientRect();
+      const weather = conditions.getBoundingClientRect();
+      rulerCenter = time.left + time.width / 2;
+      const clearance = width > height
+        ? Math.min(width / 2 - time.right, conditions.hidden ? Infinity : weather.left - width / 2)
+        : Math.min(time.top - height / 2, height / 2 - weather.bottom);
+      // Allow for the outer year marks and a gap between the dial and text.
+      dialLimit = Math.max(1, (clearance - Math.min(24, height * .025)) / .46);
+      layoutDirty = false;
+    }
+    const size = Math.min(available, height, showControls ? dialLimit : Infinity);
+    if (shared.size?.height !== size) {
+      shared.setSize({height: size});
+      earth.lineWidth = Math.max(1, size / 512);
+      year.setLineWidth(earth.lineWidth);
+    }
+    return size;
+  }
+
   let restoreAt = 0;
   function resize(timestamp) {
     // Keep CSS coordinates and the HTML readout unchanged. Avoid reallocating
@@ -32,6 +65,7 @@ function Overview() {
     const panel = state.mode === globals.MODE_SETTINGS && innerWidth > 700 ? innerWidth - settings.container.offsetLeft : 0;
     const space = window.innerWidth - panel || window.innerWidth;
     if (width === innerWidth && height === innerHeight && ratio === scale && available === space) return;
+    if (width !== innerWidth || height !== innerHeight) rulerCenter = undefined;
     width = innerWidth;
     height = innerHeight;
     available = space;
@@ -41,10 +75,7 @@ function Overview() {
     canvas.style.width = width + "px";
     canvas.style.height = height + "px";
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    const size = Math.min(space, height);
-    shared.setSize({height: size});
-    earth.lineWidth = Math.max(1, size / 512);
-    year.setLineWidth(earth.lineWidth);
+    layoutDirty = true;
   }
 
   const draw = timestamp => {
@@ -76,9 +107,6 @@ function Overview() {
     resize(timestamp);
     ctx.clearRect(0, 0, width, height);
     const x = available / 2, y = height / 2;
-    const size = Math.min(available, height);
-    this.dial = {x, y, height, deadZone: size * .07,
-      swipeTop: y + size * (modern ? 202 / SKY_SIZE : .46)};
     const orbit = settings.earthRotate.value ?
       -360 * (clock.currentDaysIntoYear - 1 + clock.currentDayPercentage) / clock.currentYearsTotalDays : 0;
     const rotation = orbit + (settings.midnightTop.value ? 0 : 180);
@@ -92,6 +120,13 @@ function Overview() {
         scene.saved ? "Showing the last forecast saved on this device." :
         forecast.status || (!scene.hours.some(Boolean) ? "No forecast for this day." : "");
       if (settings.weatherStatus.textContent !== message) settings.weatherStatus.textContent = message;
+    }
+    input.readout(clock, series, scene);
+    const size = fitDial(!editing && !debug.active);
+    this.dial = {x, y, height, rulerCenter: width > height && !debug.active ? rulerCenter : x,
+      deadZone: size * .07,
+      swipeTop: y + size * (modern ? 202 / SKY_SIZE : .46)};
+    if (modern) {
       fading = sky.display(ctx, x, y, clock, scene, series, rotation);
     } else {
       sky.hideWeather();
@@ -115,7 +150,6 @@ function Overview() {
       document.body.classList.toggle("eclipse-fade", blackout > 0);
       document.body.style.setProperty("--eclipse-ui-opacity", uiOpacity);
     }
-    input.readout(clock, series, scene);
     input.drawGuide(ctx, modern ? sky.marker : null);
     if (active || fading || timestamp < restoreAt) this.refresh();
     else timer = setTimeout(this.refresh, 1000);

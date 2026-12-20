@@ -255,7 +255,8 @@ function Input(view) {
     // Lock the gesture at touch-down so a full turn can cross the swipe area.
     const onRuler = rulerBox && event.clientX >= rulerBox.left && event.clientX <= rulerBox.right &&
       event.clientY >= rulerBox.top && event.clientY <= rulerBox.bottom;
-    const swipe = pill || onRuler || event.clientY > view.dial.swipeTop;
+    const lowerSwipe = event.clientY > view.dial.swipeTop && event.clientX <= 2 * rulerCenter();
+    const swipe = pill || onRuler || lowerSwipe;
     // Keep the return animation running until the new gesture actually moves.
     if (swipe && returning?.swipe) releasedGuide = returning;
     swipeDelta = 0;
@@ -284,7 +285,7 @@ function Input(view) {
       drag.touchX = event.clientX;
       drag.touchY = event.clientY;
       const distance = drag.touchX - drag.startX;
-      speed = swipeSpeed(distance, view.dial.x);
+      speed = swipeSpeed(distance, rulerCenter());
       if (speed) beginDrag();
       return;
     }
@@ -457,18 +458,22 @@ function Input(view) {
     c.restore();
   };
 
+  // The expanded ruler extends equally far on both sides of the time.
+  function rulerCenter() {
+    return view.dial.rulerCenter ?? view.dial.x;
+  }
+
   // Move the gold marker by the finger displacement, even for off-centre starts.
   function drawRuler(c, guide, opacity) {
     const {x, height} = view.dial;
-    const cx = rulerBox ? rulerBox.left + rulerBox.width / 2 : x;
+    const cx = rulerCenter();
     const y = rulerBox ? rulerBox.top + rulerBox.height / 2 : height - 32;
     const half = rulerBox ? Math.max(4, rulerBox.width / 2 - 3) : Math.min(x * .5, 110);
     const count = Math.max(4, Math.round(half / 5.5));
     const step = half / count;
-    const left = guide ? Math.floor(cx / step) : count;
-    const right = guide ? Math.floor((2 * x - cx) / step) : count;
+    const extent = guide ? Math.floor(cx / step) : count;
     const distance = guide ? rulerOffset(guide, performance.now()) : 0;
-    const offset = Math.max(2 - cx, Math.min(2 * x - cx - 2, distance));
+    const offset = Math.max(2 - cx, Math.min(cx - 2, distance));
     const base = rulerBox ? controlsOpacity : opacity;
     c.save();
     c.translate(cx, y);
@@ -484,7 +489,7 @@ function Input(view) {
       c.lineTo(at, h);
       c.stroke();
     }
-    for (let i = -left; i <= right; i++) {
+    for (let i = -extent; i <= extent; i++) {
       if (!i) continue;
       const at = step * i;
       const alpha = Math.abs(i) > count ? opacity : base;
@@ -495,8 +500,9 @@ function Input(view) {
     }
     if (Math.abs(offset) > 2) tick(0, 4, .65 * opacity, "#fff", .9);
     if (guide) {
-      const dx = guide.touchX - cx, dy = guide.touchY - y;
       const radius = 19;
+      const dx = Math.min(guide.touchX - cx, cx < x ? cx - radius : cx);
+      const dy = guide.touchY - y;
       c.strokeStyle = "#e3faff";
       c.lineWidth = 1.1;
       c.globalAlpha = opacity * .85;
