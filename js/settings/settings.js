@@ -58,12 +58,16 @@ function Settings()
     parent.append(brightness);
     option("nearby", "Nearby hour marks only");
     option("wind", "Wind ribbons");
+    option("waves", "Wave height contour");
+    option("tideMarks", "Tide metre marks", false);
+    option("uv", "UV index and glow");
     option("weather", "Cloud, rain, fog and snow");
     option("events", "Sky events");
     option("constellations", "Constellation guides", false);
     option("forecast", "Online forecasts");
     option("shareLocation", "Forecasts for custom coordinates", false);
     new ElementLabel().setupWithLink(parent, "Weather data by ", "Open-Meteo", "https://open-meteo.com/", ". Sends the default Auckland position or enabled custom coordinates rounded to 0.01°.");
+    new ElementLabel().setupWithLink(parent, "Wave forecasts by ", "Open-Meteo Marine", "https://open-meteo.com/en/docs/marine-weather-api", " (ECMWF, DWD, NOAA and Copernicus Marine). The line rises with the tide. Changes in wave height make small adjustments to the curve.");
     new ElementLabel().setupWithLink(parent, "Aurora forecast by ", "NOAA SWPC", "https://www.swpc.noaa.gov/products/aurora-30-minute-forecast", ". Location checked on this device.");
     this.weatherStatus = document.createElement("div");
     this.weatherStatus.className = "overview-setting-label";
@@ -186,7 +190,7 @@ function Settings()
     titleTide.setup(this.container, "Tide");
 
     let labelTide = new ElementLabel();
-    labelTide.setupWithLink(this.container, "Requires free or paid ", "Stormglass", "https://stormglass.io/", " API key.")
+    labelTide.setupWithLink(this.container, "The tide curve uses modelled sea level. Add a ", "Stormglass", "https://stormglass.io/", " key for local tide heights and times.")
 
     this.stormglassKey = new ElementText();
     this.stormglassKey.setup(this.container, "Stormglass API key", "settingStormglassKey", globals.DEFAULT_API_KEY);
@@ -220,7 +224,7 @@ function Settings()
   {
     this.sample.disabled = !this.sky.value;
     if (!this.sky.value) this.sample.value = "";
-    if (this.stormglassKey.input.value.trim()) this.tide.show();
+    if (this.sky.value || this.stormglassKey.input.value.trim()) this.tide.show();
     else this.tide.hide();
   }
 

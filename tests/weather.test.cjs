@@ -322,3 +322,389 @@ test("lunar shadow grows from partial contact to totality and recedes", () => {
     assert(Math.abs(halfway.amount - .5) < 1e-6);
   }
 });
+
+test("storm glow builds smoothly from heavy rain and fades during a day change", () => {
+  const ctx = load();
+  ctx.settings = {weather: {value: true}};
+  const hours = [{code: 65, rain: 12}, {code: 95, rain: 12}];
+  const tint = t => ctx.weatherTint({hours, t});
+  assert.equal(tint(30)[4], 0);
+  assert.equal(tint(60)[4], 0.5);
+  assert.equal(tint(90)[4], 1);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  const fade = vm.runInContext("new WeatherFade()", ctx);
+  fade.update(null, () => null, tint(90), 0, true);
+  fade.update(null, () => null, tint(30), 100, false);
+  fade.update(null, () => null, tint(30), 850, false);
+  assert.equal(fade.tint[4], 0.5);
+});
+
+test("cloud light peaks pink at both horizons and stays golden at midday", () => {
+  const ctx = load();
+  const band = {rise: .25, set: .75};
+  const light = t => ctx.cloudLight(ctx.sunlightAt(band, t).distance, 1);
+  for (const t of [360, 1080]) {
+    assert.equal(light(t).rose, 1);
+    assert.equal(light(t).intensity, 1);
+  }
+  assert.equal(light(450).rose, .5);
+  assert.equal(light(990).rose, .5);
+  assert.equal(light(720).rose, 0);
+  assert.equal(light(720).intensity, 1);
+  assert.equal(light(0).intensity, 0);
+  assert.equal(light(1101).intensity, .5);
+  assert.equal(ctx.cloudLight(0, 0).intensity, 0);
+});
+
+test("tide height drives both radius and brightness on the same metre scale", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  const gradients = [], radii = [], edge = [];
+  const c = {
+    save() {}, restore() {}, beginPath() {}, stroke() {},
+    setLineDash() {},
+    arc(x, y, r) { radii.push(r); },
+    moveTo(x, y) { edge.length = 0; edge.push(Math.hypot(x, y)); },
+    lineTo(x, y) { edge.push(Math.hypot(x, y)); },
+    createConicGradient(start) {
+      const stops = [];
+      gradients.push({start, stops});
+      return {addColorStop(f, color) { stops.push(parseFloat(color.split(",")[3])); }};
+    }
+  };
+  const series = {height: t => Math.cos(t * Math.PI * 4 / 86400000), estimated: () => false};
+  ctx.drawSkyTide(c, m => m * Math.PI / 720, {currentDate: new Date(0), currentDayPercentage: .25}, series, false);
+  assert.equal(radii.length, 0);
+  assert.equal(edge[0], 241);
+  assert.equal(edge[60], 201);
+  assert.equal(edge[120], 241);
+  const defaultEdge = gradients.at(-1).stops;
+  gradients.length = radii.length = 0;
+  ctx.drawSkyTide(c, m => m * Math.PI / 720, {currentDate: new Date(0), currentDayPercentage: .25},
+    series, false, null, 0, true, true);
+  assert.deepEqual(gradients.at(-1).stops, defaultEdge);
+  assert.deepEqual(radii.slice(0, 3), [201, 221, 241]);
+  // Half-metre marks at both high tides only.
+  assert.deepEqual(radii.slice(3), [211, 231, 211, 231]);
+  const [first, second] = gradients.map(g => g.stops);
+  assert.ok(first[0] > second[0] && second[0] > 0);
+  assert.ok(first[30] > first[60] && second[30] === second[60]);
+  assert.ok(first[60] > second[60] && second[60] > 0);
+  assert.ok(second[0] > second[60]);
+  const {start, stops} = gradients.at(-1);
+  assert.equal(start, Math.PI / 2);
+  assert.equal(stops[0], 1);
+  assert.equal(stops[60], 0);
+  assert.equal(stops[120], 1);
+  assert.equal(stops[240], stops[0]);
+});
+
+test("only total solar eclipses fade to black and recover symmetrically", () => {
+  const ctx = load();
+  const fade = (phase, kind = "total") => ctx.shadowGeometry(true, phase, .08, kind, 1).blackout;
+  assert.equal(fade(0), 1);
+  assert.equal(fade(.08), 1);
+  assert.equal(fade(.15), fade(-.15));
+  assert(Math.abs(fade(.15) - .5) < 1e-8);
+  assert.equal(fade(.3), 0);
+  assert.equal(fade(0, "annular"), 0);
+  assert.equal(fade(0, "partial"), 0);
+  assert(!ctx.shadowGeometry(false, 0, .3, "total", 1).blackout);
+});
+
+test("hourly cloud shapes use altitude when available and total cover otherwise", () => {
+  const ctx = load();
+  const hourly = {
+    time: [0, 3600], wind_speed_10m: [1,2], wind_direction_10m: [0,90],
+    weather_code: [2,2], rain: [0,0], showers: [0,0], snowfall: [0,0],
+    cloud_cover: [55,55], cloud_cover_low: [5,45], cloud_cover_mid: [10,20],
+    cloud_cover_high: [55,null]
+  };
+  const [veil, low] = ctx.forecastRows({hourly});
+  assert.equal(ctx.cloudShape(veil), "veil");
+  assert.equal(ctx.cloudShape(low), "gold");
+  assert.equal(low.high, null);
+  delete hourly.cloud_cover_high;
+  assert.equal(ctx.cloudShape(ctx.forecastRows({hourly})[0]), "gold");
+  assert.equal(ctx.cloudShape({cloud:10}), null);
+  assert.equal(ctx.cloudShape({cloud:20}), "cells");
+  assert.equal(ctx.cloudShape({cloud:70}), "broken");
+  assert.equal(ctx.cloudShape({cloud:70}, {cloud:30}), "silver");
+  assert.equal(ctx.cloudShape({cloud:90}), "mist");
+  assert.equal(ctx.cloudShape({cloud:90, rain:10}), "front");
+  assert.equal(ctx.cloudShape({code:95}), "front");
+});
+
+test("per-shape cloud weights blend across midnight without changing forecast cover", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  const hours = [];
+  hours[23] = {cloud: 55, low: 55};
+  hours[0] = {cloud: 55, high: 55};
+  hours[1] = {cloud: 20, snow: 1};
+  const {cover, shapes} = ctx.cloudCoverage(ctx.weatherLayers(hours));
+  assert(shapes.get("veil")[0] > .25 && shapes.get("gold")[0] > .25);
+  for (let m = 0; m < 1440; m++) {
+    const sum = Array.from(shapes.values()).reduce((n, w) => n + w[m], 0);
+    assert(Math.abs(sum - cover[m]) < .00001);
+  }
+});
+
+test("clouds advance with wind, reverse at midnight and leave missing hours clear", () => {
+  const ctx = load(), forecast = new ctx.SkyForecast();
+  const start = Date.UTC(2026, 11, 20, 11); // Midnight in Auckland
+  forecast.weather.expires = 100;
+  forecast.weather.data = Array.from({length: 26}, (_, i) => ({
+    time: start + i * 3600000, cloud: i === 24 ? 95 : 50, snow: i === 25 ? 1 : 0
+  }));
+  const at = ms => forecast.upcoming(clockAt(ctx, new Date(start + ms).toISOString(), "Pacific/Auckland"), 0);
+  const before = at(-1000);
+  const after = at(1000);
+  assert.equal(before.cloudLayers.clouds[0][4], "gold");
+  assert.equal(after.cloudLayers.clouds[0][4], "mist");
+  assert.equal(after.windHours[0].time, start + 86400000);
+  assert.deepEqual(after.cloudStart, before.cloudLayers);
+  for (const f of [0, .1, .5, .9, .999, .25]) {
+    const frame = at(f * 3600000);
+    assert.equal(frame.cloudFraction, f);
+    assert.deepEqual(frame.cloudStart, before.cloudLayers);
+    assert.deepEqual(frame.cloudLayers, after.cloudLayers);
+  }
+  assert.deepEqual(at(3600000).cloudStart, after.cloudLayers);
+  assert.deepEqual(after.cloudLayers.clouds.slice(1), before.cloudLayers.clouds.slice(1));
+  assert.deepEqual(Array.from(after.cloudLayers.snow.flat()), [0, 60, 1]);
+  assert.deepEqual(at(-1000), before);
+  const last = at(25 * 3600000);
+  assert.equal(last.cloudLayers.clouds.length, 0);
+  assert.equal(last.cloudLayers.snow.length, 0);
+});
+
+test("possible rainbow timeline entry opens a short daylight effect after rain", () => {
+  const ctx = load(), hour = 3600000;
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/data/weather/timeline.js"), "utf8"), ctx);
+  const forecast = new ctx.SkyForecast();
+  const time = Date.UTC(2026, 2, 20, 8);
+  const rows = [{time, cloud: 40, rain: 1}, {time: time + hour, rain: 0}];
+  forecast.weather.data = rows;
+  forecast.weather.expires = hour;
+  const entries = () => ctx.forecastTimeline(forecast, time - hour, 0, 0, 0);
+  assert.equal(entries()[0].label, "Possible rainbow");
+  ctx.settings = {weather: {value: true}, events: {value: true}};
+  const events = new ctx.SkyEvents();
+  events.eclipse = () => null;
+  const scene = minutes => events.current(clockAt(ctx, new Date(time + minutes * 60000).toISOString()),
+    0, 0, [null,null,null,{rise:.25,set:.75}], forecast, 0);
+  assert.equal(scene(0).kind, "rainbow");
+  assert.equal(scene(10).layers.rainbows[0], 480);
+  assert.notEqual(scene(15).kind, "rainbow");
+  for (const minutes of [-360, 15, 840]) assert.deepEqual(Array.from(scene(minutes).layers.rainbows), [480]);
+  assert.equal(scene(960).layers.rainbows.length, 0);
+  rows[1].rain = 1;
+  assert.equal(entries().length, 0);
+  rows[1].rain = 0;
+  rows[0].cloud = 100;
+  assert.equal(entries().length, 0);
+});
+
+test("meteors move through both fades, with less travel at greater distance", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  const near = t => ctx.meteorFlight(1.5, t);
+  const far = t => ctx.meteorFlight(.35, t);
+  assert.equal(near(0).opacity, 0);
+  assert.equal(near(1).opacity, 0);
+  assert.ok(near(.1).opacity < near(.3).opacity);
+  assert.ok(near(.1).offset > near(.3).offset);
+  assert.ok(near(.7).opacity > near(.9).opacity);
+  assert.ok(near(.7).offset > near(.9).offset);
+  assert.ok(near(0).offset - near(1).offset > far(0).offset - far(1).offset);
+});
+
+test("meteor exits finish active flights and reduced motion holds a static shower", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  const shower = vm.runInContext("new MeteorShower()", ctx);
+  shower.update(0, true, false);
+  const first = shower.update(150, true, false);
+  const later = shower.update(900, true, false);
+  assert.ok(later.length > first.length);
+  const leaving = shower.update(1100, false, false);
+  assert.deepEqual(leaving, later);
+  const exiting = shower.update(1400, false, false);
+  assert.ok(exiting[0].offset < later[0].offset);
+  assert.ok(exiting[0].opacity < later[0].opacity);
+  assert.ok(exiting.every(frame => later.some(old => old.path === frame.path)));
+  assert.equal(shower.update(3600, false, false).length, 0);
+  assert.equal(shower.active, false);
+  const still = shower.update(3700, true, true);
+  assert.ok(still.length > 0);
+  assert.deepEqual(shower.update(5500, true, true), still);
+  assert.equal(shower.active, false);
+});
+
+test("UV uses the centre of each preceding hour and respects missing readings", () => {
+  const ctx = load(), hour = 3600000;
+  const rows = [0, 4, 8, null].map((uv, i) => ({uv, time: hour * i}));
+  assert.equal(ctx.uvAt(rows, hour * .5), 4);
+  assert.equal(ctx.uvAt(rows, hour), 6);
+  assert.equal(ctx.uvAt(rows, hour * 1.5), 8);
+  assert.equal(ctx.uvAt(rows, hour * 2), null);
+  assert.equal(ctx.uvAt(rows, hour * 4), null);
+});
+
+test("wave contour follows local hours and never crosses missing data or distant sea cells", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  const payload = {latitude: -36.71, longitude: 174.79,
+    hourly: {time: [0, 3600, 7200, 10800], wave_height: [0, 1.6, null, 2], sea_level_height_msl: [-1, 1, null, 0]}};
+  const forecast = new ctx.SkyForecast();
+  forecast.marine.data = ctx.marineRows(payload, -36.85, 174.76);
+  forecast.marine.expires = 1000;
+  const clock = clockAt(ctx, "1970-01-01T00:00Z", "Pacific/Auckland");
+  const hours = forecast.waves(clock, 0);
+  assert.equal(ctx.waveHeightAt(hours, 12, "seaLevel"), -1);
+  assert.equal(ctx.waveHeightAt(hours, 12.5, "seaLevel"), 0);
+  assert.equal(ctx.waveHeightAt(hours, 13.5, "seaLevel"), null);
+  assert.equal(ctx.waveHeightAt(hours, 12), 0);
+  assert.equal(ctx.waveHeightAt(hours, 12.5), .8);
+  assert.equal(ctx.waveHeightAt(hours, 13.5), null);
+  assert.equal(ctx.waveHeightAt(hours, 14.5), null);
+  assert.equal(forecast.waves(clock, 1000), null);
+  assert.equal(ctx.marineRows(payload, -40, 174.76).length, 0);
+});
+
+test("marine feed shares location consent and can be disabled separately", () => {
+  const ctx = load(), forecast = new ctx.SkyForecast();
+  ctx.settings = {sky:{value:true}, forecast:{value:true}, events:{value:false},
+    shareLocation:{value:false}, waves:{value:true}};
+  ctx.globals = {DEFAULT_LATITUDE:-36.85, DEFAULT_LONGITUDE:174.76};
+  let marine, weather;
+  forecast.marine.update = url => { marine = url; };
+  forecast.weather.update = url => { weather = url; };
+  const refresh = () => forecast.update(-36.8888, 174.1234, 0);
+  refresh();
+  assert.equal(marine, null);
+  ctx.settings.shareLocation.value = true;
+  refresh();
+  const query = new URL(marine).searchParams;
+  assert.equal(query.get("latitude"), "-36.89");
+  assert.equal(query.get("longitude"), "174.12");
+  assert.equal(query.get("hourly"), "wave_height,sea_level_height_msl");
+  ctx.settings.waves.value = false;
+  refresh();
+  assert.equal(marine, null);
+  assert.match(weather, /uv_index/);
+});
+
+test("meteors hold their position until the shower ends", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  const shower = vm.runInContext("new MeteorShower()", ctx);
+  shower.update(0, true, false);
+  const held = shower.update(3000, true, false);
+  assert.equal(held.length, 12);
+  assert.equal(shower.active, false);
+  assert.deepEqual(shower.update(60000, true, false), held);
+  assert.deepEqual(shower.update(61000, false, false), held);
+  const exiting = shower.update(61400, false, false);
+  assert.ok(exiting.every(f => f.offset < 0 && f.opacity < 1));
+  assert.equal(shower.update(63000, false, false).length, 0);
+});
+
+test("only forecast wave changes affect the tide curve and preserve its low tide fade", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  let radii, stops;
+  const c = {
+    save() {}, restore() {}, beginPath() { radii = []; }, stroke() {},
+    arc() {}, setLineDash() {},
+    moveTo(x, y) { radii.push(Math.hypot(x, y)); },
+    lineTo(x, y) { radii.push(Math.hypot(x, y)); },
+    createConicGradient() {
+      const values = stops = [];
+      return {addColorStop(f, color) { values.push(parseFloat(color.split(",")[3])); }};
+    }
+  };
+  const series = {height: t => Math.cos(t * Math.PI * 4 / 86400000), estimated: () => false};
+  const waves = Array.from({length:24}, (_, h) => ({height:h / 6, seaLevel:-Math.cos(h * Math.PI / 6)}));
+  const drawMarine = enabled => ctx.drawSkyTide(c, m => m * Math.PI / 720,
+    {currentDate:new Date(0),currentDayPercentage:0}, null, false, waves, 0, enabled);
+  drawMarine(true);
+  assert.equal(stops[0], 0);
+  assert.equal(stops[60], 1);
+  drawMarine(false);
+  assert.equal(stops.length, 0);
+  ctx.drawSkyTide(c, m => m * Math.PI / 720, {currentDate:new Date(0),currentDayPercentage:0}, series, false, waves);
+  const draw = () => ctx.drawSkyTide(c, m => m * Math.PI / 720,
+    {currentDate:new Date(0),currentDayPercentage:0}, series, false, waves);
+  waves.fill({height: 0});
+  draw();
+  const calm = radii;
+  waves.fill({height: .5});
+  draw();
+  const small = radii;
+  waves.fill({height: 6});
+  draw();
+  const deviation = points => Math.max(...points.map((r,i) => Math.abs(r - calm[i])));
+  assert.ok(deviation(small) < .001);
+  assert.ok(deviation(radii) < .001);
+  waves[12] = {height: 7};
+  draw();
+  assert.ok(Math.abs((radii[120] - radii[0]) - 2) < .001);
+  waves[12] = {height: 12};
+  draw();
+  assert.ok(deviation(radii) <= 4);
+  assert.ok(radii[0] - radii[60] > 35);
+  assert.ok(Math.abs(radii[0] - radii[240]) < .001);
+  waves.fill({height: .18});
+  waves[12] = {height: .30};
+  drawMarine(false);
+  assert.ok(Math.abs(radii[0] - (199 + 19 * .18 / 1.78)) < .001);
+  assert.ok(radii[120] - radii[0] > 20);
+  assert.ok(Math.max(...radii) <= 241);
+  draw();
+  assert.equal(stops[0], 1);
+  assert.ok(stops[40] > 0); // 25% of the height range
+  assert.equal(stops[44], 0);
+  assert.equal(stops[60], 0);
+  assert.equal(stops[76], 0);
+  assert.ok(stops[80] > 0);
+  assert.equal(stops[120], 1);
+});
+
+test("wave contour rolls through local midnight and reverses without a daily reset", () => {
+  const ctx = load(), forecast = new ctx.SkyForecast();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  const midnight = Date.UTC(2026, 11, 20, 11), hour = 3600000;
+  forecast.marine.expires = 100;
+  forecast.marine.data = Array.from({length: 72}, (_, i) => ({
+    time: midnight + (i - 24) * hour, height: i < 24 ? 1 : 3
+  }));
+  const at = ms => forecast.waves(clockAt(ctx, new Date(midnight + ms).toISOString(), "Pacific/Auckland"), 0);
+  const before = at(-1), during = at(0), after = at(1);
+  assert.equal(during[20].height, 2);
+  assert.equal(during[23].height, 1);
+  assert.equal(during[0].height, 3);
+  assert.equal(ctx.waveHeightAt(during, 23.5), 2);
+  for (let i = 0; i < 24; i++)
+    assert.ok(Math.abs(before[i].height - after[i].height) < .000001);
+  assert.ok(at(hour / 2)[20].height > during[20].height);
+  assert.equal(at(2 * hour)[20].height, 3);
+  assert.deepEqual(at(-1), before);
+  assert.equal(at(-2 * hour)[20].height, 1);
+});
+
+test("sunlight peaks at the strongest daylight UV interval, with a daylight midpoint fallback", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  const hours = Array(24).fill(null);
+  const band = {rise: 6/24, set: 20/24};
+  assert.equal(ctx.sunlightPeak(band, hours), 13 * 60);
+  hours[2] = {uv: 12};
+  hours[11] = {uv: 9};
+  hours[13] = {uv: 7};
+  assert.equal(ctx.sunlightPeak(band, hours), 10 * 60 + 30);
+  hours[11].localMinute = 30;
+  assert.equal(ctx.sunlightPeak(band, hours), 11 * 60);
+  assert.equal(ctx.sunlightPeak({rise: .75, set: .25}, null), 0);
+});

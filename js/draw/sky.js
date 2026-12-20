@@ -1,11 +1,27 @@
 "use strict";
 
+function sunlightPeak(band, hours) {
+  const span = ((band.set - band.rise) * 1440 + 1440) % 1440;
+  let minute = band.missing ? 720 : (band.rise * 1440 + span / 2) % 1440;
+  let peak = 0;
+  // Each UV value covers the preceding hour. Use the centre of that interval.
+  hours?.forEach((row, h) => {
+    if (!(row?.uv > peak)) return;
+    const centre = (h * 60 + (row.localMinute ?? 0) + 1410) % 1440;
+    if (!sunlightAt(band, centre).day) return;
+    minute = centre;
+    peak = row.uv;
+  });
+  return minute;
+}
+
 function DrawSky(shared) {
   const pi = Math.PI;
   let weather = new WeatherFade();
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const clouds = new CloudLayer();
   const ribbons = new WindRibbons();
+  const meteors = new MeteorShower();
   let previewKind, previewStart;
   const stars = new NightSky();
   this.hideWeather = () => {
@@ -15,7 +31,7 @@ function DrawSky(shared) {
 
   this.display = (c, x, y, clock, scene, series, degrees) => {
     const { band, t, kind, hours, layers, moonPhase } = scene;
-    const preview = scene.example && (kind === "blood" || kind === "eclipse");
+    const preview = scene.example && !scene.shadow && (kind === "blood" || kind === "eclipse");
     const now = performance.now();
     if (previewKind !== (preview && kind)) {
       previewKind = preview && kind;
@@ -24,8 +40,11 @@ function DrawSky(shared) {
     const phase = reduced.matches ? 0 : Math.max(-1, Math.min(1, ((now - previewStart) % 12000 - 6000) / 5000));
     const shadow = preview ? shadowGeometry(kind === "eclipse", phase, kind === "blood" ? .32 : .08, "total", 1) : scene.shadow;
     const depth = shadow?.amount || 0;
+    const blackout = this.blackout = settings.timeOfDay.value ? shadow?.blackout || 0 : 0;
+    // Fade the broad daylight bloom early. At totality only the rim emits light.
+    const sunBloom = kind === "eclipse" ? (1 - depth) ** 4 : 1;
     const hour = Math.floor(t / 60);
-    const scale = shared.size.height / 500,
+    const scale = shared.size.height / SKY_SIZE,
       width = (x * 2) / scale,
       height = (y * 2) / scale;
     const rotation = scene.example ? 0 : ((180 - degrees) * pi) / 180;
@@ -38,8 +57,13 @@ function DrawSky(shared) {
       tw = Math.exp(-(((dist + 9) / 48) ** 2)),
       night = skyEase(-dist / 100),
       sunWeight = skyEase((dist + 12) / 24);
+    const uv = scene.example
+      ? 9 * Math.sin(pi * Math.max(0, Math.min(1, (t - rise) / (set - rise)))) ** 2
+      : scene.uv;
+    const showUV = settings.uv.value && settings.timeOfDay.value && day && uv != null && kind !== "eclipse";
     const gain = Number(settings.glow.value) / 100,
       moonLight = 0.25 + 0.75 * Math.abs(Math.sin(pi * moonPhase));
+    const uvGlow = showUV ? skyEase(uv / 10) * gain / 1.5 : 0;
     c.save();
     c.translate(x, y);
     c.scale(scale, scale);
@@ -96,27 +120,42 @@ function DrawSky(shared) {
       sky(ex, ey, "235,53,92", 0.68 * tw);
       glow(ex, ey, 405, "232,75,88", tw * 0.76 * gain);
       glow(ex, ey, 206, "255,133,47", tw * 0.84 * gain);
-      glow(px, py, 375, "255,180,63", 0.58 * light * gain);
-      glow(px, py, 153, "255,188,78", 0.44 * light * gain);
+      glow(px, py, 375, "255,180,63", 0.58 * light * gain * sunBloom);
+      glow(px, py, 153, "255,188,78", 0.44 * light * gain * sunBloom);
+      if (uvGlow) {
+        glow(px * 1.43, py * 1.43, 188, "157,95,255", .62 * uvGlow);
+        glow(px * 1.33, py * 1.33, 129, "255,104,113", .85 * uvGlow);
+        glow(px * 1.17, py * 1.17, 81, "255,147,54", .88 * uvGlow);
+      }
       if (sunWeight < 1 && settings.moon.value) {
         glow(px, py, 370, "84,151,255", (1 - sunWeight) * gain * moonLight * (1 - depth) * (0.14 + 0.34 * night));
         glow(px, py, 109, "176,216,255", (1 - sunWeight) * gain * moonLight * (1 - depth) * (0.23 + 0.29 * night));
       }
 
-      const [red, green, blue, alpha] = weather.tint;
+      const [red, green, blue, alpha, storm] = weather.tint;
       if (alpha) wash([red, green, blue], alpha);
+      if (storm) {
+        const spread = Math.hypot(width, height);
+        glow(px, py, spread * .87, "139,50,255", storm * .63);
+        glow(-width * .41, -height * .38, spread * .68, "98,49,222", storm * .52);
+        glow(width * .32, height * .43, spread * .62, "184,43,217", storm * .42);
+      }
       if (depth) {
         const solar = kind === "eclipse";
         const gradient = c.createRadialGradient(px, py, 0, px, py, Math.hypot(width, height) / 2 + 165);
         const colors = solar
-          ? ["#ffe6bd", "#6f8db9", "#283563", "#090e2c", "#03051a"]
+          ? ["#060711", "#090a18", "#11132c", "#090b1c", "#020308"]
           : ["#ffac5e", "#da5034", "#8c1938", "#411335", "#130e32"];
         [0, .09, .28, .6, 1].forEach((stop, i) => gradient.addColorStop(stop, colors[i]));
         c.save();
-        c.globalAlpha = .97 * Math.pow(depth, .68);
+        c.globalAlpha = solar ? Math.pow(depth, .55) : .97 * Math.pow(depth, .68);
         c.fillStyle = gradient;
         c.fillRect(-width / 2, -height / 2, width, height);
         c.restore();
+      }
+      if (kind === "meteors") {
+        wash("2,4,25", .73);
+        glow(-Math.sin(rotation) * width * .26, Math.cos(rotation) * height * .26, 535, "99,53,184", .48);
       }
       if (night > 0 && nightLength > 0) {
         stars.draw(
@@ -219,39 +258,37 @@ function DrawSky(shared) {
       c.restore();
     }
     function dial() {
-      arc(165, 0, 2 * pi, "rgba(162,187,220,.16)", settings.earthOutline.value ? 2 : 1);
-      let x0 = 165 * Math.cos(a(t)),
-        y0 = 165 * Math.sin(a(t));
+      const peak = a(sunlightPeak(band, settings.uv.value && !scene.example ? hours : null));
+      const x0 = 165 * Math.cos(peak), y0 = 165 * Math.sin(peak);
       c.lineCap = "round";
       if (!band.missing || day)
-        for (const [stroke, blur, opacity] of [
-          [8, 20, 0.12],
-          [3, 7, 0.32],
-          [1.25, 2, 1]
+        for (const [stroke, blur, opacity, color] of [
+          [20, 29, .48, "#ffab40"],
+          [8, 12, .69, "#ffc04c"],
+          [3, 5, .68, "#ffdf88"],
+          [1.25, 0, 1]
         ]) {
+          const light = sunWeight * sunBloom;
+          if (blur && !(light * gain)) continue;
           c.save();
-          c.shadowBlur = blur * c.getTransform().a;
-          c.shadowColor = "#ffc45d";
-          let g = c.createRadialGradient(x0, y0, 0, x0, y0, 296);
-          for (let [s, v] of [
-            [0, 1],
-            [0.16, 0.88],
-            [0.33, 0.57],
-            [0.53, 0.21],
-            [0.8, 0.04],
-            [1, 0]
-          ]) {
-            let b = sunWeight * v;
-            let op = opacity === 1 ? 0.16 + 0.84 * b : (0.066 + 0.934 * b) * opacity * gain;
-            g.addColorStop(s, "rgba(255," + (175 + 47 * b) + "," + (90 + 68 * b) + "," + op + ")");
+          if (blur) {
+            // Draw the source outside the canvas so only its soft shadow is visible.
+            const scale = c.getTransform().a;
+            const offset = width + 400;
+            c.translate(-offset, 0);
+            c.shadowOffsetX = offset * scale;
+            c.shadowBlur = blur * scale;
+            c.shadowColor = color;
+            c.globalCompositeOperation = "screen";
           }
-          arc(
-            165,
-            band.full ? 0 : a(rise),
-            band.full ? 2 * pi : a(rise + ((set - rise + 1440) % 1440)),
-            g,
-            stroke
-          );
+          const g = c.createRadialGradient(x0, y0, 0, x0, y0, 296);
+          for (const [s, v] of [[0, 1], [.16, .88], [.33, .57], [.53, .21], [.8, .04], [1, 0]]) {
+            const b = light * v;
+            const alpha = blur ? Math.min(1, opacity * gain * b * v) : .16 + .84 * b;
+            g.addColorStop(s, `rgba(255,${175 + 72 * b},${90 + 122 * b},${alpha})`);
+          }
+          arc(165, band.full ? 0 : a(rise),
+            band.full ? 2 * pi : a(rise + ((set - rise + 1440) % 1440)), g, stroke);
           c.restore();
         }
       if (!band.missing)
@@ -261,6 +298,11 @@ function DrawSky(shared) {
           glow(x, y, 8, "255,166,82", 0.23);
           dot(x, y, 1.6, "#edbd81");
         }
+      // Dim the dial by up to half, keeping the eclipse ring at full brightness.
+      if (blackout) {
+        c.fillStyle = "rgba(0,0,0," + .5 * blackout + ")";
+        c.fillRect(-width / 2, -height / 2, width, height);
+      }
       c.save();
       c.rotate(a(t));
       c.translate(165, 0);
@@ -284,21 +326,38 @@ function DrawSky(shared) {
       } else if (shadow && kind === "eclipse") {
         const r = 7.4 + depth * 6;
         c.rotate(-.48);
-        glow(0, 0, 90, "255,182,72", (1 - depth) * .48 * gain);
-        glow(0, 0, 44, "255,220,158", .66 * gain);
-        glow(0, 0, 23, "255,246,221", .84 * gain);
-        dot(0, 0, r + .75 * depth, "#fff4d2");
+        glow(0, 0, 90, "255,182,72", sunBloom * .48 * gain);
+        glow(0, 0, 44, "255,220,158", sunBloom * .66 * gain);
+        glow(0, 0, 23, "255,246,221", sunBloom * .84 * gain);
+        // Paint the hot edge behind the occulting disc to keep its centre black.
+        const corona = c.createRadialGradient(0, 0, r, 0, 0, r + 26);
+        corona.addColorStop(0, "#ffed76");
+        corona.addColorStop(.085, "#ff9b2bea");
+        corona.addColorStop(.21, "#ff45159c");
+        corona.addColorStop(.46, "#ef1b153c");
+        corona.addColorStop(1, "#c80b1600");
+        c.globalAlpha = depth * Math.min(1, gain * .75);
+        dot(0, 0, r + 26, corona);
+        for (const [angle, size] of [[.26, 10], [1.92, 15], [2.36, 8], [4.71, 12]]) {
+          const x = (r + 1) * Math.cos(angle), y = (r + 1) * Math.sin(angle);
+          glow(x, y, size, "255,55,8", .88);
+          glow(x, y, size * .48, "255,213,66", .94);
+        }
+        c.globalAlpha = 1;
+        dot(0, 0, r + 1.25 * depth, "#ffb633");
+        dot(0, 0, r + .72 * depth, "#fff8af");
         c.save();
         c.beginPath();
         c.arc(0, 0, r, 0, 2 * pi);
         c.clip();
-        dot(shadow.x * r, shadow.y * r, r * shadow.ratio, "#0b1128");
+        dot(shadow.x * r, shadow.y * r, r * shadow.ratio, "#000");
         c.restore();
         if (shadow.kind === "total") {
           const flash = Math.exp(-(((Math.abs(shadow.x) - .055) / .05) ** 2));
           const side = shadow.phase < 0 ? r : -r;
-          glow(side, 0, 19, "255,237,198", flash * gain);
-          dot(side, 0, 2.4 * flash, "#fff");
+          glow(side, 0, 16, "255,112,22", flash * gain * .63);
+          glow(side, 0, 7, "255,236,142", flash * gain);
+          dot(side, 0, 1.25 * flash, "#fff");
         }
       } else {
         if (sunWeight > 0) {
@@ -350,13 +409,25 @@ function DrawSky(shared) {
       () => (visible ? weatherCanvas(width, height, a, layers, kind, rotation) : null),
       weatherTint(scene),
       performance.now(),
-      reduced.matches
+      reduced.matches || !!scene.debug
     );
     background();
-    clouds.update(x * 2, y * 2, layers, rotation);
-    if (settings.tide.value && (series || scene.example)) drawSkyTide(c, a, clock, series, scene.example);
+    const sunlight = cloudLight(dist, sunBloom * (1 - (weather.tint[4] || 0)));
+    sunlight.uvGlow = uvGlow;
+    clouds.update(x * 2, y * 2, scene.cloudLayers || layers, rotation, scene.cloudStyle,
+      scene.debug, a(t), sunlight, reduced.matches, scene.cloudStart, scene.cloudFraction);
+    if (blackout) {
+      c.fillStyle = "rgba(0,0,0," + blackout + ")";
+      c.fillRect(-width / 2, -height / 2, width, height);
+    }
+    const tide = settings.tide.value && !!(series || scene.example);
+    const waves = settings.waves.value && scene.waves?.some(row => row?.height != null) ? scene.waves : null;
+    if ((tide || waves) && !blackout)
+      drawSkyTide(c, a, clock, tide ? series : null, tide && scene.example, waves, gain * (1 - depth), settings.tide.value, settings.tideMarks.value);
     if (settings.wind.value) wind();
-    weather.draw(c, -width / 2, -height / 2, width, height);
+    weather.draw(c, -width / 2, -height / 2, width, height, 1 - blackout);
+    const flights = meteors.update(now, kind === "meteors", reduced.matches);
+    if (flights.length && !blackout) meteors.draw(c, flights, width, height, rotation, glow, dot);
     if (settings.timeOfDay.value) {
       if (settings.sunBands.value && !scene.example) {
         for (const b of scene.bands)
@@ -367,51 +438,175 @@ function DrawSky(shared) {
       dial();
     }
     c.restore();
-    return (preview && !reduced.matches) || weather.progress < 1 || (settings.wind.value && ribbons.active);
+    return (preview && !reduced.matches) || meteors.active || clouds.active || weather.progress < 1 || (settings.wind.value && ribbons.active);
   };
 }
 
-function drawSkyTide(c, a, clock, series, example) {
+// Interpolate between hourly heights without drawing across a missing hour.
+function waveHeightAt(hours, h, field = "height") {
+  const i = Math.floor(h), f = h - i;
+  const at = n => hours[(n + 24) % 24]?.[field];
+  const a = at(i), b = at(i + 1);
+  if (a == null || !f) return a ?? null;
+  if (b == null) return null;
+  const slope = (l, r) => l * r > 0 ? 2 * l * r / (l + r) : 0;
+  const left = slope(a - (at(i - 1) ?? a), b - a);
+  const right = slope(b - a, (at(i + 2) ?? b) - b);
+  return a + (b - a) * skyEase(f) + f * (1 - f) * ((1 - f) * left - f * right);
+}
+
+function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = true, showMarks = false) {
   const pi = Math.PI;
+  const marine = showLevel && !series && !example && waves?.some(row => row?.seaLevel != null);
+  const tide = !!(series || example || marine);
   c.save();
   // Blend the opposite side of the dial over adjacent revolutions, as in DrawTide.
-  const points = Array.from({ length: 241 }, (_, j) => {
+  const points = tide ? Array.from({ length: 241 }, (_, j) => {
     const f = j / 240,
       u = a((clock.currentDayPercentage + f) * 1440);
-    if (example) return [u, 206 + 19 * Math.cos(2 * (u - 0.58)) + 4 * Math.cos(u - 1.1)];
+    if (marine) return [u, waveHeightAt(waves, (clock.currentDayPercentage + f) * 24, "seaLevel")];
+    if (example) return [u, 1.4 * Math.cos(2 * (u - 0.58)) + .3 * Math.cos(u - 1.1)];
     const t = +clock.currentDate + f * DAY_MS;
     const blend = (1 - Math.cos(Math.max(0, Math.min(1, 3 * f - 1)) * pi)) / 2;
     return [u, series.height(t) * (1 - blend) + series.height(t - DAY_MS) * blend];
-  });
+  }) : [];
   const heights = points.map((p) => p[1]),
-    min = Math.min(...heights),
-    max = Math.max(...heights);
-  const low = 185,
-    high = 228;
-  c.beginPath();
-  for (const [u, h] of points) {
-    const r = example ? h : low + ((high - low) * (h - min)) / (max - min || 1);
-    c.lineTo(r * Math.cos(u), r * Math.sin(u));
-  }
-  c.closePath();
-  function alpha(r) {
-    let x = Math.max(0, Math.min(1, ((r - low) / (high - low) - 0.3) / 0.7));
-    return x * x * (3 - 2 * x);
-  }
-  let sea = c.createRadialGradient(0, 0, 180, 0, 0, 240),
-    edge = c.createRadialGradient(0, 0, 180, 0, 0, 240);
-  for (let k = 0; k <= 120; k++) {
-    let f = k / 120,
-      v = alpha(180 + 60 * f);
-    sea.addColorStop(f, "rgba(78,190,184," + 0.145 * f * v + ")");
-    edge.addColorStop(f, "rgba(122,211,202," + 0.38 * v + ")");
+    min = Math.min(...heights.filter(Number.isFinite)),
+    max = Math.max(...heights.filter(Number.isFinite));
+  // Use the same tide samples for the contour and its opacity.
+  const start = a(clock.currentDayPercentage * 1440);
+  // Both feeds use metres but their reference levels differ. Count from
+  // the lowest level on this dial, independent of the wave height scale.
+  const rise = max - min;
+  const hasTide = rise > .01;
+  const radialSpan = 40;
+  const waveLimit = radialSpan * .1;
+  const spacing = radialSpan / Math.max(1, rise);
+  const rings = Array.from({length: showMarks && hasTide ? Math.min(20, Math.ceil(rise)) : 0},
+    () => c.createConicGradient(start, 0, 0));
+  const sea = c.createConicGradient(start, 0, 0);
+  const edge = c.createConicGradient(start, 0, 0);
+  const fading = waves?.some(row => row?.opacity != null);
+  const steps = 240;
+  for (let i = 0; (tide || fading) && i <= steps; i++) {
+    const f = i / steps;
+    const h = heights[i];
+    const hasRange = Number.isFinite(h) && max - min > .01;
+    const level = hasRange ? (h - min) / (max - min) : .5;
+    const alpha = skyEase((level - .2) / .8);
+    // Fade the intervals at the ends of forecast coverage with their samples.
+    const hour = Math.floor((clock.currentDayPercentage + f) * 24) % 24;
+    const weight = fading && !series && !example ? Math.min(waves[hour]?.opacity ?? 1, waves[(hour + 1) % 24]?.opacity ?? 1) : 1;
+    for (let j = 0; j < rings.length; j++) {
+      const fill = hasRange ? skyEase(h - min - j) : 0;
+      // The faint scale stays readable even when the blue contour disappears.
+      const base = .13 * skyEase((rise - j) * 5);
+      const strength = (base + weight * alpha * fill * (.53 - base)) / (1 + .26 * j);
+      rings[j].addColorStop(f, `rgba(255,255,255,${strength})`);
+    }
+    sea.addColorStop(f, "rgba(78,190,184," + weight * (hasRange ? .28 * alpha : .1) + ")");
+    edge.addColorStop(f, "rgba(133,255,236," + weight * (hasRange ? alpha : .78) + ")");
   }
 
-  if (!example && series.estimated(+clock.currentDate)) c.setLineDash([3, 6]);
-  c.fillStyle = sea;
-  c.fill();
-  c.strokeStyle = edge;
-  c.lineWidth = 1.1;
+  // The optional metre marks share the radius scale of the tide curve.
+  if (rings.length) {
+    c.save();
+    c.strokeStyle = "rgba(255,255,255,.23)";
+    c.lineWidth = 1.25;
+    c.setLineDash([3, 5]);
+    c.beginPath();
+    c.arc(0, 0, 201, 0, 2 * pi);
+    c.stroke();
+    c.restore();
+  }
+  c.lineWidth = 1.45;
+  rings.forEach((gradient, j) => {
+    if ((j + 1) * spacing > radialSpan + waveLimit) return;
+    c.strokeStyle = gradient;
+    c.beginPath();
+    c.arc(0, 0, 201 + (j + 1) * spacing, 0, 2 * pi);
+    c.stroke();
+  });
+  // Short half-metre arcs at high water keep the full rings easy to count.
+  // Omit them when the scale is too crowded to separate the marks.
+  if (rings.length && spacing >= 10) {
+    c.lineWidth = 1.35;
+    for (let i = 0; i < steps; i++) {
+      const h = heights[i], prev = heights[(i + steps - 1) % steps], next = heights[(i + 1) % steps];
+      if (h == null || prev == null || next == null || !(h > prev && h >= next)) continue;
+      // Interpolate the peak between samples so the marks stay steady during a drag.
+      const offset = .5 * (next - prev) / (2 * h - prev - next);
+      const peak = start + 2 * pi * (i + offset) / steps;
+      const strength = skyEase(((h - min) / rise - .2) / .8) * skyEase((spacing - 10) / 2);
+      for (let j = 0; j < rings.length; j++) {
+        const fill = skyEase((h - min - j - .4) * 10);
+        if (!fill) break;
+        c.strokeStyle = `rgba(255,255,255,${.34 * strength * fill / (1 + .26 * j)})`;
+        c.beginPath();
+        c.arc(0, 0, 201 + (j + .5) * spacing, peak - .085, peak + .085);
+        c.stroke();
+      }
+    }
+  }
+  const available = waves?.filter(row => Number.isFinite(row?.height)) ?? [];
+  const totalWeight = available.reduce((sum, row) => sum + (row.opacity ?? 1), 0);
+  const centre = totalWeight ? available.reduce((sum, row) => sum + row.height * (row.opacity ?? 1), 0)
+    / totalWeight : 0;
+  const values = available.map(row => centre + (row.height - centre) * (row.opacity ?? 1));
+  const low = Math.min(...values);
+  const range = Math.max(.2, Math.max(...values) - low);
+  const contour = Array.from({length: steps + 1}, (_, i) => {
+    const hour = (clock.currentDayPercentage + i / steps) * 24;
+    const angle = a(hour * 60);
+    const h = waves ? waveHeightAt(waves, hour) : null;
+    let radius;
+    if (tide) {
+      if (heights[i] == null) return null;
+      const base = 201 + (heights[i] - min) * spacing;
+      // Only deviations from the forecast mean affect the tide curve.
+      // Give them 10% of the tide scale, capped at 10% of the dial's radial span.
+      const waveScale = Math.min(.1 * spacing, waveLimit / range);
+      radius = base + (h == null ? 0 : Math.max(-waveLimit, Math.min(waveLimit, (h - centre) * waveScale)));
+    } else {
+      if (h == null) return null;
+      const relative = Math.max(0, Math.min(1, (h - low) / range));
+      // Keep the low wave position fixed and limit the outward excursion.
+      const inner = 199 + 19 * low / (low + 1.6);
+      radius = inner + (201 + radialSpan - inner) * relative;
+    }
+    return {radius, dx: Math.cos(angle), dy: Math.sin(angle)};
+  });
+  function trace(inset) {
+    c.beginPath();
+    let connected = false;
+    for (const point of contour) {
+      if (!point) {
+        connected = false;
+        continue;
+      }
+      const r = point.radius - inset;
+      if (connected) c.lineTo(r * point.dx, r * point.dy);
+      else c.moveTo(r * point.dx, r * point.dy);
+      connected = true;
+    }
+  }
+  c.lineJoin = "round";
+  c.strokeStyle = tide || fading ? sea : "rgba(78,190,184,.1)";
+  for (const width of [5, 13]) {
+    trace(width / 2);
+    c.lineWidth = width;
+    c.globalAlpha = .5;
+    c.stroke();
+  }
+  c.globalAlpha = 1;
+  if (series && series.estimated(+clock.currentDate)) c.setLineDash([3, 6]);
+  trace(0);
+  c.strokeStyle = tide || fading ? edge : "rgba(133,255,236,.78)";
+  if (waves && glow) {
+    c.shadowColor = "#4dffdf";
+    c.shadowBlur = 5 * glow * c.getTransform().a;
+  }
+  c.lineWidth = tide ? 2.35 : 1.65;
   c.stroke();
   c.restore();
 }

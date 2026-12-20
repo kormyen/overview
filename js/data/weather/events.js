@@ -52,22 +52,31 @@ class SkyEvents {
     const { day } = sunlightAt(band, t);
     const moonPhase = SunCalc.getMoonIllumination(clock.currentDate).phase;
     const hours = forecast.day(clock, now);
+    const {windHours, cloudLayers, cloudStart, cloudFraction} = forecast.upcoming(clock, now);
     const layers = weatherLayers(settings.weather.value ? hours : []);
     const row = hours[Math.floor(t / 60)];
     let kind = settings.weather.value ? weatherKind(row) : "clear";
     let shadow;
     if (settings.events.value) {
+      const rainbows = forecast.rainbows(clock, now, lat, lon);
+      layers.rainbows = rainbows.map(event => event.minute);
       const eclipse = this.eclipse(clock, lat, lon, moonPhase, day);
       if (eclipse) {
         kind = eclipse;
         shadow = eclipseShadow(this.eclipseInfo, day, +clock.currentDate);
       }
+      else if (rainbows.some(({time}) => clock.currentDate >= time && clock.currentDate - time < 15 * 60000))
+        kind = "rainbow";
       else if (!day && (row?.cloud ?? 0) < 75) {
         if (forecast.auroraAt(clock, lat, lon)) kind = "aurora";
         else if (meteorWindow(clock.currentDate, lat, lon)) kind = "meteors";
       }
     }
-    return { band, bands, t, kind, shadow, moonPhase, hours, windHours: forecast.wind(clock, now), layers, lat, lon };
+    const uv = now < forecast.weather.expires ? uvAt(forecast.weather.data, +clock.currentDate) : null;
+    return { band, bands, t, kind, shadow, moonPhase, hours, windHours, layers,
+      uv, waves: forecast.waves(clock, now),
+      cloudLayers: settings.weather.value ? cloudLayers : layers,
+      cloudStart: settings.weather.value ? cloudStart : null, cloudFraction, lat, lon };
   }
 }
 
@@ -107,5 +116,7 @@ function shadowGeometry(solar, phase, inner, kind, obscuration) {
   const x = t < inner ? limit * t / inner :
     limit + (Math.sqrt((1 + ratio) ** 2 - offset ** 2) - limit) * (t - inner) / (1 - inner);
   const amount = obscuration * (1 - skyEase((t - inner) / (1 - inner)));
-  return {phase, amount, x: Math.sign(phase) * x, y: offset, ratio, kind};
+  // Keep totality black from second to third contact, with a soft approach.
+  const blackout = kind === "total" ? 1 - skyEase((t - inner) / .14) : 0;
+  return {phase, amount, x: Math.sign(phase) * x, y: offset, ratio, kind, blackout};
 }

@@ -62,7 +62,10 @@ function forecastTimeline(forecast, start, lat, lon, now) {
   const entries = [];
   let lastStorm;
   if (now < forecast.weather.expires) {
-    for (const row of forecast.weather.data || []) {
+    const rows = forecast.weather.data || [];
+    for (const [i, row] of rows.entries()) {
+      if (row.time >= start && possibleRainbow(row, rows[i + 1], lat, lon))
+        entries.push({time: row.time, label: "Possible rainbow", detail: "Low Sun after rain · estimate"});
       if (row.time + HOUR_MS <= start || weatherKind(row) !== "storm") continue;
       if (row.time - lastStorm !== HOUR_MS)
         entries.push({time: Math.max(row.time, start), label: "Thunderstorm", detail: "Hourly forecast"});

@@ -11,6 +11,9 @@ const WEATHER_FIELDS = [
   "cloud_cover"
 ];
 
+// Models can omit individual altitude layers. Total cover is still usable.
+const CLOUD_FIELDS = ["cloud_cover_low", "cloud_cover_mid", "cloud_cover_high"];
+
 // Index by instant. Convert to the selected wall clock only when building a dial.
 function forecastRows({ hourly }) {
   if (!hourly?.time?.length || WEATHER_FIELDS.some((k) => hourly[k]?.length !== hourly.time.length))
@@ -18,18 +21,61 @@ function forecastRows({ hourly }) {
   return hourly.time.map((seconds, i) => {
     if (!Number.isFinite(seconds) || (i && seconds - hourly.time[i - 1] !== 3600))
       throw new Error("Invalid forecast time");
-    const at = (key) => (Number.isFinite(hourly[key][i]) ? hourly[key][i] : null);
+    const at = (key) => (Number.isFinite(hourly[key]?.[i]) ? hourly[key][i] : null);
     return {
       time: seconds * 1000,
       speed: at("wind_speed_10m"),
       from: at("wind_direction_10m"),
       code: at("weather_code"),
       cloud: at("cloud_cover"),
+      uv: at("uv_index"),
+      low: at("cloud_cover_low"),
+      mid: at("cloud_cover_mid"),
+      high: at("cloud_cover_high"),
       rain: at("rain"),
       showers: at("showers"),
       snow: at("snowfall")
     };
   });
+}
+
+function forecastHour(rows, i) {
+  const row = rows[i];
+  // Precipitation totals cover the hour ending at the reported timestamp.
+  const end = rows[i + 1];
+  return {
+    ...row,
+    rain: end?.rain == null && end?.showers == null ? null : (end.rain || 0) + (end.showers || 0),
+    snow: end?.snow ?? null
+  };
+}
+
+function marineRows({hourly, latitude, longitude}, lat, lon) {
+  if (!hourly?.time?.length || hourly.wave_height?.length !== hourly.time.length ||
+      !Number.isFinite(latitude) || !Number.isFinite(longitude)) throw new Error("Incomplete wave forecast");
+  // Do not show a distant offshore grid cell for an inland clock.
+  const dx = ((longitude - lon + 540) % 360 - 180) * Math.cos(lat * Math.PI / 180);
+  if (Math.hypot(dx, latitude - lat) * 111 > 50) return [];
+  return hourly.time.map((seconds, i) => {
+    if (!Number.isFinite(seconds) || (i && seconds - hourly.time[i - 1] !== 3600))
+      throw new Error("Invalid wave forecast time");
+    const height = hourly.wave_height[i];
+    const level = hourly.sea_level_height_msl?.[i];
+    return {time: seconds * 1000, seaLevel: Number.isFinite(level) ? level : null,
+      height: Number.isFinite(height) && height >= 0 ? height : null};
+  });
+}
+
+// Open-Meteo reports mean UV for the preceding hour. Interpolate between
+// the centres of those intervals in absolute time, including across DST.
+function uvAt(rows, time) {
+  if (!rows?.length) return null;
+  const position = (time - rows[0].time) / HOUR_MS + .5;
+  const i = Math.floor(position), f = position - i;
+  const a = rows[i]?.uv, b = rows[i + 1]?.uv;
+  if (a == null || a < 0) return null;
+  if (!f) return a;
+  return b == null || b < 0 ? null : a + (b - a) * f;
 }
 
 function forecastDay(rows, clock) {
@@ -43,13 +89,8 @@ function forecastDay(rows, clock) {
     const h = wall.getUTCHours();
     // During the repeated hour use the second occurrence only once it begins.
     if (hours[h] && row.time > clock.currentDate) continue;
-    // Precipitation totals cover the hour ending at the reported timestamp.
-    const end = rows[i + 1];
-    hours[h] = {
-      ...row,
-      rain: end?.rain == null && end?.showers == null ? null : (end.rain || 0) + (end.showers || 0),
-      snow: end?.snow ?? null
-    };
+    hours[h] = forecastHour(rows, i);
+    hours[h].localMinute = wall.getUTCMinutes();
   }
   return hours;
 }
@@ -97,6 +138,7 @@ class SkyFeed {
 
 class SkyForecast {
   weather = new SkyFeed();
+  marine = new SkyFeed();
   aurora = new SkyFeed();
 
   update(lat, lon, now, refresh, paused = false) {
@@ -110,7 +152,7 @@ class SkyForecast {
     const query = new URLSearchParams({
       latitude: lat.toFixed(2),
       longitude: lon.toFixed(2),
-      hourly: WEATHER_FIELDS.join(","),
+      hourly: [...WEATHER_FIELDS, ...CLOUD_FIELDS, "uv_index"].join(","),
       wind_speed_unit: "kn",
       timeformat: "unixtime",
       past_days: 2,
@@ -118,15 +160,24 @@ class SkyForecast {
     });
     const url = allow ? "https://api.open-meteo.com/v1/forecast?" + query : null;
 
+    const marineURL = allow && settings.waves?.value
+      ? "https://marine-api.open-meteo.com/v1/marine?" + new URLSearchParams({
+          latitude: query.get("latitude"), longitude: query.get("longitude"),
+          hourly: "wave_height,sea_level_height_msl", cell_selection: "sea", timeformat: "unixtime",
+          past_days: 2, forecast_days: 7
+        })
+      : null;
     const auroraURL =
       settings.events.value && enabled
         ? "https://services.swpc.noaa.gov/json/ovation_aurora_latest.json"
         : null;
     // In Settings and previews discard mismatched results without sending requests.
     if (paused) {
+      if (marineURL !== this.marine.url) this.marine.update(null);
       if (url !== this.weather.url) this.weather.update(null);
       if (auroraURL !== this.aurora.url) this.aurora.update(null);
     } else {
+      this.marine.update(marineURL, data => marineRows(data, lat, lon), HOUR_MS, now)?.then(refresh);
       this.weather.update(url, forecastRows, HOUR_MS, now)?.then(refresh);
       this.aurora
         .update(
@@ -156,6 +207,42 @@ class SkyForecast {
             : "";
   }
 
+  waves(clock, now) {
+    const rows = this.marine.data;
+    if (!rows?.length || !(now < this.marine.expires)) return null;
+    // Cache the two occurrences of each notch around the selected time.
+    // Keep the nearest readings intact for interpolation at the marker.
+    const time = +clock.currentDate;
+    const key = [Math.floor(time / HOUR_MS), clock.zone].join("/");
+    if (this.waveKey !== key || this.waveRows !== rows) {
+      this.waveKey = key;
+      this.waveRows = rows;
+      this.wavePairs = Array.from({length: 24}, () => ({}));
+      for (const row of rows) {
+        const delta = row.time - time;
+        if (delta < -7 * HOUR_MS || delta > 25 * HOUR_MS) continue;
+        const h = wallTime(new Date(row.time), clock.zone).getUTCHours();
+        if (delta <= 0) this.wavePairs[h].past = row;
+        else this.wavePairs[h].future ??= row;
+      }
+    }
+    return this.wavePairs.map(({past, future}) => {
+      if (!past && !future) return null;
+      const age = (time - (past?.time ?? future.time - DAY_MS)) / HOUR_MS;
+      if (age <= 2) return past ?? null;
+      if (age >= 6) return future ?? null;
+      const f = skyEase((age - 2) / 4);
+      if (past?.height == null || future?.height == null) {
+        const height = past?.height ?? future?.height;
+        if (height == null) return null;
+        return {height, seaLevel: past?.height == null ? future.seaLevel : past.seaLevel, opacity: past?.height == null ? f : 1 - f};
+      }
+      const seaLevel = past.seaLevel == null || future.seaLevel == null ? null
+        : past.seaLevel + (future.seaLevel - past.seaLevel) * f;
+      return {height: past.height + (future.height - past.height) * f, seaLevel};
+    });
+  }
+
   day(clock, now) {
     const rows = now < this.weather.expires ? this.weather.data : null;
     const key = [clock.day, clock.zone, clock.currentDate - wallTime(clock.currentDate, clock.zone)].join(
@@ -169,16 +256,48 @@ class SkyForecast {
     return this.hours;
   }
 
-  wind(clock, now) {
+  rainbows(clock, now, lat, lon) {
+    const rows = now < this.weather.expires ? this.weather.data : null;
+    if (!rows) return [];
+    const key = [clock.day, clock.zone, lat, lon].join("/");
+    if (this.rainbowKey !== key || this.rainbowRows !== rows) {
+      this.rainbowKey = key;
+      this.rainbowRows = rows;
+      this.rainbowTimes = [];
+      for (const [i, row] of rows.entries()) {
+        if (Math.abs(row.time - clock.noon) > 14 * HOUR_MS || !possibleRainbow(row, rows[i + 1], lat, lon)) continue;
+        const wall = wallTime(new Date(row.time), clock.zone);
+        if (Math.floor(+wall / DAY_MS) === clock.day)
+          this.rainbowTimes.push({time: row.time, minute: wall.getUTCHours() * 60 + wall.getUTCMinutes()});
+      }
+    }
+    return this.rainbowTimes;
+  }
+
+  upcoming(clock, now) {
     const rows = now < this.weather.expires ? this.weather.data : null;
     const time = +clock.currentDate;
     const key = [clock.day, Math.floor(clock.currentDayPercentage * 24), Math.floor(time / HOUR_MS), clock.zone].join("/");
     if (this.windKey !== key || this.windRows !== rows) {
       this.windRows = rows;
       this.windKey = key;
-      this.windHours = upcomingWind(rows, time, clock.zone);
+      const windHours = upcomingWind(rows, time, clock.zone);
+      // Sample both ends of the local hour. The end is also the next
+      // hour's start, including at midnight and repeated DST hours.
+      const elapsed = Math.round(clock.currentDayPercentage * DAY_MS) % HOUR_MS;
+      const start = time - elapsed;
+      const cloudsAt = instant => {
+        const hours = upcomingWind(rows, instant - 1, clock.zone);
+        return weatherLayers(hours.map(row => {
+          if (!row) return null;
+          const i = rows.indexOf(row);
+          const hour = forecastHour(rows, i);
+          return {...hour, shape: cloudShape(hour, rows[i - 1], rows[i + 1])};
+        }));
+      };
+      this.window = {windHours, start, cloudStart: cloudsAt(start), cloudLayers: cloudsAt(start + HOUR_MS)};
     }
-    return this.windHours;
+    return {...this.window, cloudFraction: (time - this.window.start) / HOUR_MS};
   }
 
   auroraAt(clock, lat, lon) {
@@ -200,4 +319,14 @@ function upcomingWind(rows, time, zone) {
     wind[h] ??= row;
   }
   return wind;
+}
+
+// A short opportunity after rain, not an observation. Rain totals end at row.time.
+function possibleRainbow(row, next, lat, lon) {
+  if (!row || !next || row.cloud == null || row.cloud > 65 || row.code >= 95 ||
+      !((row.rain || 0) + (row.showers || 0) > 0) ||
+      (next.rain == null && next.showers == null) || next.rain > 0 || next.showers > 0 ||
+      next.snow > 0 || next.time - row.time !== HOUR_MS) return false;
+  const elevation = SunCalc.getPosition(new Date(row.time), lat, lon).altitude * 180 / Math.PI;
+  return elevation > 0 && elevation < 42;
 }

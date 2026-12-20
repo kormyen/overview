@@ -10,6 +10,13 @@ function sunlightAt(band, minute) {
   return { day, distance: (day ? 1 : -1) * delta(edge), edge };
 }
 
+// Signed minutes to the nearest sunrise or sunset. Keep a short afterglow.
+function cloudLight(distance, visibility) {
+  const intensity = skyEase((distance + 42) / 42) * visibility;
+  const rose = 1 - skyEase(Math.abs(distance) / (distance < 0 ? 42 : 180));
+  return {intensity, rose};
+}
+
 function weatherKind(row) {
   if (!row) return "clear";
   if (row.code >= 95) return "storm";
@@ -17,6 +24,22 @@ function weatherKind(row) {
   if (row.rain > 0) return "rain";
   if ([45, 48].includes(row.code)) return "fog";
   return row.cloud >= 25 ? "cloud" : "clear";
+}
+
+// These shapes illustrate the modelled cover. They are not cloud observations.
+function cloudShape(row, previous, next) {
+  if (row.code >= 95 || [65, 67, 82].includes(row.code) || row.rain >= 7.5) return "front";
+  const cover = row.cloud;
+  if (!(cover > 10)) return null;
+  const {low = null, mid = null, high = null} = row;
+  if (high >= cover * .65 && high > Math.max(low, mid) * 1.5) return "veil";
+  if (cover >= 85) return "mist";
+  if (cover >= 65) {
+    const clearing = [previous, next].some(h => h?.cloud != null && h.cloud <= cover - 30);
+    return clearing && !row.rain ? "silver" : "broken";
+  }
+  if (mid > low && mid >= cover * .5) return "broken";
+  return cover < 35 ? "cells" : "gold";
 }
 
 function weatherLayers(hours) {
@@ -27,7 +50,11 @@ function weatherLayers(hours) {
     const start = h * 60,
       end = start + 60,
       kind = weatherKind(row);
-    if (row.cloud >= 15) layers.clouds.push([start, end, row.cloud / 100, kind === "storm"]);
+    const shape = row.shape !== undefined ? row.shape : cloudShape(row, hours[h - 1], hours[h + 1]);
+    if (shape) {
+      const cover = Math.max(row.cloud || 0, shape === "front" ? 75 : 0);
+      layers.clouds.push([start, end, cover / 100, kind === "storm", shape]);
+    }
     if (row.rain > 0) layers.rain.push([start, end, row.rain]);
     if (kind === "snow") layers.snow.push([start, end, row.snow || 0.1]);
     if (kind === "fog") layers.fog.push([start, end]);
@@ -124,6 +151,8 @@ function exampleScene(index) {
     }
   }
   return {
+    waves: [1.2,1.1,.9,.6,.45,.38,.4,.55,.8,1.4,1.6,1.8,2,1.8,1.3,1.4,1.3,1.1,1.4,2.1,2.65,2.2,1.6,1.3]
+      .map(height => ({height})),
     lat: -36.85,
     lon: 174.76,
     t,
@@ -131,7 +160,7 @@ function exampleScene(index) {
     hours,
     layers,
     kind,
-    moonPhase: kind === "blood" ? 0.5 : [0.49, 0.91, 0.11, 0.18][day],
+    moonPhase: kind === "blood" ? 0.5 : kind === "meteors" ? .89 : [0.49, 0.91, 0.11, 0.18][day],
     example: true
   };
 }
@@ -147,7 +176,8 @@ const SKY_TINT = {
   cloud: [46, 65, 95, 0.28],
   fog: [109, 130, 152, 0.56],
   rain: [20, 51, 82, 0.52],
-  storm: [24, 15, 65, 0.77],
+  // The fifth channel controls the full-sky lightning glow.
+  storm: [45, 9, 93, 0.91, 1],
   snow: [87, 116, 148, 0.57],
   rainbow: [16, 54, 93, 0.35],
   eclipse: [0, 0, 0, 0]
@@ -166,5 +196,6 @@ function weatherTint(scene) {
     b = f * after[3];
   if (!a && !b) return SKY_TINT.clear;
   const channel = (i) => (a * before[i] + b * after[i]) / (a + b);
-  return [channel(0), channel(1), channel(2), a + b];
+  const storm = (1 - f) * (before[4] || 0) + f * (after[4] || 0);
+  return [channel(0), channel(1), channel(2), a + b, storm];
 }
