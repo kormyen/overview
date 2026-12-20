@@ -4,6 +4,11 @@ function Input(view) {
   const {canvas, timeData} = view;
   const toggle = document.getElementById("settingsToggle");
   const travel = document.getElementById("travel");
+  const ruler = document.getElementById("timeRuler");
+  let rulerBox;
+  function measureRuler() {
+    rulerBox = ruler.getBoundingClientRect();
+  }
   const weather = document.getElementById("weatherInfo");
   const info = document.getElementById("tideInfo");
   const now = document.getElementById("now");
@@ -81,15 +86,18 @@ function Input(view) {
       const start = +timeData.currentDate;
       list = {key, start, events: skyTimeline(start, lat, lon)};
     }
-    if (list.rendered && list.weather === forecast.weather.data && list.aurora === forecast.aurora.data) return;
+    const timestamp = Date.now();
+    const weatherRows = timestamp < forecast.weather.expires ? forecast.weather.data : null;
+    const aurora = timestamp < forecast.aurora.expires ? forecast.aurora.data : null;
+    if (list.rendered && list.weather === weatherRows && list.aurora === aurora) return;
     list.rendered = true;
-    list.weather = forecast.weather.data;
-    list.aurora = forecast.aurora.data;
+    list.weather = weatherRows;
+    list.aurora = aurora;
     const zone = timeData.zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
     setText(document.getElementById("timelineLocation"),
       lat.toFixed(2) + "°, " + lon.toFixed(2) + "° · " + zone);
     const rows = document.getElementById("timelineRows");
-    const events = list.events.concat(forecastTimeline(forecast, list.start, lat, lon, Date.now()));
+    const events = list.events.concat(forecastTimeline(forecast, list.start, lat, lon, timestamp));
     const focused = document.activeElement?.dataset?.time;
     rows.replaceChildren();
     if (!events.length) rows.textContent = "No events found for this location.";
@@ -170,7 +178,9 @@ function Input(view) {
   }
 
   toggle.addEventListener("click", toggleSettings);
-  simulated.onclick = () => {
+  let pillDragged = false;
+  simulated.onclick = event => {
+    if (pillDragged && event.detail) return;
     toggleSettings();
     settings.showWeatherPage(true);
   };
@@ -213,24 +223,29 @@ function Input(view) {
     return Math.hypot(dx, dy) < deadZone ? null : {x: dx, y: dy};
   }
 
-  canvas.addEventListener("pointerdown", event => {
+  function pointerDown(event) {
     if (!event.isPrimary || event.button !== 0) return;
     const debug = !!view.debug?.active;
     if (!view.dial) return;
     stop();
-    canvas.setPointerCapture(event.pointerId);
+    const pill = event.currentTarget === simulated;
+    if (pill) pillDragged = false;
+    (pill ? simulated : canvas).setPointerCapture(event.pointerId);
     // Lock the gesture at touch-down so a full turn can cross the swipe area.
-    const swipe = event.clientY > view.dial.swipeTop;
+    const onRuler = rulerBox && event.clientX >= rulerBox.left && event.clientX <= rulerBox.right &&
+      event.clientY >= rulerBox.top && event.clientY <= rulerBox.bottom;
+    const swipe = pill || onRuler || event.clientY > view.dial.swipeTop;
     swipeDelta = 0;
-    drag = {debug, swipe, startX: event.clientX, touchX: event.clientX, touchY: event.clientY,
-      id: event.pointerId, point: dialPoint(event), moved: false, angle: 0, guideFade: 1};
+    drag = {debug, swipe, pill, startX: event.clientX, touchX: event.clientX, touchY: event.clientY,
+      id: event.pointerId, point: dialPoint(event), moved: false, guideFade: 1};
     last = performance.now();
     view.refresh();
-  });
+  }
 
   function beginDrag() {
     if (!drag.moved) drag.started = performance.now();
     drag.moved = true;
+    if (drag.pill) pillDragged = true;
   }
 
   function move(event) {
@@ -252,28 +267,27 @@ function Input(view) {
       // Ignore a straight swipe that skipped over the centre between samples.
       if (dot >= 0 || Math.abs(cross) > view.dial.deadZone * Math.hypot(next.x - prev.x, next.y - prev.y)) {
         const delta = Math.atan2(cross, dot) / (2 * Math.PI);
-        drag.angle += delta * 2 * Math.PI;
-        // Reversing the same gesture must not bring the hint back.
-        drag.guideFade = Math.min(drag.guideFade, Math.max(0, 1 - Math.abs(drag.angle) / Math.PI));
+        // Both directions count towards the half-turn fade.
+        drag.guideFade = Math.max(0, drag.guideFade - 2 * Math.abs(delta));
         if (drag.debug) {
           view.debug.rotate(delta);
           previewDelta += delta * DAY_MS;
         } else turn += delta;
-      } else drag.angle = 0;
-    } else drag.angle = 0;
+      }
+    }
     drag.point = next;
   }
 
-  canvas.addEventListener("pointermove", event => {
+  function pointerMove(event) {
     if (event.pointerId !== drag?.id) return;
     for (const sample of event.getCoalescedEvents?.() || []) move(sample);
     move(event);
-  });
+  }
   function release(event) {
     if (event.pointerId !== drag?.id) return;
     if (event.type === "pointerup") {
       move(event);
-      if (!drag.debug && !drag.moved && !view.debug?.open && toggle.getAttribute("aria-expanded") !== "true")
+      if (!drag.pill && !drag.debug && !drag.moved && !view.debug?.open && toggle.getAttribute("aria-expanded") !== "true")
         dismissed = !dismissed;
     }
     // Keep the final geometry independent of any subsequent swipe inertia.
@@ -286,12 +300,19 @@ function Input(view) {
     drag = undefined;
     view.refresh();
   }
-  canvas.addEventListener("pointerup", release);
-  canvas.addEventListener("pointercancel", release);
-  canvas.addEventListener("lostpointercapture", release);
+  for (const target of [canvas, simulated]) {
+    target.addEventListener("pointerdown", pointerDown);
+    target.addEventListener("pointermove", pointerMove);
+    target.addEventListener("pointerup", release);
+    target.addEventListener("pointercancel", release);
+    target.addEventListener("lostpointercapture", release);
+  }
   window.addEventListener("blur", stop);
 
   this.advance = timestamp => {
+    // Read before the frame writes. Mobile viewport changes can settle over
+    // multiple frames after rotation or browser toolbar changes.
+    if (rulerBox) measureRuler();
     const previous = timeData.offset;
     const elapsedFrame = timestamp - last;
     last = timestamp;
@@ -328,15 +349,18 @@ function Input(view) {
     const fast = !!(jump || drag || speed) && Math.abs(rate) > 12000;
     // Keep the cloud optimisation independent of the visible trail.
     timeData.fastTravel = fast && !reduced.matches;
-    timeData.trail = !timeData.fastTravel || speed ? 0 :
+    timeData.trail = !jump || !timeData.fastTravel ? 0 :
       Math.sign(rate) * Math.min(1, Math.log(Math.abs(rate) / 12000) / 4);
     if (releasedGuide && timestamp - releasedGuide.released >= guideDuration) releasedGuide = undefined;
     return !!jump || !!drag || !!speed || !!releasedGuide;
   };
 
-  this.drawGuide = c => {
+  this.drawGuide = (c, marker) => {
     const guide = drag || releasedGuide;
-    if (!guide?.moved || (!guide.swipe && (!guide.point || !guide.guideFade))) return;
+    if (!guide?.moved || (!guide.swipe && (!guide.point || !guide.guideFade))) {
+      if (rulerBox && !drag?.moved) drawRuler(c, null, 0);
+      return;
+    }
     const now = performance.now();
     const opacity = reduced.matches ? 1 : drag ? guideEase(now - guide.started)
       : guide.opacity * guideEase(guideDuration - (now - guide.released));
@@ -353,27 +377,32 @@ function Input(view) {
       c.stroke();
     }
     if (guide.swipe) {
-      drawSwipeGuide(c, line, guide, guide.speed ?? speed, opacity);
+      drawRuler(c, guide, opacity);
       c.restore();
       return;
     }
     const {x, y, deadZone} = view.dial;
     const r = Math.hypot(guide.point.x, guide.point.y);
     const angle = Math.atan2(guide.point.y, guide.point.x);
-    const sweep = guide.angle;
     const fade = guide.guideFade;
-    const arcRadius = Math.min(r * .54, deadZone * 1.75);
+    const arcRadius = Math.min(r * .34, deadZone);
     const gap = Math.min(24, r * .36);
     c.translate(x, y);
-    c.rotate(angle);
-    if (Math.abs(sweep) > .01) {
+    if (marker) {
       c.lineWidth = 1;
       c.setLineDash([3, 4]);
-      line(0, 0, r * Math.cos(sweep), -r * Math.sin(sweep), .45 * fade);
+      line(0, 0, marker.distance * Math.cos(marker.angle), marker.distance * Math.sin(marker.angle), .45 * fade);
       c.setLineDash([]);
+    }
+    c.rotate(angle);
+    // In finger-relative coordinates the marker keeps the same offset
+    // through a turn. Take the shorter arc across the angle wrap.
+    const delta = marker ? marker.angle - angle : 0;
+    const offset = Math.atan2(Math.sin(delta), Math.cos(delta));
+    if (Math.abs(offset) > .01) {
       c.globalAlpha = opacity * .8 * fade;
       c.beginPath();
-      c.arc(0, 0, arcRadius, -sweep, 0, sweep < 0);
+      c.arc(0, 0, arcRadius, 0, offset, offset < 0);
       c.stroke();
     }
     c.lineWidth = 1.2;
@@ -387,70 +416,57 @@ function Input(view) {
     c.restore();
   };
 
-  function drawSwipeGuide(c, line, guide, speed, opacity) {
-    const {startX, touchX, touchY} = guide;
-    const width = view.dial.x * 2, height = view.dial.height;
-    // Keep the speed scale below the time during horizontal drags.
-    const y = height - Math.min(32, height * .035);
-    const direction = Math.sign(speed);
-    const distance = Math.abs(touchX - startX);
-    const intensity = Math.abs(speed) / (Math.abs(speed) + 36000);
-    const radius = 24;
-    c.lineWidth = 1.2;
-    c.lineJoin = "round";
-    c.globalAlpha = opacity * .85;
-    c.beginPath();
-    c.arc(touchX, touchY, radius, 0, Math.PI * 2);
-    c.stroke();
-    if (Math.abs(touchY - y) > radius + 6) {
-      c.setLineDash([3, 4]);
-      line(touchX, touchY + Math.sign(y - touchY) * radius, touchX, y, .42);
-      c.setLineDash([]);
+  // The same ticks stay under the date throughout a swipe. Displacement
+  // controls speed, so the gold centre always means zero, wherever we start.
+  function drawRuler(c, guide, opacity) {
+    const {x, height} = view.dial;
+    const cx = rulerBox ? rulerBox.left + rulerBox.width / 2 : x;
+    const y = rulerBox ? rulerBox.top + rulerBox.height / 2 : height - 32;
+    const half = rulerBox ? Math.max(4, rulerBox.width / 2 - 3) : Math.min(x * .5, 110);
+    const count = Math.max(4, Math.round(half / 5.5));
+    const rate = guide ? guide.speed ?? speed : 0;
+    const progress = Math.sign(rate) * Math.sqrt(Math.abs(rate) / (Math.abs(rate) + 36000));
+    const step = half / count;
+    const left = guide ? Math.floor(cx / step) : count;
+    const right = guide ? Math.floor((2 * x - cx) / step) : count;
+    const offset = (progress < 0 ? left : right) * step * progress;
+    const base = rulerBox ? 1 : opacity;
+    c.save();
+    c.translate(cx, y);
+    c.lineCap = "round";
+    c.shadowBlur = 2;
+    c.shadowColor = "#071e4240";
+    function tick(at, h, alpha, colour, width) {
+      c.strokeStyle = colour;
+      c.globalAlpha = alpha;
+      c.lineWidth = width;
+      c.beginPath();
+      c.moveTo(at, -h);
+      c.lineTo(at, h);
+      c.stroke();
     }
-
-    c.translate(startX, y);
-    line(-4, 0, 4, 0, .95);
-    line(0, -5, 0, 5, .95);
-    for (const side of [-1, 1]) {
-      const limit = (side < 0 ? startX : width - startX) - 10;
-      const active = direction === side;
-      const hint = direction === 0 || active;
-      const count = direction ? 1 + Math.round(3 * intensity) : 2;
-      const ahead = active ? distance + 58 : 50;
-      const tip = active && ahead > limit ? distance - radius - 9 : Math.min(limit, ahead);
-      const arrowStart = tip - (count - 1) * 8 - 8;
-      // More marks light up with distance. Their height follows the same
-      // quadratic increase as horizontal time travel.
-      for (let x = 10; x < limit; x += 9) {
-        if (hint && x >= arrowStart && x < tip + 4) continue;
-        const lit = active && x <= distance;
-        const h = 1.5 + 8 * x * x / (x * x + 12000);
-        const alpha = lit ? .5 + .4 * intensity : (hint ? .3 : .12) * Math.max(0, 1 - x / 230);
-        line(side * x, -h, side * x, h, alpha);
-      }
-      if (!hint) continue;
-      if (active) {
-        if (tip >= 14 && tip < distance) {
-          if (arrowStart > 0) line(0, 0, side * arrowStart, 0, .55);
-          line(side * (tip + 4), 0, side * distance, 0, .55);
-        } else line(0, 0, side * distance, 0, .55);
-      }
-      for (let i = 0; i < count; i++) {
-        const x = tip - i * 8;
-        if (x < 14) break;
-        c.globalAlpha = opacity * (.92 - i * .18);
-        c.beginPath();
-        c.moveTo(side * (x - 5), -5);
-        c.lineTo(side * x, 0);
-        c.lineTo(side * (x - 5), 5);
-        c.stroke();
-      }
+    for (let i = -left; i <= right; i++) {
+      if (!i) continue;
+      const at = step * i;
+      const alpha = Math.abs(i) > count ? opacity : base;
+      const lit = at * offset > 0 ? opacity * Math.min(1, Math.max(0, Math.abs(offset) - Math.abs(at) + .5)) : 0;
+      const major = i % 4 === 0;
+      tick(at, (major ? 3.6 : 2) + 2.5 * lit, alpha * (major ? .65 : .36) + (major ? .3 : .56) * lit,
+        "#fff", .9);
     }
-    if (direction) {
-      const dx = touchX - startX;
-      c.lineWidth = 2;
-      line(dx, -8 - intensity * 5, dx, 8 + intensity * 5, 1);
+    tick(0, 8, base, "#ffcc73", 1.6);
+    if (guide) {
+      const dx = guide.touchX - cx, dy = guide.touchY - y;
+      const radius = 19;
+      c.strokeStyle = "#e3faff";
+      c.lineWidth = 1.1;
+      c.globalAlpha = opacity * .85;
+      c.beginPath();
+      c.arc(dx, dy, radius, 0, Math.PI * 2);
+      c.stroke();
+      if (rate) tick(offset, 7, opacity, "#fff", 2);
     }
+    c.restore();
   }
 
   this.readout = (clock, series, scene) => {
@@ -459,8 +475,11 @@ function Input(view) {
     const editing = state.mode === globals.MODE_SETTINGS;
     document.body.classList.toggle("controls-hidden", dismissed && !editing && !scene?.example);
     travel.hidden = scene?.example || editing || dismissed;
-    now.hidden = !clock.offset && !jump;
-    if (travel.hidden) return;
+    now.disabled = !clock.offset && !jump;
+    if (travel.hidden) {
+      rulerBox = null;
+      return;
+    }
     info.hidden = !series;
     const wall = wallTime(clock.currentDate, clock.zone);
     const time = hm(wall);
@@ -468,8 +487,8 @@ function Input(view) {
     setText(clockTime, time.replace(":", ""));
     const date = [wall.getUTCFullYear(), pad(wall.getUTCMonth()+1), pad(wall.getUTCDate())].join(" ");
     setText(clockDate, date);
-    simulated.hidden = !scene?.simulated && !scene?.saved;
-    if (!simulated.hidden) setText(simulated, scene.simulated ? "Simulated" : "Saved forecast");
+    if (!rulerBox) measureRuler();
+    simulated.hidden = !scene?.simulated;
     const row = scene?.hours[Math.floor(scene.t / 60)];
     const wind = settings.wind.value, uv = settings.uv.value, rain = settings.weather.value, waves = settings.waves.value;
     weather.hidden = !scene || !settings.forecast.value;
@@ -478,9 +497,9 @@ function Input(view) {
     rainRate.parentElement.parentElement.hidden = !rain;
     waveHeight.parentElement.parentElement.hidden = !waves;
     const height = scene?.waves ? selectedMarineAt(scene, +clock.currentDate, "height") : null;
-    setText(waveHeight, height == null ? "—" : height.toFixed(1));
     const level = waves && settings.tide.value && scene ? tideReading(scene, series, +clock.currentDate) : "";
     setText(seaLevel, level);
+    setText(waveHeight, height == null ? (level ? "" : "—") : height.toFixed(1) + "∼");
     const datum = series ? "Tide height (m)" : "Sea level relative to mean sea level (m)";
     if (seaLevel.title !== datum) seaLevel.title = datum;
     setText(windSpeed, row?.speed == null ? "—" : row.speed.toFixed(1));

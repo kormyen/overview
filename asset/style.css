@@ -7,6 +7,7 @@
   --color-dark: #000;
   --color-ascent: #000;
 
+  --settings-top: max(8px, env(safe-area-inset-top));
   --footer-bottom: max(8px, env(safe-area-inset-bottom));
   --size-columnPaddingNormal: 10px;
 }
@@ -39,8 +40,8 @@ body { margin: 0; }
   z-index: 2;
   box-sizing: border-box;
   right: 10px;
-  top: max(12px, env(safe-area-inset-top));
-  bottom: calc(52px + var(--footer-bottom));
+  top: calc(var(--settings-top) + 52px);
+  bottom: var(--footer-bottom);
   width: min(400px, 100% - 20px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -66,7 +67,7 @@ body { margin: 0; }
   color: inherit;
   padding: 8px 14px;
   text-align: left;
-  font-size: 15px;
+  font-size: 14px;
   border-radius: 14px;
   display: flex;
   gap: 10px;
@@ -116,7 +117,7 @@ input:focus-visible + .overview-slider { outline: 2px solid white; outline-offse
 .overview-setting-input-text, .overview-button select {
   width: 52%;
   min-width: 0;
-  font-size: 16px;
+  font-size: 16px; /* Avoid zoom on mobile focus. */
   text-align: right;
   color: #e2efff;
   border: 0;
@@ -126,18 +127,18 @@ input:focus-visible + .overview-slider { outline: 2px solid white; outline-offse
   flex: none;
   margin: 0;
   padding: 12px 14px 6px;
-  font-size: 21px;
+  font-size: 19px;
   font-weight: 500;
 }
 .overview-setting-h2 {
-  font-size: 12px;
+  font-size: 11px;
   color: #c4d8ed;
   letter-spacing: .12em;
   text-transform: uppercase;
 }
 .overview-setting-label {
   padding: 4px 14px;
-  font-size: 14px;
+  font-size: 13px;
   flex: none;
   line-height: 1.45;
   color: #cfdeee;
@@ -147,7 +148,9 @@ input:focus-visible + .overview-slider { outline: 2px solid white; outline-offse
 .overview-setting-label-link { color: white; }
 #settingsToggle {
   position: fixed;
-  bottom: var(--footer-bottom);
+  top: var(--settings-top);
+  right: max(8px, env(safe-area-inset-right));
+  display: grid;
   z-index: 2;
   width: 44px;
   height: 44px;
@@ -158,8 +161,7 @@ input:focus-visible + .overview-slider { outline: 2px solid white; outline-offse
   background: transparent;
   place-items: center;
 }
-#settingsToggle { display: grid; right: max(8px, env(safe-area-inset-right)); }
-#settingsToggle, #playback button, #weatherInfo small { opacity: .6; }
+#settingsToggle, #weatherInfo small { opacity: .6; }
 #settingsToggle svg, #settingsToggle svg *, #travel > div { background: transparent; }
 body.controls-hidden #settingsToggle { display: none; }
 #settingsToggle[aria-expanded=true] svg { display: none; }
@@ -179,36 +181,44 @@ body.controls-hidden #settingsToggle { display: none; }
   color: #fff;
   text-align: center;
   text-shadow: 0 1px 6px #071e4266;
-  font-size: clamp(14px, 4vw, 19px);
+  font-size: clamp(13px, 3.7vw, 18px);
 }
-#when, #conditions, #playback {
+#when, #conditions {
   position: absolute;
   left: 50%;
   transform: translate(-50%, -50%);
   width: min(96%, 540px);
 }
-#when, #playback {
-  --time-size: clamp(42px, min(15vw, 8vh), 82px);
-  --date-size: clamp(14px, 4vw, 19px);
-  top: 85%;
-  width: min(90%, 440px);
+#when {
+  --time-size: clamp(35px, min(13.8vw, 7.4vh), 76px);
+  --date-size: calc(var(--time-size) * .36);
+  top: auto;
+  bottom: calc(var(--footer-bottom) + clamp(2px, 8vh - 12vw, 5vh));
+  transform: translateX(-50%);
+  width: min(94%, 390px);
 }
 #travel #simulated {
   position: absolute;
-  bottom: calc(var(--footer-bottom) + 5px);
+  top: 8px;
+  touch-action: none;
   left: 50%;
   transform: translateX(-50%);
   border: none;
   border-radius: 100px;
   padding: 0 15px;
-  height: 34px;
-  font-size: 14px;
+  height: 28px;
+  font-size: 13px;
   font-weight: 500;
   color: #10263e;
   background: white;
   cursor: pointer;
   pointer-events: auto;
   white-space: nowrap;
+}
+#simulated::before {
+  content: "";
+  position: absolute;
+  inset: -8px 0;
 }
 #simulated::after {
   content: "";
@@ -220,12 +230,17 @@ body.controls-hidden #settingsToggle { display: none; }
   transform: translateY(-1px) rotate(45deg);
   margin-left: 8px;
 }
-body.dragging #simulated { display: none; }
-#clockTime { display: block; font-size: var(--time-size); font-weight: 200; line-height: 1.12; }
-#clockDate { font-size: var(--date-size); margin-top: 2px; white-space: pre; letter-spacing: .035em; }
+#travel #simulated { transition: opacity .16s; }
+body.dragging #travel #simulated { opacity: 0; pointer-events: none; }
+#clockTime { display: block; font-size: var(--time-size); font-weight: 200; line-height: 1.04; }
+#clockDate { font-size: var(--date-size); font-weight: 500; line-height: 1.2; white-space: pre; letter-spacing: .025em; }
 #conditions { top: 16%; }
 @media (orientation: portrait) {
-  #conditions { top: max(calc(58px + env(safe-area-inset-top)), calc(25vh - 20vw + env(safe-area-inset-top) / 2)); }
+  #conditions {
+    --conditions-center: calc(25vh - 20vw + env(safe-area-inset-top) / 2);
+    top: var(--conditions-center);
+    transform: translate(-50%, max(-50%, calc(var(--settings-top) + 48px - var(--conditions-center))));
+  }
 }
 #weatherInfo:not([hidden]) {
   display: flex;
@@ -234,9 +249,9 @@ body.dragging #simulated { display: none; }
   row-gap: 2vh;
 }
 #weatherInfo > div {
-  flex: 0 0 33.333%;
+  flex: 0 0 28%;
   white-space: nowrap;
-  font-size: clamp(17px, min(7.7vw, 4.2vh), 39px);
+  font-size: clamp(16px, min(7.1vw, 3.9vh), 36px);
 }
 #weatherInfo .reading {
   display: flex;
@@ -252,10 +267,10 @@ body.dragging #simulated { display: none; }
   height: .72em;
   height: 1cap;
 }
-#weatherInfo .stack > div, #seaLevel { font-size: .41em; line-height: .75; line-height: 1cap; }
+#weatherInfo .stack > div, #seaLevel:not(:empty) + #waveHeight { font-size: .41em; line-height: .75; line-height: 1cap; }
 #weatherInfo .stack:has(> :last-child:empty):not(:has(#uvHigh)) { justify-content: center; }
 #weatherInfo .stack:has(> :first-child:empty) { justify-content: center; }
-#weatherInfo .stack:not(:has(> :not(:empty))), #seaLevel:empty { display: none; }
+#weatherInfo .stack:not(:has(> :not(:empty))), #seaLevel:empty, #waveHeight:empty { display: none; }
 #weatherInfo span {
   display: block;
   text-transform: uppercase;
@@ -273,15 +288,16 @@ body.dragging #simulated { display: none; }
 #skyInfo:not(:empty), #tideInfo { margin-top: 8px; font-size: .82em; line-height: 1.4; white-space: pre-line; }
 #playback {
   display: grid;
-  grid-template-columns: 44px 44px calc(2.5 * var(--time-size)) 44px 44px;
-  justify-content: center;
-  margin-top: calc(-.6 * var(--date-size) - 1px);
+  grid-template-columns: 44px 44px 1fr 44px 44px;
+  align-items: center;
+  margin: 0 auto;
 }
+#timeRuler { position: relative; grid-column: 3; height: 44px; container-type: inline-size; }
 #now { grid-column: 1; }
 #previousDay { grid-column: 2; }
 #nextDay { grid-column: 4; }
 #timelineToggle { grid-column: 5; }
-#playback button {
+#playback > button {
   pointer-events: auto;
   cursor: pointer;
   border: 0;
@@ -292,10 +308,13 @@ body.dragging #simulated { display: none; }
   padding: 0;
   text-shadow: inherit;
 }
-#playback button:not([hidden]) { display: grid; place-items: center; }
-#playback button:active { background: #ffffff26; }
+#playback > button:not([hidden]) { display: grid; place-items: center; }
+#playback > button:active { background: #ffffff26; }
 #playback svg { width: 22px; height: 22px; filter: drop-shadow(0 1px 3px #09193255); }
-#playback button:not(#now):not(#timelineToggle) svg { fill: currentColor; }
+#playback > button { opacity: .93; transition: opacity .2s; }
+#playback > button:disabled { opacity: .5; cursor: default; }
+#playback button:focus-visible { outline: 2px solid white; }
+body.dragging #playback > button { opacity: 0; pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
   #now.returning svg { animation: return-to-now .45s ease-in-out; }
 }
@@ -303,32 +322,37 @@ body.dragging #simulated { display: none; }
   to { transform: rotate(-1turn); }
 }
 @media (orientation: portrait) and (min-aspect-ratio: 9/16) {
-  #conditions { top: max(calc(52px + env(safe-area-inset-top)), 13vh); }
+  #conditions { --conditions-center: 13vh; }
   #weatherInfo:not([hidden]) { row-gap: 1.2vh; }
-  #weatherInfo > div { font-size: min(6.8vw, 3.6vh); }
-  #when, #playback { top: 86%; --time-size: min(14vw, 7vh); }
+  #weatherInfo > div { font-size: min(6.3vw, 3.3vh); }
+  #when { --time-size: clamp(30px, 6.45vh, 57px); }
 }
 @media (orientation: landscape) {
-  #when, #conditions, #playback { width: 28%; top: 50%; }
-  #when, #playback {
-    left: 15%;
-    --time-size: min(5.6vw, 12vh);
-    --date-size: clamp(12px, 1.65vw, 18px);
+  #when, #conditions { width: 28%; top: 50%; }
+  #when {
+    bottom: auto;
+    transform: translate(-50%, -50%);
+    left: max(15%, 102px);
+    width: clamp(200px, 28%, 390px);
+    --time-size: min(5.15vw, 11vh);
+    --date-size: clamp(12px, 1.85vw, 24px);
   }
   #conditions { left: 86%; }
   #weatherInfo:not([hidden]) { flex-direction: column; gap: 2vh; flex-wrap: nowrap; }
-  #weatherInfo > div { flex: none; font-size: clamp(14px, min(3vw, 6.5vh), 32px); }
+  #weatherInfo > div { flex: none; font-size: clamp(13px, min(2.75vw, 6vh), 30px); }
   #weatherInfo span { margin-bottom: .25em; }
 }
-@media (orientation: landscape) and (max-width: 1199px), (max-width: 290px) {
-  #playback {
-    grid-template-columns: 44px 44px 0 44px 44px;
-    margin-top: min(25vh, 90px);
-    left: max(15%, 92px);
-  }
+@media (orientation: landscape) and (max-width: 1000px), (max-width: 305px) {
+  #playback { grid-template-columns: 34px 34px 1fr 34px 34px; }
+  #playback > button { width: 34px; }
+  #playback svg { width: 18px; height: 18px; }
 }
-@media (orientation: portrait) and (max-width: 290px) {
-  #playback { left: 50%; margin-top: min(10vh, 72px); }
+@container (max-width: 150px) {
+  #travel #simulated { padding: 0 8px; font-size: 11px; }
+}
+@container (max-width: 116px) {
+  #travel #simulated { font-size: 10px; padding: 0 4px; width: 100%; white-space: normal; line-height: 1.1; }
+  #simulated::after { display: none; }
 }
 :focus-visible { outline: 2px solid var(--color-primary); outline-offset: -3px; }
 @media (max-width: 700px) {
@@ -349,6 +373,7 @@ body.dragging #simulated { display: none; }
   border: 0;
   border-radius: 20px;
   padding: 10px 16px;
+  font-size: 12px;
   cursor: pointer;
   width: max-content;
   max-width: calc(100vw - 108px);
@@ -379,26 +404,26 @@ body.dragging #simulated { display: none; }
   gap: 6px;
 }
 #timeline header, #timeline p, #timeline footer { flex-shrink: 0; }
-#timeline h2 { margin: 0; font-weight: 300; font-size: 28px; }
+#timeline h2 { margin: 0; font-weight: 300; font-size: 26px; }
 #timeline button { border: 0; color: inherit; cursor: pointer; }
 #closeTimeline { width: 44px; height: 44px; font-size: 26px; border-radius: 50%; }
-#timeline p, #timeline small, #timeline footer { color: #bbd0e3; font-size: 12px; }
+#timeline p, #timeline small, #timeline footer { color: #bbd0e3; font-size: 11px; }
 #timeline p { margin: 2px 0 15px; }
 #timelineRows { overflow-y: auto; overscroll-behavior: contain; }
 #timelineRows button {
   width: 100%;
   padding: 13px 2px;
   border-top: 1px solid #ffffff1c;
-  font-size: 16px;
+  font-size: 15px;
   text-align: left;
 }
-#timeline time { flex-shrink: 0; text-align: right; font-size: 14px; font-variant-numeric: tabular-nums; }
+#timeline time { flex-shrink: 0; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
 #timeline small { display: block; margin-top: 4px; }
 #timeline button:hover { background: #ffffff0a; }
 #timeline button:focus-visible, #timelineToggle:focus-visible { outline: 2px solid #ffc779; outline-offset: -2px; }
 #timeline footer { border-top: 1px solid #ffffff1c; padding-top: 14px; line-height: 1.5; }
 
-body.dragging :is(#playback, #settingsToggle) { display: none; }
+body.dragging #settingsToggle { display: none; }
 
 .settings-page:not([hidden]) { display: contents; }
 .settings-back {
@@ -416,7 +441,7 @@ body.dragging :is(#playback, #settingsToggle) { display: none; }
 #debugTime {
   position: fixed; top: calc(max(12px, env(safe-area-inset-top)) + 10px);
   left: 50%; transform: translateX(-50%); z-index: 1; pointer-events: none;
-  background: transparent; color: white; font-size: 20px; font-weight: 300;
+  background: transparent; color: white; font-size: 18px; font-weight: 300;
   font-variant-numeric: tabular-nums; text-shadow: 0 1px 6px #07172a99;
 }
 #debugPanel {
@@ -426,10 +451,10 @@ body.dragging :is(#playback, #settingsToggle) { display: none; }
   border-radius: 20px; backdrop-filter: blur(14px); padding: 4px;
 }
 #debugPanel div { display: flex; align-items: center; justify-content: space-between; }
-#debugPanel button { color: inherit; border: 0; border-radius: 16px; font-size: 28px; min-width: 48px; height: 44px; cursor: pointer; }
-#debugPanel button[aria-pressed] { width: 50%; font-size: 14px; }
+#debugPanel button { color: inherit; border: 0; border-radius: 16px; font-size: 26px; min-width: 48px; height: 44px; cursor: pointer; }
+#debugPanel button[aria-pressed] { width: 50%; font-size: 13px; }
 #debugPanel button[aria-pressed=true], #debugPanel button:active { background: #ffffff24; }
-#debugStyle { text-align: center; font-size: 14px; margin: auto; }
+#debugStyle { text-align: center; font-size: 13px; margin: auto; }
 #stylePicker { min-height: 44px; }
 @media (orientation: landscape) and (min-aspect-ratio: 3/2) {
   #debugPanel { left: 8px; transform: none; width: min(260px,30vw); }
@@ -442,7 +467,7 @@ body.dragging :is(#playback, #settingsToggle) { display: none; }
   border-block: 1px solid #ffffff20;
   padding: 4px 0;
 }
-#debugPanel #extremeButtons button, #debugPanel #extremePreview { width: 100%; font-size: 13px; }
+#debugPanel #extremeButtons button, #debugPanel #extremePreview { width: 100%; font-size: 12px; }
 #debugPanel #extremePreview { background: #ffffff12; }
 #debugPanel:has(#extremeButtons:not([hidden])) { width: min(320px, 94vw); }
 #debugPanel [hidden] { display: none; }
@@ -453,7 +478,7 @@ body.dragging :is(#playback, #settingsToggle) { display: none; }
   gap: 3px;
   margin-top: 5px;
 }
-#debugPanel #eventButtons button { font-size: 13px; background: #ffffff0c; border-radius: 12px; }
+#debugPanel #eventButtons button { font-size: 12px; background: #ffffff0c; border-radius: 12px; }
 #debugPanel button:hover, #debugPanel #eventButtons button:active { background: #ffffff22; }
 #debugPanel button:focus-visible, #debugToggle:focus-visible { outline: 2px solid white; }
 #debugPanel:has(#eventButtons:not([hidden])) { left: 50%; transform: translateX(-50%); width: min(340px,92vw); }

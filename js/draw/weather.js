@@ -2,6 +2,7 @@
 
 // Leave room outside the hour marks for the wave contour.
 const SKY_SIZE = 550;
+const SKY_TRACK_RADIUS = 151;
 
 // Reuse a soft streak instead of blurring every drop on every frame.
 let glintTexture;
@@ -108,8 +109,7 @@ function lightningOutline(points, width) {
   });
 }
 
-// The dial has a radius of 165 design units. Extend the weather to the actual
-// edges of a rectangular screen, and fade it independently of the clock rim.
+// Extend weather to the screen edges and fade independently of the clock rim.
 function weatherCanvas(width, height, a, layers, kind, rotation, moving = false, auroraNight = null) {
   const layer = document.createElement("canvas"),
     scale = Math.min(1.8, 1800 / Math.max(width, height));
@@ -371,10 +371,10 @@ function drawRainbow(c, width, height, angle, opacity, seconds, glow, dot, openi
   c.save();
   const pi = Math.PI;
   c.rotate(angle);
-  c.translate(165, 0);
+  c.translate(SKY_TRACK_RADIUS, 0);
   // Fold every band and its glints together around the fixed event ray.
   c.scale(1, .015 + .985 * skyEase(opening));
-  const reach = Math.min(width / Math.abs(Math.cos(angle)), height / Math.abs(Math.sin(angle))) / 2 - 165;
+  const reach = Math.min(width / Math.abs(Math.cos(angle)), height / Math.abs(Math.sin(angle))) / 2 - SKY_TRACK_RADIUS;
   // Start the spectrum just behind the rim. Its axis stays on the event minute.
   const colors = ["174,103,255", "52,126,255", "25,246,255", "84,255,172", "255,249,94", "255,171,64", "255,80,126"];
   const spread = Math.min(1, 190 / reach);
@@ -989,8 +989,8 @@ function CloudLayer() {
       sunset: .95, front: 0}[style] ?? .72;
     const alpha = intensity * (strength + (1 - strength) * rose);
     const size = Math.min(current.width, current.height) / SKY_SIZE;
-    const x = current.width / 2 + 165 * size * Math.cos(angle);
-    const y = current.height / 2 + 165 * size * Math.sin(angle);
+    const x = current.width / 2 + SKY_TRACK_RADIUS * size * Math.cos(angle);
+    const y = current.height / 2 + SKY_TRACK_RADIUS * size * Math.sin(angle);
     const next = alpha ? [Math.round(x), Math.round(y), Math.round(alpha * 255), Math.round(rose * 255), Math.round(uvGlow * 255)].join("/") : "off";
     if (next === lightKey && fade.progress === 1) return;
     lightKey = fade.progress === 1 ? next : null;

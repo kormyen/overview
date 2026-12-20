@@ -43,7 +43,7 @@ function player(debug, reduced = false) {
       canvas["onpointer" + type]({type: "pointer" + type, clientX: 180 + x, clientY: 320 + y,
         button: 0, isPrimary: id === 1, pointerId: id});
     },
-    guide(alpha = false) {
+    guide(alpha = false, marker, arcs = []) {
       const paths = [];
       let path;
       input.drawGuide({
@@ -51,9 +51,9 @@ function player(debug, reduced = false) {
         beginPath() { path = []; },
         moveTo(x, y) { path.push([x,y]); },
         lineTo(x, y) { path.push([x,y]); },
-        arc(x,y,r) { path.push([x,y,r]); },
+        arc(x,y,r,...angles) { path.push([x,y,r]); if (!x && !y) arcs.push(angles); },
         stroke() { paths.push(alpha ? this.globalAlpha : path); }
-      });
+      }, marker);
       return paths;
     },
     press(id) {
@@ -218,22 +218,54 @@ test("a turn stays radial below the dial and a cancelled swipe has no inertia", 
   assert.equal(p.at(100), paused);
 });
 
-test("the lower guide follows the finger, shows speed and reverses at the touch origin", () => {
+test("the lower ruler tracks speed and reverses at the touch origin", () => {
   const p = player();
-  const arrows = () => p.guide().filter(path => path.length === 3).map(path => Math.sign(path[1][0]));
+  const cursor = () => p.guide().at(-1)[0][0];
   p.pointer("down", 0, 160);
   assert.deepEqual(p.guide(), []);
   p.pointer("move", 24, 170);
-  assert.deepEqual(arrows(), [1]);
-  assert.deepEqual(p.guide()[0], [[204,490,24]]);
+  const slow = cursor();
+  assert.ok(slow > 0);
+  assert.deepEqual(p.guide().find(path => path.length === 1), [[24,-118,19]]);
   p.pointer("move", 110, 175);
-  assert.deepEqual(arrows(), [1,1,1]);
+  assert.ok(cursor() > 90 && cursor() < 180);
   p.pointer("move", -150, 210);
-  assert.deepEqual(arrows(), [-1,-1,-1]);
+  assert.ok(cursor() < 0);
   p.pointer("move", 0, 160);
-  assert.deepEqual(arrows(), [-1,-1,1,1]);
+  assert.ok(!p.guide().some(path => path[0][1] === -7));
   p.pointer("up", 0, 160);
   assert.deepEqual(p.guide(), []);
+});
+
+test("the extended ruler reaches both edges without a line to the touch ring", () => {
+  const p = player();
+  p.pointer("down", -80, 180);
+  p.pointer("move", 65, 200);
+  p.at(500);
+  const lines = p.guide().filter(path => path.length === 2);
+  assert.ok(lines.every(([a, b]) => a[0] === b[0]));
+  assert.ok(lines.every(([a, b]) => a[1] === -b[1]));
+  assert.deepEqual(p.guide().at(-2), [[65, -88, 19]]);
+  assert.equal(lines[0][0][0], -180);
+  assert.ok(lines.some(([a]) => a[0] === 180));
+  p.pointer("move", 65, 314);
+  assert.deepEqual(p.guide().at(-2), [[65, 26, 19]]);
+  p.pointer("move", 65, 288);
+  assert.equal(p.guide().at(-2).length, 1);
+});
+
+test("fast dial turns stay clear while day jumps retain the blue trail", () => {
+  const p = player();
+  p.pointer("down", 100, 0);
+  p.pointer("move", 0, 100);
+  p.at(16);
+  assert.ok(p.rate > 12000);
+  assert.equal(p.trail, 0);
+  assert.equal(p.blur, 0);
+  p.pointer("up", 0, 100);
+  p.press("nextDay");
+  p.at(516);
+  assert.ok(p.trail > 0 && p.blur > 0);
 });
 
 test("jump blur follows speed and direction and clears at both ends", () => {
@@ -293,6 +325,63 @@ test("reduced motion disables swipe blur without stopping time changes", () => {
   assert.equal(p.blur, 0);
 });
 
+test("the time marker gets a dashed spoke without a second angle arc", () => {
+  const p = player();
+  const marker = {angle: 0, distance: 103};
+  p.pointer("down", 100, 0);
+  assert.deepEqual(p.guide(false, marker), []);
+  p.pointer("move", 0, 100);
+  p.at(500);
+  const [spoke, ...rest] = p.guide(false, marker);
+  assert.deepEqual(spoke, [[0, 0], [103, 0]]);
+  assert.deepEqual(rest[0], [[0, 0, 24]]);
+  assert.deepEqual(rest.slice(1), p.guide());
+  assert.equal(p.guide(true, marker)[0], .225);
+  p.pointer("move", -100, 0);
+  assert.deepEqual(p.guide(false, marker), []);
+});
+
+test("the arc follows the marker across the angle wrap in both directions", () => {
+  for (const sign of [-1, 1]) {
+    const p = player();
+    p.pointer("down", 100, 0);
+    for (const [x, y, angle] of [[110, 0, 0], [0, sign * 100, sign * Math.PI / 2], [-80, sign * 80, sign * 3 * Math.PI / 4]]) {
+      p.pointer("move", x, y);
+      const arcs = [];
+      p.guide(false, {angle: angle + sign * Math.PI / 3 + 2 * Math.PI, distance: 103}, arcs);
+      assert.equal(arcs.length, 1);
+      const [start, end, reverse] = arcs[0];
+      assert.equal(start, 0);
+      assert.ok(Math.abs(end - sign * Math.PI / 3) < 1e-10);
+      assert.equal(reverse, sign < 0);
+    }
+  }
+});
+
+test("long drags show the touch line without a starting line", () => {
+  const p = player();
+  p.pointer("down", 100, 0);
+  p.pointer("move", 0, 300);
+  p.at(500);
+  const paths = p.guide();
+  assert.equal(paths.length, 4);
+  assert.deepEqual(paths[0], [[0, 0], [276, 0]]);
+});
+
+test("turning back to the start adds to the fade even when the time returns to its origin", () => {
+  const p = player();
+  p.pointer("down", 100, 0);
+  p.pointer("move", 100, 100);
+  p.at(500);
+  assert.equal(p.guide(true)[0], .76 * .75);
+  p.pointer("move", 100, 0);
+  assert.equal(p.at(520), 0);
+  assert.equal(p.guide(true)[0], .76 * .5);
+  p.pointer("move", 100, -100);
+  p.pointer("move", 100, 0);
+  assert.deepEqual(p.guide(), []);
+});
+
 test("the entire dial guide fades together and stays hidden after a half turn", () => {
   const p = player();
   p.pointer("down", 90, 0);
@@ -301,7 +390,7 @@ test("the entire dial guide fades together and stays hidden after a half turn", 
   const initial = p.guide(true);
   assert.equal(initial.length, 4);
   p.pointer("move", 0, 100);
-  assert.deepEqual(p.guide(true), [.225, .4, ...initial.map(a => a / 2)]);
+  assert.deepEqual(p.guide(true), initial.map(a => a / 2));
   p.pointer("move", -100, 0);
   assert.deepEqual(p.guide(), []);
   p.pointer("move", 0, 100);

@@ -119,10 +119,10 @@ function DrawSky(shared) {
     }
 
     function background() {
-      let px = 165 * Math.cos(a(t)),
-        py = 165 * Math.sin(a(t)),
-        ex = 165 * Math.cos(a(edge)),
-        ey = 165 * Math.sin(a(edge));
+      let px = SKY_TRACK_RADIUS * Math.cos(a(t)),
+        py = SKY_TRACK_RADIUS * Math.sin(a(t)),
+        ex = SKY_TRACK_RADIUS * Math.cos(a(edge)),
+        ey = SKY_TRACK_RADIUS * Math.sin(a(edge));
       c.fillStyle = "#2e3136";
       c.fillRect(-width / 2, -height / 2, width, height);
       function wash(rgb, k) {
@@ -169,13 +169,13 @@ function DrawSky(shared) {
       if (storm) {
         // Place the colour behind the storm, fading back to the sky across the dial.
         const reach = Math.min(width / Math.abs(Math.cos(a(t))), height / Math.abs(Math.sin(a(t)))) / 2;
-        const x = px * reach / 165, y = py * reach / 165;
+        const x = px * reach / SKY_TRACK_RADIUS, y = py * reach / SKY_TRACK_RADIUS;
         sky(x, y, "69,35,148", storm * .68);
         glow(x, y, Math.min(width, height) * .93, "133,58,239", storm * .64);
       }
       if (depth) {
         const solar = kind === "eclipse";
-        const gradient = c.createRadialGradient(px, py, 0, px, py, Math.hypot(width, height) / 2 + 165);
+        const gradient = c.createRadialGradient(px, py, 0, px, py, Math.hypot(width, height) / 2 + SKY_TRACK_RADIUS);
         const colors = solar
           ? ["#060711", "#090a18", "#11132c", "#090b1c", "#020308"]
           : ["#ffac5e", "#da5034", "#8c1938", "#411335", "#130e32"];
@@ -286,16 +286,16 @@ function DrawSky(shared) {
         const tail = head - rate * f * 4.6;
         for (const [width, alpha] of [[42, .006], [19, .012], [6, .023], [2, .03]]) {
           c.globalAlpha = alpha * strength * (1 - .7 * f);
-          arc(165, Math.min(head, tail), Math.max(head, tail), "#55bcff", width * (.35 + .65 * f));
+          arc(SKY_TRACK_RADIUS, Math.min(head, tail), Math.max(head, tail), "#55bcff", width * (.35 + .65 * f));
         }
       }
       c.globalAlpha = 1;
-      glow(165 * Math.cos(head), 165 * Math.sin(head), 88, "61,167,255", strength * .85);
+      glow(SKY_TRACK_RADIUS * Math.cos(head), SKY_TRACK_RADIUS * Math.sin(head), 88, "61,167,255", strength * .85);
       c.restore();
     }
     function dial() {
       const peak = a(sunlightPeak(band, settings.uv.value && !scene.example ? hours : null));
-      const x0 = 165 * Math.cos(peak), y0 = 165 * Math.sin(peak);
+      const x0 = SKY_TRACK_RADIUS * Math.cos(peak), y0 = SKY_TRACK_RADIUS * Math.sin(peak);
       c.lineCap = "round";
       if (!band.missing || day)
         for (const [stroke, blur, opacity, color] of [
@@ -323,14 +323,14 @@ function DrawSky(shared) {
             const alpha = blur ? Math.min(1, opacity * gain * b * v * glisten) : .16 + .84 * b;
             g.addColorStop(s, `rgba(255,${175 + 72 * b},${90 + 122 * b},${alpha})`);
           }
-          arc(165, band.full ? 0 : a(rise),
+          arc(SKY_TRACK_RADIUS, band.full ? 0 : a(rise),
             band.full ? 2 * pi : a(rise + ((set - rise + 1440) % 1440)), g, stroke);
           c.restore();
         }
       if (!band.missing)
         for (let m of [rise, set]) {
-          let x = 165 * Math.cos(a(m)),
-            y = 165 * Math.sin(a(m));
+          let x = SKY_TRACK_RADIUS * Math.cos(a(m)),
+            y = SKY_TRACK_RADIUS * Math.sin(a(m));
           glow(x, y, 8, "255,166,82", 0.23);
           dot(x, y, 1.6, "#edbd81");
         }
@@ -341,7 +341,7 @@ function DrawSky(shared) {
       }
       c.save();
       c.rotate(a(t));
-      c.translate(165, 0);
+      c.translate(SKY_TRACK_RADIUS, 0);
       c.rotate(-a(t));
       if (shadow && kind === "blood") {
         drawMoon();
@@ -492,7 +492,11 @@ function DrawSky(shared) {
     }
     const flights = meteors.update(now, kind === "meteors", reduced.matches, moving);
     if (flights.length && !blackout) meteors.draw(c, flights, width, height, rotation, glow, dot);
+    this.marker = null;
     if (settings.timeOfDay.value) {
+      // End the drag guide at the visible rim, including in rotated previews.
+      const radius = shadow && kind === "eclipse" ? 7.4 + depth * 6 : sunWeight < 1 ? 10 : 7.4;
+      this.marker = {angle: a(t), distance: (SKY_TRACK_RADIUS - radius) * scale};
       if (!scene.example && (clock.spinBlur || clock.trail)) travelTrail(clock.spinBlur || clock.trail);
       ticks();
       dial();

@@ -98,8 +98,26 @@
     <div id="when">
       <time id="clockTime"></time>
       <div id="clockDate"></div>
+      <div id="playback" role="group" aria-label="Time controls">
+        <button id="now" aria-label="Return to now" title="Return to now">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v7h7M4 11a8.5 8.5 0 1 1 .9 5"/></svg>
+        </button>
+        <button id="previousDay" aria-label="Back 24 hours" title="Back 24 hours">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M16 3 7 12l9 9"/></svg>
+        </button>
+        <div id="timeRuler">
+          <button id="simulated" aria-controls="weatherLocation" hidden>Simulated</button>
+        </div>
+        <button id="nextDay" aria-label="Forward 24 hours" title="Forward 24 hours">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M8 3l9 9-9 9"/></svg>
+        </button>
+        <button id="timelineToggle" aria-label="Timeline" title="Timeline" aria-haspopup="dialog" aria-controls="timeline">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M5 7v10M10 5h10M10 12h7M10 19h10"/><circle cx="5" cy="5" r="2"/><circle cx="5" cy="19" r="2"/>
+          </svg>
+        </button>
+      </div>
     </div>
-    <button id="simulated" aria-controls="weatherLocation" hidden>Simulated</button>
     <div id="conditions">
       <div id="weatherInfo">
         <div><span>Wind <small>kn</small></span>
@@ -119,27 +137,11 @@
         </div>
         <div><span>Rain <small>mm/h</small></span><div class="reading"><div id="rainRate"></div></div></div>
         <div><span>Sea <small>m</small></span>
-          <div class="reading"><div id="waveHeight" title="Wave height"></div><div id="seaLevel"></div></div>
+          <div class="reading"><div id="seaLevel"></div><div id="waveHeight" title="Wave height (m)"></div></div>
         </div>
       </div>
       <div id="skyInfo"></div>
       <div id="tideInfo"></div>
-    </div>
-    <div id="playback" role="group" aria-label="Time controls">
-      <button id="now" hidden aria-label="Return to now" title="Return to now">
-        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3 3 9l6 6M3 9h12a6 6 0 0 1 0 12h-3"/></svg>
-      </button>
-      <button id="previousDay" aria-label="Back 24 hours" title="Back 24 hours">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h2v14H3zm17 0v14L7 12z"/></svg>
-      </button>
-      <button id="nextDay" aria-label="Forward 24 hours" title="Forward 24 hours">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5h2v14h-2zM4 5l13 7-13 7z"/></svg>
-      </button>
-      <button id="timelineToggle" aria-label="Timeline" title="Timeline" aria-haspopup="dialog" aria-controls="timeline">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-          <path d="M5 7v10M10 5h10M10 12h7M10 19h10"/><circle cx="5" cy="5" r="2"/><circle cx="5" cy="19" r="2"/>
-        </svg>
-      </button>
     </div>
   </div>
   <script type="text/javascript">

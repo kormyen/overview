@@ -77,7 +77,8 @@ function Overview() {
     ctx.clearRect(0, 0, width, height);
     const x = available / 2, y = height / 2;
     const size = Math.min(available, height);
-    this.dial = {x, y, height, deadZone: size * .07, swipeTop: y + size * (modern ? 202 / SKY_SIZE : .46)};
+    this.dial = {x, y, height, deadZone: size * .07,
+      swipeTop: y + size * (modern ? 202 / SKY_SIZE : .46)};
     const orbit = settings.earthRotate.value ?
       -360 * (clock.currentDaysIntoYear - 1 + clock.currentDayPercentage) / clock.currentYearsTotalDays : 0;
     const rotation = orbit + (settings.midnightTop.value ? 0 : 180);
@@ -114,8 +115,8 @@ function Overview() {
       document.body.classList.toggle("eclipse-fade", blackout > 0);
       document.body.style.setProperty("--eclipse-ui-opacity", uiOpacity);
     }
-    input.drawGuide(ctx);
     input.readout(clock, series, scene);
+    input.drawGuide(ctx, modern ? sky.marker : null);
     if (active || fading || timestamp < restoreAt) this.refresh();
     else timer = setTimeout(this.refresh, 1000);
   };
