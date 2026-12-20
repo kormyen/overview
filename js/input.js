@@ -23,13 +23,14 @@ function Input(view) {
   const hoverDuration = 250;
   function hoverAmount(now) {
     if (!hover) return 0;
+    if (!hover.swipe) return hover.amount;
     const target = hover.leaving ? 0 : 1;
     return reduced.matches ? target : hover.from + (target - hover.from) * guideEase(now - hover.started, hoverDuration);
   }
   function leaveHover() {
     if (!hover || hover.leaving) return;
     const now = performance.now();
-    hover = {...hover, from: hoverAmount(now), started: now, leaving: true};
+    hover = hover.swipe ? {...hover, from: hoverAmount(now), started: now, leaving: true} : undefined;
     view.refresh();
   }
   function inSliderArea(event) {
@@ -40,16 +41,26 @@ function Input(view) {
     if (event.pointerType !== "mouse" || event.buttons || !view.dial || jump || speed ||
         settings.dialog?.open || timeline.open || view.debug?.open) return leaveHover();
     const swipe = inSliderArea(event);
-    const point = dialPoint(event);
-    if (swipe ? !rulerBox : !point || Math.hypot(point.x, point.y) > view.dial.radius)
-      return leaveHover();
-    const now = performance.now();
-    if (!hover || hover.leaving || swipe !== hover.swipe) {
-      const from = hover?.swipe === swipe ? hoverAmount(now) : 0;
-      hover = {swipe, started: now, from, guideFade: 1};
+    if (swipe) {
+      if (!rulerBox) return leaveHover();
+      if (!hover?.swipe || hover.leaving) {
+        const now = performance.now();
+        hover = {swipe, started: now, from: hover?.swipe ? hoverAmount(now) : 0};
+      }
+      hover.touchX = event.clientX;
+    } else {
+      const point = dialPoint(event);
+      if (!point) return leaveHover();
+      const {x, radius, deadZone, swipeTop} = view.dial;
+      const r = Math.hypot(point.x, point.y);
+      const cx = rulerCenter();
+      // Fade before the slider boundary too, where it cuts into the circle.
+      const clearance = cx < x ? event.clientX - 2 * cx : swipeTop - event.clientY;
+      const amount = guideEase(Math.min(radius - r, clearance), radius * .34) *
+        guideEase(r - deadZone, radius * .18);
+      if (!amount) return leaveHover();
+      hover = {swipe, point, amount, guideFade: 1};
     }
-    hover.point = point;
-    hover.touchX = event.clientX;
     view.refresh();
   }
   const guideDuration = 500;
@@ -476,7 +487,7 @@ function Input(view) {
       if (f === 1) controlsFade = null;
     }
     if (releasedGuide && timestamp - releasedGuide.released >= guideDuration) releasedGuide = undefined;
-    const hovering = hover && !reduced.matches && timestamp - hover.started < hoverDuration;
+    const hovering = hover?.swipe && !reduced.matches && timestamp - hover.started < hoverDuration;
     if (!hovering && hover?.leaving) hover = undefined;
     return !!jump || !!drag || !!speed || !!releasedGuide || !!controlsFade || !!hovering;
   };
@@ -559,16 +570,21 @@ function Input(view) {
   function drawRuler(c, guide, opacity, visible = 1) {
     const {x, height} = view.dial;
     const cx = rulerCenter();
-    const y = rulerBox ? rulerBox.top + rulerBox.height / 2 : height - 32;
-    const half = rulerBox ? Math.max(4, rulerBox.width / 2 - 3) : Math.min(x * .5, 110);
+    // The concealed landscape controls still occupy their normal layout slot.
+    const box = rulerBox ?? (cx < x ? ruler.getBoundingClientRect() : null);
+    const y = box ? box.top + box.height / 2 : height - 32;
+    const half = box ? Math.max(4, box.width / 2 - 3) : Math.min(x * .5, 110);
     const count = Math.max(4, Math.round(half / 5.5));
     const step = half / count;
-    const extent = guide ? Math.floor(cx / step) : count;
+    // Feather only the extension. The marker still travels the full range.
+    const extension = Math.max(0, cx - half);
+    const extent = guide ? Math.floor((half + extension * .88) / step) : count;
     const distance = guide ? rulerOffset(guide, performance.now()) : 0;
     const offset = Math.max(2 - cx, Math.min(cx - 2, distance));
     const base = rulerBox ? controlsOpacity * visible : opacity;
-    const hint = !guide && hover?.swipe ? hoverAmount(performance.now()) * base : 0;
-    const focus = hint ? Math.max(-half, Math.min(half, hover.touchX - cx)) : 0;
+    // The full swipe area accepts drags, but only the compact tick span lights up.
+    const focus = !guide && hover?.swipe ? hover.touchX - cx : null;
+    const hint = focus != null && Math.abs(focus) <= half ? hoverAmount(performance.now()) * base : 0;
     c.save();
     c.translate(cx, y);
     c.lineCap = "round";
@@ -586,11 +602,13 @@ function Input(view) {
     for (let i = -extent; i <= extent; i++) {
       if (!i) continue;
       const at = step * i;
-      const alpha = Math.abs(i) > count ? opacity : base;
+      const extended = Math.abs(i) > count;
+      const fade = extended ? guideEase(half + extension * .88 - Math.abs(at), extension * .5) : 1;
+      const alpha = extended ? opacity : base;
       const lit = hint ? hint * guideEase(32 - Math.abs(at - focus), 32) :
         at * offset > 0 ? opacity * Math.min(1, Math.max(0, Math.abs(offset) - Math.abs(at) + .5)) : 0;
       const major = i % 4 === 0;
-      tick(at, (major ? 3.6 : 2) + 2.5 * lit, alpha * (major ? .65 : .36) + (major ? .3 : .56) * lit,
+      tick(at, (major ? 3.6 : 2) + 2.5 * lit, fade * (alpha * (major ? .65 : .36) + (major ? .3 : .56) * lit),
         "#fff", .9);
     }
     if (Math.abs(offset) > 2) tick(0, 4, .65 * opacity, "#fff", .9);

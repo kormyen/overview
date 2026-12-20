@@ -15,6 +15,7 @@ function player(debug, reduced = false, halfWidth = 180, rulerCenter = halfWidth
         setAttribute() {},
         getAttribute() { return "false"; },
         setPointerCapture() {},
+        getBoundingClientRect() { return {top: 358, height: 44, width: 186}; },
         addEventListener(name, fn) {
           this["on" + name] = fn;
         }
@@ -255,7 +256,7 @@ test("one gold marker follows displacement and eases back to centre on release",
   assert.deepEqual(gold(), [[[-20,-8],[-20,8]]]);
 });
 
-test("the extended ruler reaches both edges without a line to the touch ring", () => {
+test("the extended ruler fades before both edges, including highlighted ticks", () => {
   const p = player();
   p.pointer("down", -80, 180);
   p.pointer("move", 65, 200);
@@ -264,8 +265,14 @@ test("the extended ruler reaches both edges without a line to the touch ring", (
   assert.ok(lines.every(([a, b]) => a[0] === b[0]));
   assert.ok(lines.every(([a, b]) => a[1] === -b[1]));
   assert.deepEqual(p.guide().at(-2), [[65, -88, 19]]);
-  assert.equal(lines[0][0][0], -180);
-  assert.ok(lines.some(([a]) => a[0] === 180));
+  const alpha = p.guide(true);
+  for (const sign of [-1, 1]) {
+    const ticks = lines.slice(0, -1).flatMap(([[x]], i) => x * sign > 90 ? [alpha[i]] : []);
+    assert.ok(ticks.length > 4);
+    if (sign < 0) ticks.reverse();
+    assert.ok(ticks.at(-1) < ticks.at(-5) && ticks.at(-1) < .08);
+    assert.ok(lines.every(([[x]]) => x * sign < 180));
+  }
   p.pointer("move", 65, 314);
   assert.deepEqual(p.guide().at(-2), [[65, 26, 19]]);
   p.pointer("move", 65, 288);
@@ -277,6 +284,8 @@ test("landscape ruler stays in the left column and reaches full speed at its edg
   p.pointer("down", -420, 180);
   p.pointer("move", -240, 180);
   assert.equal(p.at(20), 30 * day * .02);
+  // Hidden controls still anchor the guide at y=380, with the pointer at y=500.
+  assert.equal(p.guide().at(-2)[0][1], 120);
   p.pointer("move", 300, 180);
   p.at(500);
   for (const [[x, , radius = 0]] of p.guide()) assert.ok(Math.abs(x) + radius <= 180);
@@ -630,21 +639,27 @@ test("clock digits roll independently, reverse, blur with speed and settle on th
   assert.ok(!frame);
 });
 
-test("mouse hover shows a faint dial guide without changing time and fades on leave", () => {
+test("dial hover follows pointer distance without a timer or a change to time", () => {
   const p = player();
-  p.pointer("move", 100, 0);
-  assert.deepEqual(p.guide(), []);
-  p.pointer("move", 100, 0, 1, "mouse");
   const marker = {angle: 1, distance: 90};
-  p.at(125);
-  const half = p.guide(true, marker);
-  assert.equal(p.at(250), 0);
-  const full = p.guide(true, marker);
-  assert.ok(full.length >= 5 && full.every((a, i) => a > 0 && a <= .32 && a === 2 * half[i]));
-  p.pointer("leave", 100, 0, 1, "mouse");
-  p.at(375);
+  const move = x => {
+    p.pointer("move", x, 0, 1, "mouse");
+    return p.guide(true, marker);
+  };
+  p.pointer("move", 95, 0);
+  assert.deepEqual(p.guide(), []);
+  const full = move(95);
+  assert.ok(full.length >= 5 && full.every(a => a > 0 && a <= .32));
+  const half = move(124.5);
+  assert.ok(half.every((a, i) => Math.abs(a - full[i] / 2) < 1e-10));
+  assert.equal(p.at(500), 0);
   assert.deepEqual(p.guide(true, marker), half);
-  p.at(500);
+  assert.deepEqual(move(150), []);
+  assert.deepEqual(move(124.5), half);
+  assert.ok(move(37.5).every((a, i) => Math.abs(a - half[i]) < 1e-10));
+  assert.deepEqual(move(20), []);
+  move(95);
+  p.pointer("leave", 95, 0, 1, "mouse");
   assert.deepEqual(p.guide(), []);
 });
 
