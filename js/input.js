@@ -12,7 +12,7 @@ function Input(view) {
   const timelineToggle = document.getElementById("timelineToggle");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   let jump, playback, dismissed = false;
-  let drag, turn = 0, speed = 0, last = 0, revealUntil = 0, fade;
+  let drag, turn = 0, speed = 0, swipeDelta = 0, last = 0, revealUntil = 0, fade;
   const clockTime = document.getElementById("clockTime");
   const clockDate = document.getElementById("clockDate");
   const windSpeed = document.getElementById("windSpeed");
@@ -229,6 +229,7 @@ function Input(view) {
     canvas.setPointerCapture(event.pointerId);
     // Lock the gesture at touch-down so a full turn can cross the swipe area.
     const swipe = event.clientY > view.dial.swipeTop;
+    swipeDelta = 0;
     drag = {debug, swipe, startX: event.clientX, touchX: event.clientX, touchY: event.clientY, wasVisible: !travel.hidden,
       id: event.pointerId, point: dialPoint(event), moved: false, angle: 0};
     last = performance.now();
@@ -311,9 +312,10 @@ function Input(view) {
     } else if (speed) {
       const dt = Math.max(0, Math.min(50, elapsedFrame));
       const delta = speed * dt;
-      if (!reduced.matches) timeData.spinBlur = speedBlur(speed);
       if (drag?.debug) view.debug.rotate(delta / DAY_MS);
       else timeData.offset = clampOffset(timeData.offset + delta);
+      swipeDelta += drag?.debug ? delta : timeData.offset - previous;
+      if (!reduced.matches) timeData.spinBlur = swipeBlur(speed, swipeDelta);
       if (!drag) {
         speed *= Math.exp(-dt / 215);
         if (Math.abs(speed) < .4) speed = 0;
@@ -325,7 +327,9 @@ function Input(view) {
     const rate = elapsedFrame > 0 ? (timeData.offset - previous) / elapsedFrame : 0;
     const fast = !!(jump || playback || drag || speed) && Math.abs(rate) > 12000;
     travel.classList[fast && !drag ? "add" : "remove"]("fast");
-    timeData.trail = !fast || reduced.matches ? 0 :
+    // Keep the cloud optimisation independent of the visible trail.
+    timeData.fastTravel = fast && !reduced.matches;
+    timeData.trail = !timeData.fastTravel || speed ? 0 :
       Math.sign(rate) * Math.min(1, Math.log(Math.abs(rate) / 12000) / 4);
     return !!jump || !!playback || !!drag || !!speed;
   };
@@ -497,6 +501,14 @@ function Input(view) {
 function eventDuration(delta) {
   const days = Math.abs(delta) / DAY_MS;
   return 1000 * Math.max(0.5, Math.min(1, days / 7), days / 365.25);
+}
+
+// Keep the first day of a swipe sharp, including when it crosses midnight.
+// After that, ease in between one and three days per second.
+function swipeBlur(rate, delta) {
+  const ease = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+  const daysPerSecond = Math.abs(rate) * 1000 / DAY_MS;
+  return Math.sign(rate) * .55 * ease((daysPerSecond - 1) / 2) * ease((Math.abs(delta) / DAY_MS - 1) * 2);
 }
 
 function speedBlur(rate) {

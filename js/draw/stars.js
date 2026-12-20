@@ -128,7 +128,7 @@ const SKY_PATTERNS = {
 function starOpacity(star, p, start, span, night, px, py) {
   const { x, y, up } = p;
   const landmark = skyEase((star.strength - 0.12) / 0.38);
-  const field = nightMask(x, y, start, span);
+  const field = p.mask ?? nightMask(x, y, start, span);
   const moon = 1 - (0.78 - 0.44 * landmark) * Math.exp(-((x - px) ** 2 + (y - py) ** 2) / 1600);
   // Continue the same rotating catalogue as a faint backdrop past the
   // horizon. Only visible stars get full brightness, halos and guides.
@@ -175,15 +175,28 @@ function fixedSkyFrame(opened = new Date()) {
 
 function NightSky() {
   const getFrame = fixedSkyFrame();
-  let stars, galaxy, key;
+  let stars, galaxy, key, projected, previousFrame, previousRadius, visible;
   this.draw = (c, zone, lat, lon, width, height, start, span, night, px, py, dot, glow, seconds = null) => {
     stars ??= starDirections(HYG_STARS);
     const frame = getFrame(lat, lon, zone);
     // Fit the furthest visible declination at the screen corners.
     const radius = Math.hypot(width, height) / (2 * Math.sqrt(1 + frame.cosLat));
+    // Positions stay fixed while the Moon and twilight mask move.
+    if (previousFrame !== frame || previousRadius !== radius) {
+      previousFrame = frame;
+      previousRadius = radius;
+      projected = stars.map(star => projectStar(star, frame, radius, true));
+    }
     const next = [zone, lat, lon, width, height, start, span].join("/");
     if (next !== key) {
       galaxy = galaxyTexture(width, height, radius, frame, start, span);
+      visible = [];
+      for (let i = 0; i < projected.length; i++) {
+        const p = projected[i];
+        if (!p || Math.abs(p.x) > width / 2 + 8 || Math.abs(p.y) > height / 2 + 8) continue;
+        p.mask = nightMask(p.x, p.y, start, span);
+        if (p.mask > 0) visible.push(i);
+      }
       key = next;
     }
     c.save();
@@ -191,10 +204,8 @@ function NightSky() {
     c.globalAlpha = night;
     c.drawImage(galaxy, -width / 2, -height / 2, width, height);
     const guides = settings.constellations.value ? new Map() : null;
-    for (let i = 0; i < stars.length; i++) {
-      const star = stars[i];
-      const p = projectStar(star, frame, radius, true);
-      if (!p || Math.abs(p.x) > width / 2 + 8 || Math.abs(p.y) > height / 2 + 8) continue;
+    for (const i of visible) {
+      const star = stars[i], p = projected[i];
       const alpha = starOpacity(star, p, start, span, night, px, py);
       if (alpha < 0.01) continue;
       if (guides && p.up > 0 && star.strength > 0.12)

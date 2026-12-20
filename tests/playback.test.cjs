@@ -36,6 +36,7 @@ function player(debug, reduced = false) {
   const input = new ctx.Input({ canvas, timeData, debug, dial: {x: 180, y: 320, deadZone: 24, swipeTop: 452}, refresh() {} });
   return {
     get blur() { return timeData.spinBlur; },
+    get trail() { return timeData.trail; },
     pointer(type, x, y, id = 1) {
       canvas["onpointer" + type]({type: "pointer" + type, clientX: 180 + x, clientY: 320 + y,
         button: 0, isPrimary: id === 1, pointerId: id});
@@ -226,38 +227,40 @@ test("jump blur follows speed and direction and clears at both ends", () => {
   assert.equal(ctx.jumpBlur(eclipse, 1), 0);
 });
 
-test("swipe blur tracks direction, speed and inertia and stops on touch", () => {
-  const p = player();
-  p.pointer("down", 0, 180);
-  p.pointer("move", 50, 180);
-  p.at(16);
-  const slow = p.blur;
-  p.pointer("move", 150, 180);
-  p.at(32);
-  const fast = p.blur;
-  assert.ok(fast > slow && slow > 0);
-  p.pointer("move", 0, 180);
-  p.at(48);
-  assert.equal(p.blur, 0);
-  p.pointer("move", -150, 180);
-  p.at(64);
-  assert.equal(p.blur, -fast);
-  p.pointer("up", -150, 180);
-  p.at(80);
-  p.at(96);
-  assert.ok(p.blur > -fast && p.blur < 0);
-  p.pointer("down", 100, 0);
-  p.at(112);
-  assert.equal(p.blur, 0);
-  p.pointer("move", 0, 100);
-  p.at(128);
-  assert.equal(p.blur, 0);
+test("horizontal swipes stay sharp for the first day, then blur only at high speed", () => {
+  for (const sign of [-1, 1]) {
+    const p = player();
+    p.pointer("down", 0, 180);
+    p.pointer("move", sign * 240, 180);
+    for (let t = 50; t <= 400; t += 50) {
+      assert.ok(Math.abs(p.at(t)) < day);
+      assert.equal(Math.abs(p.blur), 0);
+      assert.equal(p.trail, 0);
+    }
+    p.at(500);
+    const onset = Math.abs(p.blur);
+    for (let t = 550; t <= 800; t += 50) p.at(t);
+    assert.ok(onset > 0 && onset < sign * p.blur);
+    assert.ok(Math.abs(p.blur) <= .55);
+    p.pointer("move", sign * 150, 180);
+    p.at(850);
+    assert.equal(Math.abs(p.blur), 0);
+    assert.equal(p.trail, 0);
+    p.pointer("up", sign * 240, 180);
+    p.at(900);
+    const peak = sign * p.blur;
+    p.at(950);
+    assert.ok(sign * p.blur > 0 && sign * p.blur < peak);
+    p.pointer("down", 100, 0);
+    p.at(1000);
+    assert.equal(p.blur, 0);
+  }
 });
 
 test("reduced motion disables swipe blur without stopping time changes", () => {
   const p = player(undefined, true);
   p.pointer("down", 0, 180);
-  p.pointer("move", 150, 180);
-  assert.ok(p.at(16) > 0);
+  p.pointer("move", 240, 180);
+  for (let t = 50; t <= 800; t += 50) assert.ok(p.at(t) > 0);
   assert.equal(p.blur, 0);
 });

@@ -838,28 +838,45 @@ function CloudLayer() {
   };
   let current, lightKey, fade = new WeatherFade(420, true);
   let endpoints = new Map();
-  // Cache each shape at the current resolution. Only the hourly mix changes
-  // when the time marker passes an hour.
-  const textures = new Map();
-  let textureSize;
-  function texture(shape, width, height) {
-    const size = width + "/" + height;
-    if (size !== textureSize) {
-      textures.clear();
-      textureSize = size;
-    }
-    if (textures.has(shape)) return textures.get(shape);
-    const pixels = new Uint8ClampedArray(width * height * 4);
+  // Consecutive forecast hours share almost all of their cloud pixels.
+  // Keep the three animation fields in sync with prepare() below. A new
+  // forecast mask only needs to sample a shape where it is newly visible.
+  let geometry, travelGrid, previousDetail;
+  function cloudGrid(width, height, rotation, moving, travel) {
+    const key = [width, height, rotation, moving].join("/");
+    const cachedGrid = travel ? travelGrid : geometry;
+    if (cachedGrid?.key === key) return cachedGrid;
     const unit = SKY_SIZE / Math.min(width, height);
+    const minute = new Uint16Array(width * height);
+    const radius = new Float64Array(width * height);
     for (let row = 0; row < height; row++) {
       const y = (row - height / 2) * unit;
       for (let col = 0; col < width; col++) {
         const x = (col - width / 2) * unit;
-        cloudPixel(pixels, (row * width + col) * 4, shape, x, y, Math.hypot(x, y), 1, true);
+        const angle = Math.atan2(y, x) - rotation - Math.PI / 2;
+        const i = row * width + col;
+        minute[i] = Math.floor(((angle * 720) / Math.PI + 2880) % 1440);
+        radius[i] = Math.hypot(x, y);
       }
     }
-    textures.set(shape, pixels);
-    return pixels;
+    const fields = Array.from({length: moving ? 3 : 1}, () => new Map());
+    function texture(shape, seconds) {
+      const field = fields[moving ? Math.round(seconds * 5) % 3 : 0];
+      let cached = field.get(shape);
+      if (!cached) {
+        cached = { pixels: new Uint8ClampedArray(width * height * 4), ready: new Uint8Array(width * height) };
+        field.set(shape, cached);
+      }
+      if (cached.seconds !== seconds) {
+        cached.ready.fill(0);
+        cached.seconds = seconds;
+      }
+      return cached;
+    }
+    const grid = {key, minute, radius, texture};
+    if (travel) travelGrid = grid;
+    else geometry = grid;
+    return grid;
   }
   let shadeKey, shade;
   function updateShade(rain, rotation) {
@@ -925,16 +942,19 @@ function CloudLayer() {
     ctx.restore();
   }
   this.hide = () => {
-    current = lightKey = null;
+    current = lightKey = geometry = travelGrid = previousDetail = null;
     endpoints.clear();
     fade = new WeatherFade(420, true);
     this.active = false;
   };
 
-  this.update = (width, height, layers, rotation, style, debug, angle, sunlight, reduced, start, fraction, moving) => {
+  this.update = (width, height, layers, rotation, style, debug, angle, sunlight, reduced, start, fraction, moving, fast = false) => {
     const seconds = moving ? performance.now() / 1000 : null;
-    const keyFor = data => data.clouds.length || data.snow.length ?
-      JSON.stringify([width, height, Math.round(rotation * 100), data.clouds, data.snow, style, debug, moving]) : null;
+    // Only the diffuse cloud field is sampled more coarsely during fast
+    // travel. Leave the dial, stars and precipitation at full resolution.
+    const detail = fast && moving && start ? 160 : 320;
+    const keyFor = (data, resolution = detail) => data.clouds.length || data.snow.length ?
+      JSON.stringify([width, height, Math.round(rotation * 100), data.clouds, data.snow, style, debug, moving, resolution]) : null;
     const key = keyFor(layers);
     if (start) {
       // Scrubbing must produce the same image at the same time, in either
@@ -942,13 +962,19 @@ function CloudLayer() {
       const next = new Map();
       const endpoint = (id, data) => {
         if (!id) return null;
-        const image = next.get(id) || endpoints.get(id) || makeLayer(width, height, data, rotation, style, debug, moving);
+        let image = next.get(id) || endpoints.get(id);
+        if (!image) {
+          const seed = moving && previousDetail && previousDetail !== detail
+            ? endpoints.get(keyFor(data, previousDetail)) : null;
+          image = makeLayer(width, height, data, rotation, style, debug, moving, detail, seed);
+        }
         next.set(id, image);
         return image;
       };
       const before = endpoint(keyFor(start), start);
       const after = endpoint(key, layers);
       endpoints = next;
+      previousDetail = detail;
       if (fade.previous !== before || fade.image !== after || fade.progress !== fraction) lightKey = null;
       fade.previous = before;
       fade.image = after;
@@ -989,44 +1015,49 @@ function CloudLayer() {
   };
 
   // Keep the forecast mask still while the density field moves underneath.
-  function makeLayer(width, height, layers, rotation, style, debug, moving) {
+  function makeLayer(width, height, layers, rotation, style, debug, moving, detail = 320, seed = null) {
     const {cover, storm, shapes} = cloudCoverage(layers);
     const live = layers.clouds.some(layer => layer[4]) || (!debug && layers.snow.length);
-    const scale = (moving ? 320 : style ? 900 : live ? 480 : 300) / Math.max(width, height);
+    const scale = (moving ? detail : style ? 900 : live ? 480 : 300) / Math.max(width, height);
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
     const ctx = canvas.getContext("2d");
     const image = ctx.createImageData(canvas.width, canvas.height);
-    const mix = live ? Array.from(shapes, ([shape, weight]) => ({
-      shape, weight, pixels: !moving ? texture(shape, canvas.width, canvas.height) : null
-    })) : null;
-    const sample = new Uint8ClampedArray(4);
+    const grid = live ? cloudGrid(canvas.width, canvas.height, rotation, moving, detail === 160) : null;
+    const mix = live ? Array.from(shapes, ([shape, weight]) => ({shape, weight})) : null;
+    const heavy = layers.rain?.some(row => row[2] >= 7.5);
     const unit = SKY_SIZE / Math.min(canvas.width, canvas.height);
     function paintRows(first, end, seconds) {
+      if (mix) for (const entry of mix) entry.field = grid.texture(entry.shape, seconds);
       image.data.fill(0, first * canvas.width * 4, end * canvas.width * 4);
       for (let row = first; row < end; row++) {
         const y = (row - canvas.height / 2) * unit;
         for (let col = 0; col < canvas.width; col++) {
           const x = (col - canvas.width / 2) * unit;
-          const angle = Math.atan2(y, x) - rotation - Math.PI / 2;
-          const minute = Math.floor(((angle * 720) / Math.PI + 2880) % 1440);
+          const pixel = row * canvas.width + col;
+          const minute = grid ? grid.minute[pixel] :
+            Math.floor(((Math.atan2(y, x) - rotation - Math.PI / 2) * 720 / Math.PI + 2880) % 1440);
           const density = cover[minute];
           if (density < 0.001) continue;
           const dark = storm[minute] / density;
-          const i = (row * canvas.width + col) * 4;
+          const i = pixel * 4;
           if (mix) {
             // Blend premultiplied colours to avoid seams where shapes meet.
             let red = 0, green = 0, blue = 0, alpha = 0;
-            for (const {shape, pixels, weight} of mix) {
+            for (let n = 0; n < mix.length; n++) {
+              const {shape, weight, field} = mix[n];
               if (!weight[minute]) continue;
-              if (!pixels) cloudPixel(sample, 0, shape, x, y, Math.hypot(x, y), 1, true, seconds);
-              const color = pixels || sample, offset = pixels ? i : 0;
-              const contribution = weight[minute] * color[offset+3];
+              const color = field.pixels;
+              if (!field.ready[pixel]) {
+                cloudPixel(color, i, shape, x, y, grid.radius[pixel], 1, true, seconds);
+                field.ready[pixel] = 1;
+              }
+              const contribution = weight[minute] * color[i+3];
               if (contribution <= 0) continue;
-              red += color[offset] * contribution;
-              green += color[offset+1] * contribution;
-              blue += color[offset+2] * contribution;
+              red += color[i] * contribution;
+              green += color[i+1] * contribution;
+              blue += color[i+2] * contribution;
               alpha += contribution;
             }
             if (alpha > 0) {
@@ -1043,7 +1074,7 @@ function CloudLayer() {
             continue;
           }
           if (dark || layers.snow.length || layers.rain.length) {
-            const shape = dark || layers.rain.some(row => row[2] >= 7.5) ? "front" : "mist";
+            const shape = dark || heavy ? "front" : "mist";
             cloudPixel(image.data, i, shape, x, y, d, density, true, seconds);
             continue;
           }
@@ -1077,6 +1108,18 @@ function CloudLayer() {
       field.height = canvas.height;
       return field;
     });
+    // When switching resolution, reuse the matching forecast's current
+    // frames. The normal strip renderer replaces them without a full redraw.
+    if (seed) {
+      for (const source of seed.fields) {
+        if (source.index == null) continue;
+        const field = fields[source.index % fields.length];
+        field.getContext("2d").drawImage(source, 0, 0, field.width, field.height);
+        field.index = source.index;
+      }
+      seed = null;
+    }
+    canvas.fields = fields;
     let pending = -1, row = 0;
     function prepare(index, end) {
       const field = fields[index % fields.length];

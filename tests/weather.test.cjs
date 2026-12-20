@@ -904,3 +904,41 @@ test("rainbow opens and closes symmetrically, including a mid-fold reversal", ()
   assert.equal(fold.update(0, 1050, true), 0);
   assert.equal(fold.update(1, 1051, false), 1);
 });
+
+test("cloud masks reuse the same shape samples and resume full detail after travel", () => {
+  const ctx = load();
+  let time = 0, samples = 0;
+  ctx.performance = {now: () => time};
+  const paint = {
+    createImageData: (w, h) => ({data: new Uint8ClampedArray(w * h * 4)}),
+    save() {}, restore() {}, clearRect() {}, putImageData() {}, drawImage() {}
+  };
+  ctx.document = {createElement: () => ({getContext: () => paint})};
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  ctx.cloudPixel = (pixels, i) => {
+    samples++;
+    pixels[i+3] = 255;
+  };
+  const cloud = new ctx.CloudLayer();
+  const mask = amount => ({clouds: [[0,1440,amount,false,"mist"]], snow: [], rain: []});
+  function render(fast, amount, width = 200) {
+    samples = 0;
+    cloud.update(width, 400, mask(amount), 0, null, false, 0,
+      {intensity: 0, rose: 0}, false, mask(.6), .5, true, fast);
+    let height;
+    cloud.draw({drawImage(canvas) { height = canvas.height; }}, width, 400);
+    assert.equal(height, fast ? 160 : 320);
+    return samples;
+  }
+  const initial = render(false, .8);
+  assert.ok(initial > 0 && initial < 3 * 160 * 320);
+  assert.equal(render(false, .9), 0);
+  assert.ok(render(true, .9) < initial / 4);
+  time += 20;
+  assert.ok(render(false, .9) < initial / 4);
+  time += 1200;
+  assert.ok(render(false, .9) >= initial);
+  assert.ok(render(false, .9, 240) > initial);
+  cloud.hide();
+  assert.ok(render(false, .9) >= initial);
+});

@@ -435,7 +435,7 @@ function DrawSky(shared) {
     sunlight.uvGlow = uvGlow;
     sunlight.rain = rain;
     clouds.update(x * 2, y * 2, scene.cloudLayers || layers, rotation, scene.cloudStyle,
-      scene.debug, a(t), sunlight, reduced.matches, scene.cloudStart, scene.cloudFraction, moving);
+      scene.debug, a(t), sunlight, reduced.matches, scene.cloudStart, scene.cloudFraction, moving, Math.abs(clock.spinBlur) > .2 || clock.fastTravel);
     clouds.draw(c, width, height);
     if (scene.extreme) drawExtreme(c, scene.extreme, width, height, seconds, glow, dot);
     if (blackout) {
