@@ -106,7 +106,7 @@ function Overview() {
     input.readout(clock, series, scene);
     const size = fitDial(!debug.active);
     this.dial = {x, y, height, rulerCenter: width > height && !debug.active ? rulerCenter : x,
-      deadZone: size * .07,
+      deadZone: size * .07, radius: size * 228 / SKY_SIZE,
       swipeTop: y + size * 202 / SKY_SIZE};
     const fading = sky.display(ctx, x, y, clock, scene, series, 180);
     const blackout = sky.blackout;

@@ -34,14 +34,14 @@ function player(debug, reduced = false, halfWidth = 180, rulerCenter = halfWidth
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8"), ctx);
   const timeData = { offset: 0 };
   const canvas = getElementById("overview");
-  const input = new ctx.Input({ canvas, timeData, debug, dial: {rulerCenter, x: halfWidth, y: 320, height: 640, deadZone: 24, swipeTop: 452}, refresh() {} });
+  const input = new ctx.Input({ canvas, timeData, debug, dial: {rulerCenter, x: halfWidth, y: 320, height: 640, deadZone: 24, radius: 150, swipeTop: 452}, refresh() {} });
   return {
     get rate() { return timeData.travelRate; },
     get blur() { return timeData.spinBlur; },
     get trail() { return timeData.trail; },
-    pointer(type, x, y, id = 1) {
+    pointer(type, x, y, id = 1, pointerType = "touch") {
       canvas["onpointer" + type]({type: "pointer" + type, clientX: halfWidth + x, clientY: 320 + y,
-        button: 0, isPrimary: id === 1, pointerId: id});
+        button: 0, isPrimary: id === 1, pointerId: id, pointerType});
     },
     guide(alpha = false, marker, arcs = []) {
       const paths = [];
@@ -628,4 +628,36 @@ test("clock digits roll independently, reverse, blur with speed and settle on th
   setDate("2026 12 31", -86400);
   assert.equal(date.children[3].children[0].textContent, "6");
   assert.ok(!frame);
+});
+
+test("mouse hover shows a faint dial guide without changing time and fades on leave", () => {
+  const p = player();
+  p.pointer("move", 100, 0);
+  assert.deepEqual(p.guide(), []);
+  p.pointer("move", 100, 0, 1, "mouse");
+  const marker = {angle: 1, distance: 90};
+  p.at(125);
+  const half = p.guide(true, marker);
+  assert.equal(p.at(250), 0);
+  const full = p.guide(true, marker);
+  assert.ok(full.length >= 5 && full.every((a, i) => a > 0 && a <= .32 && a === 2 * half[i]));
+  p.pointer("leave", 100, 0, 1, "mouse");
+  p.at(375);
+  assert.deepEqual(p.guide(true, marker), half);
+  p.at(500);
+  assert.deepEqual(p.guide(), []);
+});
+
+test("the full landscape time column scrubs, while the centre still rotates", () => {
+  for (const y of [-280, 0, 260]) {
+    const p = player(null, false, 600, 180);
+    p.pointer("down", -460, y);
+    p.pointer("move", -395, y);
+    p.at(30);
+    assert.ok(p.guide("gold").length > 0);
+  }
+  const p = player(null, false, 600, 180);
+  p.pointer("down", 100, 0);
+  p.pointer("move", 0, 100);
+  assert.equal(p.at(50), day / 4);
 });

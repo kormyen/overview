@@ -18,7 +18,40 @@ function Input(view) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   let jump, dismissed = false;
   let controlsOpacity = 1, controlsFade;
-  let releasedGuide;
+  let releasedGuide, hover;
+  const hoverStrength = .32;
+  const hoverDuration = 250;
+  function hoverAmount(now) {
+    if (!hover) return 0;
+    const target = hover.leaving ? 0 : 1;
+    return reduced.matches ? target : hover.from + (target - hover.from) * guideEase(now - hover.started, hoverDuration);
+  }
+  function leaveHover() {
+    if (!hover || hover.leaving) return;
+    const now = performance.now();
+    hover = {...hover, from: hoverAmount(now), started: now, leaving: true};
+    view.refresh();
+  }
+  function inSliderArea(event) {
+    const cx = rulerCenter();
+    return cx < view.dial.x ? event.clientX <= 2 * cx : event.clientY > view.dial.swipeTop;
+  }
+  function updateHover(event) {
+    if (event.pointerType !== "mouse" || event.buttons || !view.dial || jump || speed ||
+        settings.dialog?.open || timeline.open || view.debug?.open) return leaveHover();
+    const swipe = inSliderArea(event);
+    const point = dialPoint(event);
+    if (swipe ? !rulerBox : !point || Math.hypot(point.x, point.y) > view.dial.radius)
+      return leaveHover();
+    const now = performance.now();
+    if (!hover || hover.leaving || swipe !== hover.swipe) {
+      const from = hover?.swipe === swipe ? hoverAmount(now) : 0;
+      hover = {swipe, started: now, from, guideFade: 1};
+    }
+    hover.point = point;
+    hover.touchX = event.clientX;
+    view.refresh();
+  }
   const guideDuration = 500;
   function guideEase(value, range = guideDuration) {
     const f = Math.max(0, Math.min(1, value / range));
@@ -75,6 +108,7 @@ function Input(view) {
   };
 
   function stop() {
+    hover = undefined;
     releasedGuide = undefined;
     drag = undefined;
     turn = previewDelta = speed = 0;
@@ -289,6 +323,7 @@ function Input(view) {
     const debug = !!view.debug?.active;
     if (!view.dial) return;
     const returning = releasedGuide;
+    const hint = event.pointerType === "mouse" ? hover : null;
     stop();
     const pill = event.currentTarget === simulated;
     if (pill) pillDragged = false;
@@ -296,8 +331,8 @@ function Input(view) {
     // Lock the gesture at touch-down so a full turn can cross the swipe area.
     const onRuler = rulerBox && event.clientX >= rulerBox.left && event.clientX <= rulerBox.right &&
       event.clientY >= rulerBox.top && event.clientY <= rulerBox.bottom;
-    const lowerSwipe = event.clientY > view.dial.swipeTop && event.clientX <= 2 * rulerCenter();
-    const swipe = pill || onRuler || lowerSwipe;
+    const swipe = pill || onRuler || inSliderArea(event);
+    if (hint && hint.swipe === swipe) hover = hint;
     // Keep the return animation running until the new gesture actually moves.
     if (swipe && returning?.swipe) releasedGuide = returning;
     swipeDelta = 0;
@@ -310,6 +345,8 @@ function Input(view) {
   function beginDrag() {
     if (!drag.moved) {
       drag.started = performance.now();
+      if (hover && !drag.swipe) drag.fromOpacity = hoverStrength * hoverAmount(drag.started);
+      hover = undefined;
       if (drag.swipe && releasedGuide?.swipe) {
         drag.fromOpacity = guideOpacity(releasedGuide, drag.started);
         if (drag.fromOpacity > 0)
@@ -351,7 +388,10 @@ function Input(view) {
     drag.point = next;
   }
 
+  canvas.addEventListener("pointerleave", leaveHover);
+  window.addEventListener("resize", leaveHover);
   function pointerMove(event) {
+    if (!drag) return updateHover(event);
     if (event.pointerId !== drag?.id) return;
     for (const sample of event.getCoalescedEvents?.() || []) move(sample);
     move(event);
@@ -361,6 +401,7 @@ function Input(view) {
     if (event.type === "pointerup") {
       move(event);
       if (!drag.pill && !drag.debug && !drag.moved && !view.debug?.open && toggle.getAttribute("aria-expanded") !== "true") {
+        leaveHover();
         dismissed = !dismissed;
         controlsFade = {start: performance.now(), from: controlsOpacity};
       }
@@ -368,7 +409,7 @@ function Input(view) {
     // Keep the final geometry independent of any subsequent swipe inertia.
     const released = performance.now();
     const opacity = drag.moved && guideOpacity(drag, released);
-    if (!reduced.matches && opacity && drag.guideFade)
+    if (!reduced.matches && opacity)
       releasedGuide = {...drag, released, opacity, offset: drag.swipe ? rulerOffset(drag, released) : 0};
     const debug = drag.debug;
     if (event.type !== "pointerup" || reduced.matches || debug) speed = 0;
@@ -435,17 +476,27 @@ function Input(view) {
       if (f === 1) controlsFade = null;
     }
     if (releasedGuide && timestamp - releasedGuide.released >= guideDuration) releasedGuide = undefined;
-    return !!jump || !!drag || !!speed || !!releasedGuide || !!controlsFade;
+    const hovering = hover && !reduced.matches && timestamp - hover.started < hoverDuration;
+    if (!hovering && hover?.leaving) hover = undefined;
+    return !!jump || !!drag || !!speed || !!releasedGuide || !!controlsFade || !!hovering;
   };
 
   this.drawGuide = (c, marker) => {
-    const guide = drag?.moved ? drag : releasedGuide;
-    if (!guide?.moved || (!guide.swipe && (!guide.point || !guide.guideFade))) {
-      if (rulerBox && !drag?.moved) drawRuler(c, null, 0);
-      return;
-    }
     const now = performance.now();
-    const opacity = guideOpacity(guide, now);
+    const guide = drag?.moved ? drag : releasedGuide;
+    // The compact ruler belongs to the controls, even during a radial fade.
+    if (rulerBox && !guide?.swipe) {
+      let visible = 1;
+      if (guide && !reduced.matches) {
+        const at = guide.released ?? now;
+        visible = 1 - guideEase(at - guide.started, 200);
+        if (guide.released != null) visible += (1 - visible) * guideEase(now - at, 200);
+      } else if (guide) visible = 0;
+      if (visible) drawRuler(c, null, 0, visible);
+    }
+    const radial = guide || (hover?.swipe ? null : hover);
+    if (!radial || (!radial.swipe && (!radial.point || !radial.guideFade))) return;
+    const opacity = guide ? guideOpacity(guide, now) : hoverStrength * hoverAmount(now);
     c.save();
     c.lineCap = "round";
     c.strokeStyle = "#e3faff";
@@ -458,15 +509,15 @@ function Input(view) {
       c.lineTo(x2, y2);
       c.stroke();
     }
-    if (guide.swipe) {
+    if (guide?.swipe) {
       drawRuler(c, guide, opacity);
       c.restore();
       return;
     }
     const {x, y, deadZone} = view.dial;
-    const r = Math.hypot(guide.point.x, guide.point.y);
-    const angle = Math.atan2(guide.point.y, guide.point.x);
-    const fade = guide.guideFade;
+    const r = Math.hypot(radial.point.x, radial.point.y);
+    const angle = Math.atan2(radial.point.y, radial.point.x);
+    const fade = radial.guideFade;
     const arcRadius = deadZone;
     const gap = Math.min(24, r * .36);
     // Use the shortest angle so alignment also works across midnight.
@@ -505,7 +556,7 @@ function Input(view) {
   }
 
   // Move the gold marker by the finger displacement, even for off-centre starts.
-  function drawRuler(c, guide, opacity) {
+  function drawRuler(c, guide, opacity, visible = 1) {
     const {x, height} = view.dial;
     const cx = rulerCenter();
     const y = rulerBox ? rulerBox.top + rulerBox.height / 2 : height - 32;
@@ -515,7 +566,9 @@ function Input(view) {
     const extent = guide ? Math.floor(cx / step) : count;
     const distance = guide ? rulerOffset(guide, performance.now()) : 0;
     const offset = Math.max(2 - cx, Math.min(cx - 2, distance));
-    const base = rulerBox ? controlsOpacity : opacity;
+    const base = rulerBox ? controlsOpacity * visible : opacity;
+    const hint = !guide && hover?.swipe ? hoverAmount(performance.now()) * base : 0;
+    const focus = hint ? Math.max(-half, Math.min(half, hover.touchX - cx)) : 0;
     c.save();
     c.translate(cx, y);
     c.lineCap = "round";
@@ -534,7 +587,8 @@ function Input(view) {
       if (!i) continue;
       const at = step * i;
       const alpha = Math.abs(i) > count ? opacity : base;
-      const lit = at * offset > 0 ? opacity * Math.min(1, Math.max(0, Math.abs(offset) - Math.abs(at) + .5)) : 0;
+      const lit = hint ? hint * guideEase(32 - Math.abs(at - focus), 32) :
+        at * offset > 0 ? opacity * Math.min(1, Math.max(0, Math.abs(offset) - Math.abs(at) + .5)) : 0;
       const major = i % 4 === 0;
       tick(at, (major ? 3.6 : 2) + 2.5 * lit, alpha * (major ? .65 : .36) + (major ? .3 : .56) * lit,
         "#fff", .9);

@@ -258,7 +258,7 @@ body:is(.dragging, .ruler-fading) #travel #simulated { opacity: 0; pointer-event
   inset: var(--incoming) 0 auto;
 }
 #clockDate a { color: inherit !important; text-decoration: none !important; pointer-events: none; }
-#clockDate { font-size: var(--date-size); font-weight: 500; line-height: 1.2; white-space: pre; letter-spacing: .025em; }
+#clockDate { font-size: var(--date-size); font-weight: 500; line-height: 1.2; white-space: pre; letter-spacing: .025em; word-spacing: .16em; }
 #conditions { top: 16%; }
 @media (orientation: portrait) {
   #conditions {
@@ -354,7 +354,14 @@ body:is(.dragging, .ruler-fading) #travel #simulated { opacity: 0; pointer-event
 #playback > button:not([hidden]) { display: grid; place-items: center; }
 #playback > button:active { background: #ffffff26; }
 #playback svg { width: 22px; height: 22px; filter: drop-shadow(0 1px 3px #09193255); }
-#playback > button { opacity: .93; transition: opacity .2s; }
+#playback > button { opacity: .93; transition: opacity .2s, background-color .18s, box-shadow .18s; }
+@media (hover: hover) and (pointer: fine) {
+  #playback > button:enabled:hover:not(:active) {
+    opacity: 1;
+    background-color: #ffffff1c;
+    box-shadow: 0 0 14px #d7edff26, inset 0 0 0 1px #ffffff20;
+  }
+}
 #now:disabled { opacity: 0; pointer-events: none; visibility: hidden; transition: opacity .2s, visibility 0s .2s; }
 #playback button:focus-visible { outline: 2px solid white; }
 body:is(.dragging, .ruler-fading) #playback > button { opacity: 0; pointer-events: none; }
