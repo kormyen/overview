@@ -229,7 +229,7 @@ function Input(view) {
     canvas.setPointerCapture(event.pointerId);
     // Lock the gesture at touch-down so a full turn can cross the swipe area.
     const swipe = event.clientY > view.dial.swipeTop;
-    drag = {debug, swipe, startX: event.clientX, wasVisible: !travel.hidden,
+    drag = {debug, swipe, startX: event.clientX, touchX: event.clientX, touchY: event.clientY, wasVisible: !travel.hidden,
       id: event.pointerId, point: dialPoint(event), moved: false, angle: 0};
     last = performance.now();
     view.refresh();
@@ -237,7 +237,9 @@ function Input(view) {
 
   function move(event) {
     if (drag.swipe) {
-      const distance = event.clientX - drag.startX;
+      drag.touchX = event.clientX;
+      drag.touchY = event.clientY;
+      const distance = drag.touchX - drag.startX;
       speed = Math.abs(distance) < 3 ? 0 : distance * Math.abs(distance) * 3.6;
       if (speed) {
         if (playback) pause();
@@ -292,9 +294,11 @@ function Input(view) {
     const previous = timeData.offset;
     const elapsedFrame = timestamp - last;
     last = timestamp;
+    timeData.spinBlur = 0;
     if (jump) {
       const f = Math.min(1, Math.max(0, (timestamp - jump.startTime) / jump.duration));
       timeData.offset = clampOffset(jumpOffset(jump, f));
+      if (!reduced.matches) timeData.spinBlur = jumpBlur(jump, f);
       if (f === 1) {
         if (jump.destination != null) timeData.offset = clampOffset(jump.destination - Date.now());
         jump = null;
@@ -307,6 +311,7 @@ function Input(view) {
     } else if (speed) {
       const dt = Math.max(0, Math.min(50, elapsedFrame));
       const delta = speed * dt;
+      if (!reduced.matches) timeData.spinBlur = speedBlur(speed);
       if (drag?.debug) view.debug.rotate(delta / DAY_MS);
       else timeData.offset = clampOffset(timeData.offset + delta);
       if (!drag) {
@@ -326,17 +331,8 @@ function Input(view) {
   };
 
   this.drawGuide = c => {
-    if (!drag?.point || drag.swipe) return;
-    const {x, y, deadZone} = view.dial;
-    const r = Math.hypot(drag.point.x, drag.point.y);
-    const angle = Math.atan2(drag.point.y, drag.point.x);
-    const sweep = drag.angle;
-    const fade = Math.max(0, 1 - Math.abs(sweep) / Math.PI);
-    const arcRadius = Math.min(r * .54, deadZone * 1.75);
-    const gap = Math.min(24, r * .36);
+    if (!drag || (!drag.swipe && !drag.point)) return;
     c.save();
-    c.translate(x, y);
-    c.rotate(angle);
     c.lineCap = "round";
     c.strokeStyle = "#e3faff";
     c.shadowColor = "#063655";
@@ -348,6 +344,20 @@ function Input(view) {
       c.lineTo(x2, y2);
       c.stroke();
     }
+    if (drag.swipe) {
+      drawSwipeGuide(c, line);
+      c.restore();
+      return;
+    }
+    const {x, y, deadZone} = view.dial;
+    const r = Math.hypot(drag.point.x, drag.point.y);
+    const angle = Math.atan2(drag.point.y, drag.point.x);
+    const sweep = drag.angle;
+    const fade = Math.max(0, 1 - Math.abs(sweep) / Math.PI);
+    const arcRadius = Math.min(r * .54, deadZone * 1.75);
+    const gap = Math.min(24, r * .36);
+    c.translate(x, y);
+    c.rotate(angle);
     if (fade && Math.abs(sweep) > .01) {
       c.lineWidth = 1;
       c.setLineDash([3, 4]);
@@ -369,9 +379,75 @@ function Input(view) {
     c.restore();
   };
 
+  function drawSwipeGuide(c, line) {
+    const {startX, touchX, touchY} = drag;
+    const width = view.dial.x * 2, height = view.dial.y * 2;
+    // Use the playback row so the speed scale stays clear of the readouts.
+    const y = height - Math.min(68, Math.max(26, height * .08));
+    const direction = Math.sign(speed);
+    const distance = Math.abs(touchX - startX);
+    const intensity = Math.abs(speed) / (Math.abs(speed) + 36000);
+    const radius = 24;
+    c.lineWidth = 1.2;
+    c.lineJoin = "round";
+    c.globalAlpha = .85;
+    c.beginPath();
+    c.arc(touchX, touchY, radius, 0, Math.PI * 2);
+    c.stroke();
+    if (Math.abs(touchY - y) > radius + 6) {
+      c.setLineDash([3, 4]);
+      line(touchX, touchY + Math.sign(y - touchY) * radius, touchX, y, .42);
+      c.setLineDash([]);
+    }
+
+    c.translate(startX, y);
+    line(-4, 0, 4, 0, .95);
+    line(0, -5, 0, 5, .95);
+    for (const side of [-1, 1]) {
+      const limit = (side < 0 ? startX : width - startX) - 10;
+      const active = direction === side;
+      const hint = direction === 0 || active;
+      const count = direction ? 1 + Math.round(3 * intensity) : 2;
+      const ahead = active ? distance + 58 : 50;
+      const tip = active && ahead > limit ? distance - radius - 9 : Math.min(limit, ahead);
+      const arrowStart = tip - (count - 1) * 8 - 8;
+      // More marks light up with distance. Their height follows the same
+      // quadratic increase as horizontal time travel.
+      for (let x = 10; x < limit; x += 9) {
+        if (hint && x >= arrowStart && x < tip + 4) continue;
+        const lit = active && x <= distance;
+        const h = 1.5 + 8 * x * x / (x * x + 12000);
+        const alpha = lit ? .5 + .4 * intensity : (hint ? .3 : .12) * Math.max(0, 1 - x / 230);
+        line(side * x, -h, side * x, h, alpha);
+      }
+      if (!hint) continue;
+      if (active) {
+        if (tip >= 14 && tip < distance) {
+          if (arrowStart > 0) line(0, 0, side * arrowStart, 0, .55);
+          line(side * (tip + 4), 0, side * distance, 0, .55);
+        } else line(0, 0, side * distance, 0, .55);
+      }
+      for (let i = 0; i < count; i++) {
+        const x = tip - i * 8;
+        if (x < 14) break;
+        c.globalAlpha = .92 - i * .18;
+        c.beginPath();
+        c.moveTo(side * (x - 5), -5);
+        c.lineTo(side * x, 0);
+        c.lineTo(side * (x - 5), 5);
+        c.stroke();
+      }
+    }
+    if (direction) {
+      const dx = touchX - startX;
+      c.lineWidth = 2;
+      line(dx, -8 - intensity * 5, dx, 8 + intensity * 5, 1);
+    }
+  }
+
   this.readout = (clock, series, active, scene) => {
     if (timeline.open) updateTimeline();
-    document.body.classList.toggle("dragging", !!drag?.moved);
+    document.body.classList.toggle("dragging", !!(drag?.swipe || drag?.moved));
     const show = timeline.open || (!dismissed && (active || performance.now() < revealUntil || !!clock.offset));
     const cleanPlayback = !!playback && dismissed;
     toggle.hidden = cleanPlayback;
@@ -381,7 +457,9 @@ function Input(view) {
     now.hidden = !clock.offset && !playback && !jump;
     info.hidden = !series;
     const wall = wallTime(clock.currentDate, clock.zone);
-    setText(clockTime, hm(wall).replace(":", " "));
+    const time = hm(wall);
+    if (clockTime.dateTime !== time) clockTime.dateTime = time;
+    setText(clockTime, time.replace(":", ""));
     const date = [wall.getUTCFullYear(), pad(wall.getUTCMonth()+1), pad(wall.getUTCDate())].join("-");
     setText(clockDate, date);
     const row = scene?.hours[Math.floor(scene.t / 60)];
@@ -421,16 +499,38 @@ function eventDuration(delta) {
   return 1000 * Math.max(0.5, Math.min(1, days / 7), days / 365.25);
 }
 
+function speedBlur(rate) {
+  return rate / (Math.abs(rate) + 38000);
+}
+
+// Use the slope of the same easing curve as the clock. This also works
+// when a single frame crosses several days or the eclipse approach point.
+function jumpBlur(jump, fraction) {
+  const {from, target, duration, f} = jumpSegment(jump, fraction);
+  const slope = 4 * f * (1 - f);
+  const rate = (target - from) * 1.5 * slope / duration;
+  // Build quickly on short trips. Ease out even when the peak speed is
+  // many years per second, so the last frame never snaps into focus.
+  return speedBlur(rate) * Math.sqrt(slope);
+}
+
+function jumpOffset(jump, fraction) {
+  const {from, target, f} = jumpSegment(jump, fraction);
+  return from + (target - from) * f * f * (3 - 2 * f);
+}
+
 // Reserve the last part of long jumps for the shadow crossing the disc.
-function jumpOffset({from, target, approach}, f) {
+function jumpSegment({from, target, approach, duration}, f) {
   if (approach != null) {
     if (f < 0.4) {
       target = approach;
+      duration *= .4;
       f /= 0.4;
     } else {
       from = approach;
+      duration *= .6;
       f = (f - 0.4) / 0.6;
     }
   }
-  return from + (target - from) * f * f * (3 - 2 * f);
+  return {from, target, duration, f};
 }

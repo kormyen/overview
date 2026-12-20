@@ -42,6 +42,13 @@ function cloudShape(row, previous, next) {
   return cover < 35 ? "cells" : "gold";
 }
 
+// Show a faint forecast in advance. Reach full strength at the event and
+// disappear within five displayed minutes, even while scrubbing backwards.
+function rainbowOpacity(minutesSince) {
+  if (minutesSince <= 0) return .32 + .68 * skyEase(1 + minutesSince / 60);
+  return 1 - skyEase(minutesSince / 5);
+}
+
 function weatherLayers(hours) {
   const layers = { clouds: [], rain: [], snow: [], fog: [], storms: [], rainbows: [] };
   for (let h = 0; h < 24; h++) {

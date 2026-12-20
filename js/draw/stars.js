@@ -176,7 +176,7 @@ function fixedSkyFrame(opened = new Date()) {
 function NightSky() {
   const getFrame = fixedSkyFrame();
   let stars, galaxy, key;
-  this.draw = (c, zone, lat, lon, width, height, start, span, night, px, py, dot, glow) => {
+  this.draw = (c, zone, lat, lon, width, height, start, span, night, px, py, dot, glow, seconds = null) => {
     stars ??= starDirections(HYG_STARS);
     const frame = getFrame(lat, lon, zone);
     // Fit the furthest visible declination at the screen corners.
@@ -200,7 +200,8 @@ function NightSky() {
       if (guides && p.up > 0 && star.strength > 0.12)
         guides.set(i, { ...p, alpha: alpha * skyEase(p.up * 12) });
       const v = star.strength * (0.58 + 0.42 * skyEase(p.up * 12));
-      c.globalAlpha = alpha;
+      const twinkle = seconds == null ? 1 : 1 + .18 * Math.sin(seconds * (.7 + i % 13 * .16) + i * 7.3);
+      c.globalAlpha = Math.min(1, alpha * twinkle);
       dot(p.x, p.y, 0.62 + 1.17 * v, star.color);
       if (v > 0.36 && p.up > 0) glow(p.x, p.y, 3 + 5 * v, "155,198,255", 0.42 * v * skyEase(p.up * 12));
     }

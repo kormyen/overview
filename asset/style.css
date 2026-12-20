@@ -276,7 +276,7 @@ body { margin: 0; }
   width: min(96%, 540px);
 }
 #when { top: 19%; }
-#clockTime { font-size: clamp(42px, min(15vw, 8vh), 82px); font-weight: 200; line-height: 1.12; }
+#clockTime { display: block; font-size: clamp(42px, min(15vw, 8vh), 82px); font-weight: 200; line-height: 1.12; }
 #clockDate { margin-top: 7px; white-space: pre; letter-spacing: .035em; }
 #conditions { top: 80%; }
 #weatherInfo:not([hidden]) { display: flex; justify-content: center; }
@@ -381,29 +381,6 @@ body { margin: 0; }
 .overview-button input[type=range] { max-width: 50%; accent-color: #9ed8cb; }
 .overview-button option { color: var(--color-highlight); }
 
-.cloud-viewport {
-  position: fixed;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  background: transparent;
-}
-.cloud-cover {
-  position: absolute;
-  top: 0;
-  left: 0;
-  pointer-events: none;
-  background: transparent;
-  animation: cloud-drift 18s ease-in-out infinite alternate;
-}
-@keyframes cloud-drift {
-  from { transform: translate(-2%, 1%) scale(1.06); }
-  to { transform: translate(2%, -1%) scale(1.08); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cloud-cover { animation: none; }
-}
-
 #timeline * { background: transparent; }
 #timeline::backdrop { background: #03142666; backdrop-filter: blur(9px); }
 #timeline {
@@ -476,11 +453,22 @@ body.dragging :is(#playback, #debugToggle, #settingsToggle) { display: none; }
 #debugPanel button { color: inherit; border: 0; border-radius: 16px; font-size: 28px; min-width: 48px; height: 44px; cursor: pointer; }
 #debugPanel button[aria-pressed] { width: 50%; font-size: 14px; }
 #debugPanel button[aria-pressed=true], #debugPanel button:active { background: #ffffff24; }
-#debugStyle { text-align: center; font-size: 14px; }
+#debugStyle { text-align: center; font-size: 14px; margin: auto; }
+#stylePicker { min-height: 44px; }
 @media (orientation: landscape) and (min-aspect-ratio: 3/2) {
   #debugPanel { left: 8px; transform: none; width: min(260px,30vw); }
   #debugPanel button { min-width: 40px; }
 }
+#debugPanel #extremeButtons:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 4px 0;
+  border-block: 1px solid #ffffff20;
+  padding: 4px 0;
+}
+#debugPanel #extremeButtons button, #debugPanel #extremePreview { width: 100%; font-size: 13px; }
+#debugPanel #extremePreview { background: #ffffff12; }
+#debugPanel:has(#extremeButtons:not([hidden])) { width: min(320px, 94vw); }
 #debugPanel [hidden] { display: none; }
 #debugPanel { max-height: calc(100dvh - 84px); overflow-y: auto; }
 #debugPanel #eventButtons:not([hidden]) {
@@ -498,9 +486,6 @@ body.dragging :is(#playback, #debugToggle, #settingsToggle) { display: none; }
   #debugPanel #eventButtons:not([hidden]) { grid-template-columns: repeat(4,minmax(0,1fr)); }
 }
 
-body.eclipse-fade .cloud-viewport {
-  filter: opacity(var(--sky-visibility));
-}
 body.eclipse-fade :is(#travel, #debugToggle, #exitPreview, #settingsToggle[aria-expanded=false]) {
   filter: opacity(var(--eclipse-ui-opacity));
 }

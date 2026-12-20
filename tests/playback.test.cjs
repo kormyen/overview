@@ -5,7 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const day = 86400000;
 
-function player(debug) {
+function player(debug, reduced = false) {
   let t = 0;
   const elements = new Map();
   function getElementById(id) {
@@ -23,7 +23,7 @@ function player(debug) {
   const ctx = vm.createContext({
     DAY_MS: day,
     performance: { now: () => t },
-    matchMedia: () => ({ matches: false }),
+    matchMedia: () => ({ matches: reduced }),
     settings: { container: getElementById("settings"), sample: { value: "" } },
     window: getElementById("window"),
     document: { getElementById, addEventListener() {} },
@@ -35,9 +35,23 @@ function player(debug) {
   const canvas = getElementById("overview");
   const input = new ctx.Input({ canvas, timeData, debug, dial: {x: 180, y: 320, deadZone: 24, swipeTop: 452}, refresh() {} });
   return {
+    get blur() { return timeData.spinBlur; },
     pointer(type, x, y, id = 1) {
       canvas["onpointer" + type]({type: "pointer" + type, clientX: 180 + x, clientY: 320 + y,
         button: 0, isPrimary: id === 1, pointerId: id});
+    },
+    guide() {
+      const paths = [];
+      let path;
+      input.drawGuide({
+        save() {}, restore() {}, translate() {}, setLineDash() {},
+        beginPath() { path = []; },
+        moveTo(x, y) { path.push([x,y]); },
+        lineTo(x, y) { path.push([x,y]); },
+        arc(x,y,r) { path.push([x,y,r]); },
+        stroke() { paths.push(path); }
+      });
+      return paths;
     },
     press(id) {
       getElementById(id).onclick();
@@ -173,4 +187,77 @@ test("a turn stays radial below the dial and a cancelled swipe has no inertia", 
   const paused = p.at(32);
   p.pointer("cancel", 110, 180);
   assert.equal(p.at(100), paused);
+});
+
+test("the lower guide follows the finger, shows speed and reverses at the touch origin", () => {
+  const p = player();
+  const arrows = () => p.guide().filter(path => path.length === 3).map(path => Math.sign(path[1][0]));
+  p.pointer("down", 0, 160);
+  assert.deepEqual(arrows(), [-1,-1,1,1]);
+  p.pointer("move", 24, 170);
+  assert.deepEqual(arrows(), [1]);
+  assert.deepEqual(p.guide()[0], [[204,490,24]]);
+  p.pointer("move", 110, 175);
+  assert.deepEqual(arrows(), [1,1,1]);
+  p.pointer("move", -150, 210);
+  assert.deepEqual(arrows(), [-1,-1,-1]);
+  p.pointer("move", 0, 160);
+  assert.deepEqual(arrows(), [-1,-1,1,1]);
+  p.pointer("up", 0, 160);
+  assert.deepEqual(p.guide(), []);
+});
+
+test("jump blur follows speed and direction and clears at both ends", () => {
+  const ctx = vm.createContext({DAY_MS: day});
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8"), ctx);
+  const jump = {from: 0, target: day, duration: 1000};
+  const blur = (f, target = day) => ctx.jumpBlur({...jump, target}, f);
+  assert.equal(blur(0), 0);
+  assert.equal(blur(1), 0);
+  assert.ok(blur(.1) > .2);
+  assert.ok(blur(.1) < blur(.5));
+  assert.ok(blur(.5) > .75);
+  assert.equal(blur(.5, -day), -blur(.5));
+  assert.ok(blur(.5, 365 * day) > blur(.5));
+  const eclipse = {...jump, target: 365 * day, approach: 365 * day - 3600000};
+  assert.ok(ctx.jumpBlur(eclipse, .2) > .95);
+  assert.equal(ctx.jumpBlur(eclipse, .4), 0);
+  assert.ok(ctx.jumpBlur(eclipse, .7) < .2);
+  assert.equal(ctx.jumpBlur(eclipse, 1), 0);
+});
+
+test("swipe blur tracks direction, speed and inertia and stops on touch", () => {
+  const p = player();
+  p.pointer("down", 0, 180);
+  p.pointer("move", 50, 180);
+  p.at(16);
+  const slow = p.blur;
+  p.pointer("move", 150, 180);
+  p.at(32);
+  const fast = p.blur;
+  assert.ok(fast > slow && slow > 0);
+  p.pointer("move", 0, 180);
+  p.at(48);
+  assert.equal(p.blur, 0);
+  p.pointer("move", -150, 180);
+  p.at(64);
+  assert.equal(p.blur, -fast);
+  p.pointer("up", -150, 180);
+  p.at(80);
+  p.at(96);
+  assert.ok(p.blur > -fast && p.blur < 0);
+  p.pointer("down", 100, 0);
+  p.at(112);
+  assert.equal(p.blur, 0);
+  p.pointer("move", 0, 100);
+  p.at(128);
+  assert.equal(p.blur, 0);
+});
+
+test("reduced motion disables swipe blur without stopping time changes", () => {
+  const p = player(undefined, true);
+  p.pointer("down", 0, 180);
+  p.pointer("move", 150, 180);
+  assert.ok(p.at(16) > 0);
+  assert.equal(p.blur, 0);
 });

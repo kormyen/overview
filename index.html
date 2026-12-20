@@ -36,6 +36,7 @@
   <script src="js/draw/weather.js"></script>
   <script src="js/data/stars/catalog.js"></script>
   <script src="js/draw/stars.js"></script>
+  <script src="js/draw/extreme.js"></script>
   <script src="js/draw/sky.js"></script>
   <script src="js/debug.js"></script>
   <script src="js/overview.js"></script>
@@ -58,14 +59,17 @@
   <section id="debugPanel" aria-label="Debug previews" hidden>
     <div>
       <button id="debugEvents" aria-pressed="true">Events</button>
+      <button id="debugExtreme" aria-pressed="false">Extreme</button>
       <button id="debugClouds" aria-pressed="false">Clouds</button>
     </div>
     <div id="eventButtons"></div>
+    <div id="extremeButtons" hidden></div>
     <div id="stylePicker" hidden>
       <button id="debugPrev" aria-label="Previous style">‹</button>
       <output id="debugStyle" aria-live="polite"></output>
       <button id="debugNext" aria-label="Next style">›</button>
     </div>
+    <button id="extremePreview" hidden>Full preview</button>
   </section>
   <dialog id="timeline" aria-labelledby="timelineTitle">
     <header><h2 id="timelineTitle">Timeline</h2><button id="closeTimeline" aria-label="Close timeline" autofocus>×</button></header>
@@ -76,7 +80,7 @@
   <button id="exitPreview" hidden></button>
   <div id="travel" hidden>
     <div id="when">
-      <div id="clockTime"></div>
+      <time id="clockTime"></time>
       <div id="clockDate"></div>
     </div>
     <div id="conditions">

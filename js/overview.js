@@ -65,7 +65,8 @@ function Overview() {
     forecast.update(lat, lon, now, this.refresh, editing || sample);
     debug.toggle.hidden = editing;
     preview.hidden = debug.open || editing || !sample;
-    if (debug.active) preview.textContent = SKY_EXAMPLES[debug.index] + " · Return to clock";
+    if (debug.index === "extreme") preview.textContent = "Preview · " + debug.extreme + " · Return to clock";
+    else if (debug.active) preview.textContent = SKY_EXAMPLES[debug.index] + " · Return to clock";
     else if (sample) preview.textContent = "Preview · " + SKY_EXAMPLES[settings.sample.value] + " · Back to live";
     const key = !sample && settings.tide.value ? settings.stormglassKey.value.trim() : "";
     if (!editing && !sample) {
@@ -113,7 +114,6 @@ function Overview() {
     }
     if (blackout !== this.blackout) {
       this.blackout = blackout;
-      document.body.style.setProperty("--sky-visibility", 1 - blackout);
       document.body.classList.toggle("eclipse-fade", blackout > 0);
       document.body.style.setProperty("--eclipse-ui-opacity", uiOpacity);
     }

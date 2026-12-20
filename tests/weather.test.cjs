@@ -495,6 +495,14 @@ test("possible rainbow timeline entry opens a short daylight effect after rain",
   const scene = minutes => events.current(clockAt(ctx, new Date(time + minutes * 60000).toISOString()),
     0, 0, [null,null,null,{rise:.25,set:.75}], forecast, 0);
   assert.equal(scene(0).kind, "rainbow");
+  const strength = m => scene(m).rainbowStrength[0];
+  assert.ok(strength(-120) > 0 && strength(-120) < strength(-30));
+  assert.equal(strength(0), 1);
+  assert.equal(strength(2.5), .5);
+  assert.equal(strength(5), 0);
+  assert.equal(strength(80), 0);
+  assert.equal(strength(0), 1);
+  assert.notEqual(scene(5).kind, "rainbow");
   assert.equal(scene(10).layers.rainbows[0], 480);
   assert.notEqual(scene(15).kind, "rainbow");
   for (const minutes of [-360, 15, 840]) assert.deepEqual(Array.from(scene(minutes).layers.rainbows), [480]);
@@ -596,7 +604,7 @@ test("marine feed shares location consent and can be disabled separately", () =>
   assert.match(weather, /uv_index/);
 });
 
-test("meteors hold their position until the shower ends", () => {
+test("with constant animation off, meteors hold their position until the shower ends", () => {
   const ctx = load();
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
   const shower = vm.runInContext("new MeteorShower()", ctx);
@@ -634,6 +642,14 @@ test("only forecast wave changes affect the tide curve and preserve its low tide
   assert.equal(stops[60], 1);
   drawMarine(false);
   assert.equal(stops.length, 0);
+  const missing = waves[12];
+  waves[12] = null;
+  drawMarine(false);
+  assert.ok(stops[100] > stops[105] && stops[105] > 0);
+  assert.equal(stops[110], 0);
+  assert.equal(stops[130], 0);
+  assert.ok(stops[135] > 0 && stops[135] < stops[140]);
+  waves[12] = missing;
   ctx.drawSkyTide(c, m => m * Math.PI / 720, {currentDate:new Date(0),currentDayPercentage:0}, series, false, waves);
   const draw = () => ctx.drawSkyTide(c, m => m * Math.PI / 720,
     {currentDate:new Date(0),currentDayPercentage:0}, series, false, waves);
@@ -646,6 +662,17 @@ test("only forecast wave changes affect the tide curve and preserve its low tide
   waves.fill({height: 6});
   draw();
   const deviation = points => Math.max(...points.map((r,i) => Math.abs(r - calm[i])));
+  const stillOpacity = stops;
+  const animate = seconds => ctx.drawSkyTide(c, m => m * Math.PI / 720,
+    {currentDate:new Date(0),currentDayPercentage:0}, series, false, waves, 0, true, false, seconds);
+  animate(0);
+  const first = radii;
+  animate(2);
+  assert.notDeepEqual(first, radii);
+  assert.deepEqual(stops, stillOpacity);
+  assert.ok(deviation(radii) > 0 && deviation(radii) < 2.5);
+  assert.ok(Math.abs(radii[0] - radii[240]) < .001);
+  draw();
   assert.ok(deviation(small) < .001);
   assert.ok(deviation(radii) < .001);
   waves[12] = {height: 7};
@@ -707,4 +734,173 @@ test("sunlight peaks at the strongest daylight UV interval, with a daylight midp
   hours[11].localMinute = 30;
   assert.equal(ctx.sunlightPeak(band, hours), 11 * 60);
   assert.equal(ctx.sunlightPeak({rise: .75, set: .25}, null), 0);
+});
+
+test("continuous meteor flights restart, leave smoothly and respect reduced motion", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  const shower = vm.runInContext("new MeteorShower()", ctx);
+  const pass = t => shower.update(t, true, false, true);
+  assert.ok(pass(0).every(f => f.opacity === 0));
+  const large = t => pass(t).find(f => f.path[3] === 1.5);
+  const first = large(550);
+  assert.ok(large(650).offset < first.offset);
+  assert.equal(large(1500), undefined);
+  assert.notDeepEqual(large(2985).path, first.path);
+  const later = pass(60000);
+  assert.ok(shower.active);
+  assert.deepEqual(shower.update(60000, false, false, true), later);
+  assert.equal(shower.update(62000, false, false, true).length, 0);
+  const still = shower.update(63000, true, true, true);
+  assert.deepEqual(shower.update(65000, true, true, true), still);
+  assert.equal(shower.active, false);
+});
+
+test("particles fade before recycling and lightning fades between strikes", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  const fall = (t, speed) => ctx.fallPhase(0, t, speed, 100);
+  assert.equal(fall(0, 50).opacity, 0);
+  assert.equal(fall(1, 50).opacity, 1);
+  assert.ok(fall(.5, 100).position < fall(.5, 50).position);
+  assert.ok(fall(1.999, 50).opacity < .001);
+  assert.equal(fall(2, 50).opacity, 0);
+  assert.equal(ctx.lightningPulse(0, 0), 0);
+  assert.equal(ctx.lightningPulse(.09, 0), 1);
+  assert.ok(ctx.lightningPulse(2, 0) < .001);
+});
+
+test("each cloud style evolves in real time without moving the forecast mask", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  const styles = ["gold", "silver", "broken", "veil", "front", "cells", "mist", "sunset"];
+  const motions = new Set();
+  for (const style of styles) {
+    function field(seconds, cover = .8) {
+      const pixels = new Uint8ClampedArray(4 * 16 * 16);
+      for (let i = 0; i < 256; i++) {
+        const x = (i % 16 - 8) * 31, y = ((i >> 4) - 8) * 54;
+        ctx.cloudPixel(pixels, i * 4, style, x, y, Math.hypot(x,y), cover, true, seconds);
+      }
+      return pixels;
+    }
+    const initial = field(0);
+    const differences = seconds => field(seconds).map((v, i) => Math.abs(v - initial[i]));
+    const later = differences(2);
+    const total = pixels => pixels.reduce((sum, n) => sum + n, 0);
+    assert.ok(total(later) > 2500, style);
+    assert.ok(total(differences(.016)) < total(later) / 10, style);
+    assert.ok(field(2, 0).every((v, i) => i % 4 !== 3 || v === 0), style);
+    assert.deepEqual(field(null), field(undefined));
+    motions.add(later.join(","));
+  }
+  assert.equal(motions.size, styles.length);
+});
+
+test("cloud shading follows rain intensity and blends across midnight", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  const shade = ctx.rainShade([[1380, 1440, 12], [0, 60, 3], [60, 120, .5]]);
+  assert.ok(shade[1410] > shade[30] && shade[30] > shade[90] && shade[90] > 0);
+  assert.equal(shade[720], 0);
+  assert.ok(shade[1320] > 0 && shade[1320] < shade[1380]);
+  for (let i = 0; i < 1440; i++)
+    assert.ok(Math.abs(shade[i] - shade[(i + 1) % 1440]) < .012);
+});
+
+test("blowing snow increases gradually and has an upper bound", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  assert.equal(ctx.blowingSnow(1), 0);
+  assert.ok(ctx.blowingSnow(1.1) < .01);
+  assert.equal(ctx.blowingSnow(2.25), .5);
+  assert.equal(ctx.blowingSnow(9), 1);
+});
+
+test("extreme weather styles stay separate from forecast scenes", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/extreme.js"), "utf8"), ctx);
+  const styles = vm.runInContext("EXTREME_STYLES", ctx);
+  const counts = {Blizzard: 1, Tornado: 5, Cyclone: 10, Hail: 6, "Dust storm": 1};
+  assert.deepEqual(Object.keys(styles).sort(), Object.keys(counts).sort());
+  assert.deepEqual(Array.from(styles.Blizzard), ["Blowing snow"]);
+  assert.deepEqual(Array.from(styles["Dust storm"]), ["Amber front"]);
+  for (const [name, options] of Object.entries(styles)) {
+    assert.equal(new Set(options).size, counts[name]);
+    options.forEach((_, i) => {
+      const scene = ctx.extremeScene(name, i);
+      assert.ok(scene.example);
+      assert.equal(scene.extreme.style, i);
+      assert.equal(scene.extreme.name, name);
+      assert.ok(scene.extreme.tint.length === 4);
+    });
+  }
+  assert.equal(ctx.exampleScene(0).extreme, undefined);
+});
+
+test("sunrise and sunset ticks brighten as the time marker approaches", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  const opacity = ctx.skyTickOpacity;
+  for (const quarter of [false, true]) {
+    for (const nearby of [false, true]) {
+      assert.equal(opacity(6, true, quarter, nearby), .5);
+      assert.ok(opacity(2, true, quarter, nearby) > .5);
+      assert.equal(opacity(2, true, quarter, nearby), opacity(2, false, false, true));
+      assert.equal(opacity(1, true, quarter, nearby), 1);
+      assert.equal(opacity(0, true, quarter, nearby), 1);
+    }
+  }
+  assert.equal(opacity(6, false, false, false), 1);
+  assert.equal(opacity(2, false, true, true), 1);
+});
+
+test("lightning changes its path and connects each strike to its selected time", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  const edge = u => Math.min(275 / Math.abs(Math.cos(u)), 525 / Math.abs(Math.sin(u)));
+  for (const minute of [960, 1170, 0, 720]) {
+    const u = minute * Math.PI / 720 + Math.PI / 2;
+    const channel = cycle => ctx.lightningChannel(1 + minute * 7919 + cycle * 104729, 181, u, edge);
+    const first = channel(1);
+    assert.deepEqual(first, channel(1));
+    assert.notDeepEqual(first.trunk, channel(2).trunk);
+    for (const {trunk, forks} of [first, channel(2)]) {
+      assert.deepEqual(Array.from(trunk[0]), [0, 0]);
+      const [x, y] = trunk.at(-1);
+      assert.ok(Math.hypot(181 + x, y) > edge(u + Math.atan2(y, 181 + x)));
+      assert.ok(forks.every(branch => trunk.some(([x,y]) => x === branch[0][0] && y === branch[0][1])));
+    }
+  }
+  assert.ok(ctx.lightningPulse(.41, .54) > ctx.lightningPulse(.41));
+});
+
+test("lightning favours both storm edges and varies inside the forecast interval", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  for (const [start, end] of [[0, 60], [960, 1170], [1380, 1440]]) {
+    const span = end - start;
+    for (const side of [0, 1]) {
+      const times = Array.from({length: 20}, (_, i) => ctx.lightningMinute(start, end, side, i));
+      assert.ok(times.every(t => t >= start && t <= end));
+      const edge = side ? end : start;
+      assert.ok(times.includes(edge));
+      assert.equal(times.filter(t => Math.abs(t - edge) <= span * .2).length, 16);
+      assert.equal(times.filter(t => Math.abs(t - (start + end) / 2) <= span * .25).length, 4);
+      assert.ok(new Set(times).size > 12);
+    }
+  }
+});
+
+test("rainbow opens and closes symmetrically, including a mid-fold reversal", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  const fold = vm.runInContext("new RainbowFold()", ctx);
+  assert.equal(fold.update(1, 0, true), 0);
+  assert.equal(fold.update(1, 210, true), .5);
+  assert.equal(fold.update(1, 420, true), 1);
+  assert.equal(fold.update(0, 630, true), .5);
+  assert.equal(fold.update(1, 735, true), .75);
+  assert.equal(fold.update(0, 1050, true), 0);
+  assert.equal(fold.update(1, 1051, false), 1);
 });

@@ -13,6 +13,7 @@ class SkyDebug {
       ["cells", "Cloud islands"], ["mist", "Soft overcast"], ["sunset", "Sunlit haze"]
     ]
   };
+  extreme = "Blizzard";
   selection = {Clouds: 0};
 
   constructor(refresh) {
@@ -23,7 +24,19 @@ class SkyDebug {
     this.picker = document.getElementById("stylePicker");
     this.time = document.getElementById("debugTime");
     this.name = document.getElementById("debugStyle");
-    this.tabs = ["Events", "Clouds"].map(category => {
+    this.extremes = document.getElementById("extremeButtons");
+    this.preview = document.getElementById("extremePreview");
+    this.preview.onclick = () => this.setOpen(false, "extreme");
+    for (const name of Object.keys(EXTREME_STYLES)) {
+      const button = document.createElement("button");
+      button.textContent = name;
+      button.onclick = () => {
+        this.extreme = name;
+        this.setOpen(true);
+      };
+      this.extremes.append(button);
+    }
+    this.tabs = ["Events", "Extreme", "Clouds"].map(category => {
       const button = document.getElementById("debug" + category);
       button.onclick = () => {
         this.category = category;
@@ -53,6 +66,9 @@ class SkyDebug {
     this.toggle.setAttribute("aria-label", open ? "Close debug" : "Debug");
     this.tabs.forEach(button => button.setAttribute("aria-pressed", String(button.id === "debug" + this.category)));
     this.events.hidden = this.category !== "Events";
+    this.extremes.hidden = this.preview.hidden = this.category !== "Extreme";
+    for (const button of this.extremes.children)
+      button.setAttribute("aria-pressed", String(button.textContent === this.extreme));
     this.picker.hidden = !this.events.hidden;
     this.panel.scrollTop = 0;
     if (open && this.events.hidden) this.step(0);
@@ -60,11 +76,16 @@ class SkyDebug {
   }
 
   step(direction) {
-    const options = this.styles[this.category];
+    const extreme = this.category === "Extreme";
+    const key = extreme ? this.extreme : this.category;
+    const options = extreme ? EXTREME_STYLES[key] : this.styles[key];
     if (!this.open || !options) return;
-    const i = (this.selection[this.category] + direction + options.length) % options.length;
-    this.selection[this.category] = i;
-    this.name.textContent = (i + 1) + "/" + options.length + " · " + options[i][1];
+    const i = ((this.selection[key] ?? 0) + direction + options.length) % options.length;
+    this.selection[key] = i;
+    const single = options.length === 1;
+    document.getElementById("debugPrev").hidden = single;
+    document.getElementById("debugNext").hidden = single;
+    this.name.textContent = single ? options[i] : (i + 1) + "/" + options.length + " · " + (extreme ? options[i] : options[i][1]);
     this.refresh();
   }
 
@@ -72,14 +93,15 @@ class SkyDebug {
     if (!this.active || !turns) return;
     this.minute = ((this.minute ?? this.scene().t) + turns * 1440 + 1440) % 1440;
     const two = n => String(Math.floor(n)).padStart(2, "0");
-    this.time.textContent = two(this.minute / 60) + " " + two(this.minute % 60);
+    this.time.textContent = two(this.minute / 60) + two(this.minute % 60);
     this.time.hidden = false;
     this.refresh();
   }
 
   scene() {
     const i = this.index ?? (this.category === "Clouds" ? 1 : 0);
-    const scene = exampleScene(i);
+    const extreme = this.category === "Extreme";
+    const scene = extreme ? extremeScene(this.extreme, this.selection[this.extreme]) : exampleScene(i);
     scene.debug = true;
     if (this.minute != null) {
       // The preset time is the peak. Scrubbing takes over from the automatic loop.

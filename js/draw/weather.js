@@ -3,29 +3,89 @@
 // Leave room outside the hour marks for the wave contour.
 const SKY_SIZE = 550;
 
-// Radial glints vary in brightness independently of their length.
-function drawRainGlint(c, intensity, rand) {
-  const depth = rand();
-  const length = 54 * (.42 + depth) * (.6 + intensity);
-  const gradient = c.createLinearGradient(0, 0, length, 0);
+// Reuse a soft streak instead of blurring every drop on every frame.
+let glintTexture;
+function rainGlint() {
+  if (glintTexture) return glintTexture;
+  const image = document.createElement("canvas");
+  image.width = 192;
+  image.height = 32;
+  const c = image.getContext("2d");
+  const gradient = c.createLinearGradient(0, 0, image.width, 0);
   gradient.addColorStop(0, "#f0fbff00");
   gradient.addColorStop(.14, "#ffffff");
   gradient.addColorStop(.55, "#a8d9ff8a");
   gradient.addColorStop(1, "#9cdcff00");
-  c.globalAlpha = .12 + .88 * rand() ** 1.7;
-  c.lineWidth = .65 + .45 * depth;
-  c.strokeStyle = gradient;
+  c.fillStyle = gradient;
   c.shadowBlur = 7;
   c.shadowColor = "#91dcff";
-  c.beginPath();
-  c.moveTo(0, 0);
-  c.lineTo(length, 0);
-  c.stroke();
+  c.fillRect(0, 15, image.width, 2);
+  return glintTexture = image;
+}
+
+// Snowfall is in cm/h. This controls the appearance only.
+function blowingSnow(rate) {
+  return skyEase((rate - 1) / 2.5);
+}
+
+// Each particle stays in its forecast sector and fades at both ends.
+function fallPhase(seed, seconds, speed, distance) {
+  const f = (seed + seconds * speed / distance) % 1;
+  return {position: 1 - f, opacity: skyEase(f / .12) * skyEase((1 - f) / .21)};
+}
+
+// Four of five strikes favour an edge. Alternate which end sends a
+// strike into the storm, without placing any tips outside forecast hours.
+function lightningMinute(start, end, side, cycle) {
+  const span = end - start;
+  const slot = (cycle + 2 * side) % 5;
+  const f = ((cycle + 1) * .618034 + side * .37 + start * .013) % 1;
+  if (slot === 4) return start + span * (.25 + .5 * f);
+  const inset = slot === 0 ? 0 : Math.min(19, span * .2) * f;
+  return side ? end - inset : start + inset;
+}
+
+// A weaker return stroke follows the
+// same channel on some passes. Only the local cloud bank lights up.
+function lightningPulse(t, echo = 0) {
+  const pulse = age => skyEase(age / .09) * Math.exp(-Math.max(0, age - .09) * 5.5);
+  return pulse(t) + echo * pulse(t - .32);
+}
+
+function lightningChannel(seed, tip, angle, edgeR) {
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  random(); // Mix adjacent forecast minutes before choosing the entry angle.
+  const lean = (random() - .5) * .43;
+  const radius = edgeR(angle + lean) + 36;
+  const length = radius * Math.cos(lean) - tip;
+  const offset = radius * Math.sin(lean);
+  const count = Math.ceil(length / 9);
+  const trunk = [[0, 0]], forks = [];
+  let bend = 0;
+  for (let i = 1; i < count; i++) {
+    const f = (i + random() * .6 - .3) / count;
+    bend = .72 * bend + (random() - .5) * 17;
+    trunk.push([length * f, offset * f + bend * Math.sin(Math.PI * f) ** .5]);
+  }
+  trunk.push([length, offset]);
+  for (let i = 0; i < Math.min(5, 2 + length / 95); i++) {
+    let [x, y] = trunk[Math.floor(count * (.36 + .55 * random()))];
+    const branch = [[x, y]];
+    const side = random() < .5 ? -1 : 1;
+    const span = Math.min(x * .8, 21 + 42 * random());
+    for (let j = 0; j < 6; j++) {
+      x -= span / 6;
+      y += side * (1 + span * .085) + (random() - .5) * 11;
+      branch.push([x, y]);
+    }
+    forks.push(branch);
+  }
+  return {trunk, forks, length, offset, width: 2.2 + random(), echo: random() < .6 ? .54 : 0};
 }
 
 // The dial has a radius of 165 design units. Extend the weather to the actual
 // edges of a rectangular screen, and fade it independently of the clock rim.
-function weatherCanvas(width, height, a, layers, kind, rotation) {
+function weatherCanvas(width, height, a, layers, kind, rotation, moving = false) {
   const layer = document.createElement("canvas"),
     scale = Math.min(1.8, 1800 / Math.max(width, height));
   layer.width = Math.round(width * scale);
@@ -51,7 +111,42 @@ function weatherCanvas(width, height, a, layers, kind, rotation) {
     dot(x, y, r, g);
   }
 
-  let seed = 37;
+  // Cache the expensive fog and star field independently of the
+  // precipitation. WeatherFade can still snapshot the last painted frame.
+  let backdrop;
+  if (moving && (layers.fog.length || kind === "meteors")) {
+    backdrop = weatherCanvas(width, height, a, {fog: layers.fog, rain: [], snow: [], storms: [], rainbows: []}, kind === "aurora" ? "fog" : kind, rotation);
+  }
+  const aurora = kind === "aurora" ? new Aurora(width, height, rotation) : null;
+  const whiteout = layers.snow.filter(([, , rate]) => rate > 1);
+  function paint(seconds) {
+    if (moving) {
+      c.clearRect(-width / 2 - 1, -height / 2 - 1, width + 2, height + 2);
+      if (backdrop) {
+        c.save();
+        if (kind !== "meteors") {
+          c.translate(width * .025 * Math.sin(seconds * .19), height * .014 * Math.sin(seconds * .31));
+          c.scale(1.07, 1.07 + .015 * Math.sin(seconds * .38));
+          c.globalAlpha = .9 + .1 * Math.sin(seconds * .52);
+        }
+        c.drawImage(backdrop, -width / 2, -height / 2, width, height);
+        c.restore();
+      }
+    }
+    for (const [lo, end, rate] of whiteout) {
+      const strength = blowingSnow(rate);
+      for (let m = lo + 10; m < end; m += 20) {
+        const u = a(m), r = edgeR(u);
+        const gust = .85 + .15 * Math.sin(seconds * 1.7 + m * .04);
+        glow(r * .89 * Math.cos(u), r * .89 * Math.sin(u), r * .52, "220,239,255", .24 * strength * gust);
+      }
+    }
+    aurora?.draw(c, seconds);
+    precipitation(seconds);
+    if (!moving) atmosphere();
+  }
+
+  let seed;
   function rand() {
     seed = (seed * 16807) % 2147483647;
     return seed / 2147483647;
@@ -60,225 +155,301 @@ function weatherCanvas(width, height, a, layers, kind, rotation) {
   function edgeR(u) {
     return Math.min(width / Math.abs(Math.cos(u)), height / Math.abs(Math.sin(u))) / 2;
   }
-  for (const [lo, end, amount] of layers.rain) {
-    const span = end - lo;
-    const f = Math.min(1, Math.log1p(amount) / Math.log(21)),
-      count = Math.ceil(1.5 * Math.ceil(((2 + Math.round(24 * f)) * span) / 60));
-    for (let j = 0; j < count; j++) {
-      let u = a(lo + (span * (j + 0.08 + 0.84 * rand())) / count),
-        r = 177 + (edgeR(u) - 196) * (0.05 + 0.92 * rand());
-      c.save();
-      c.rotate(u);
-      c.translate(r, 0);
-      drawRainGlint(c, f, rand);
-      c.restore();
-    }
-  }
-
-  for (const [start, end] of layers.storms)
-    for (let m of [start, end]) {
-      c.save();
-      c.rotate(a(m));
-      c.translate(204, 0);
-      const edge = edgeR(a(m)) - 204;
-      const L = Math.min(80, edge + 16);
-      glow(edge, 0, 205, "137,46,255", 0.72);
-      glow(edge - 5, 0, 94, "210,143,255", 0.87);
-      glow(edge - 5, 0, 35, "244,208,255", 0.72);
-      c.scale(1, m === start ? 1 : -1);
-      c.lineJoin = "round";
-      c.lineCap = "round";
-      function bolt(pts, w, trunk = false) {
-        // Extend the trunk beyond the viewport. Keep the fine branches near
-        // the dial at the same scale even on the long side of a phone.
-        if (trunk) {
-          let offset = pts[0][1];
-          for (let x = L; x < edge + 24;) {
-            x += 6 + 11 * rand();
-            offset = offset * 0.76 + (rand() - 0.5) * 14;
-            pts.unshift([x / L, offset]);
-          }
-        }
-        for (let [weight, col] of [
-          [w * 10, "#983aff35"],
-          [w * 4, "#bd7aff77"],
-          [w * 1.8, "#cdadff88"],
-          [w, "#fff9ff"]
-        ]) {
-          c.beginPath();
-          pts.forEach(([x, y]) => c.lineTo(x * L, y));
-          c.strokeStyle = col;
-          c.lineWidth = weight;
-          c.shadowColor = "#b066ff";
-          c.shadowBlur = weight * 1.6 + 3;
-          c.stroke();
-        }
+  const strikes = layers.storms.flatMap(([start, end]) => [start, end].map((minute, side) => {
+    const tip = 181;
+    const period = 3.25 + (start % 11) * .08;
+    let previous, channel, angle;
+    return seconds => {
+      const time = seconds + start * .137 + side * period * .5;
+      const cycle = moving ? Math.floor(time / period) : 0;
+      const age = time - cycle * period;
+      if (cycle !== previous) {
+        angle = a(moving ? lightningMinute(start, end, side, cycle) : minute);
+        channel = lightningChannel(1 + minute * 7919 + cycle * 104729, tip, angle, edgeR);
+        previous = cycle;
       }
-      bolt(
-        [
-          [0.58, 3],
-          [0.52, 9],
-          [0.41, 11],
-          [0.37, 16],
-          [0.27, 18]
-        ],
-        0.68
-      );
-      bolt(
-        [
-          [0.31, 1],
-          [0.28, -4],
-          [0.17, -7],
-          [0.12, -12]
-        ],
-        0.53
-      );
-      bolt(
-        m === start
-          ? [
-              [1, -6],
-              [0.86, -2],
-              [0.81, -4],
-              [0.68, 1],
-              [0.59, 0],
-              [0.55, 4],
-              [0.41, 1],
-              [0.35, 3],
-              [0.31, 1],
-              [0.19, 4],
-              [0, 0]
-            ]
-          : [
-              [1, 7],
-              [0.87, 3],
-              [0.81, 5],
-              [0.58, 3],
-              [0.53, -1],
-              [0.42, 0],
-              [0.38, -2],
-              [0.31, 1],
-              [0.12, -2],
-              [0, 0]
-            ],
-        1.72,
-        true
-      );
-      c.restore();
-    }
-
-  for (const [begin, end, amount] of layers.snow) {
-    const mid = (begin + end) / 2,
-      w = (end - begin) / 2;
-    for (let j = 0; j < 2.5 * w * Math.min(2, amount + 0.4); j++) {
-      let v = rand() * 2 - 1,
-        u = a(mid + v * w),
-        r = 157 + rand() * (edgeR(u) - 157);
-      dot(
-        r * Math.cos(u),
-        r * Math.sin(u),
-        0.24 + rand() ** 2 * 0.78,
-        "rgba(245,253,255," + (0.32 + 0.67 * rand()) + ")"
-      );
-    }
-  }
-
-  for (const [begin, end] of layers.fog) {
-    const span = end - begin;
-    for (let j = 0; j < span * 0.55; j++) {
-      const u = a(begin + rand() * span);
+      const {trunk, forks, length, offset, width: core, echo} = channel;
+      const flash = moving ? lightningPulse(age, echo) : 1;
+      if (flash <= .002) return;
       c.save();
-      c.rotate(u);
-      c.translate(134 + rand() * (edgeR(u) - 112), 0);
-      c.rotate(-0.5 + rand());
-      c.scale(1.45, 0.35 + rand() * 0.65);
-      glow(0, 0, 42 + rand() * 76, "216,230,244", 0.08 + 0.15 * rand());
+      c.rotate(angle);
+      c.translate(tip, 0);
+      c.lineJoin = c.lineCap = "round";
+      function stroke(points, weight, color) {
+        c.beginPath();
+        for (const [x, y] of points) c.lineTo(x, y);
+        c.strokeStyle = color;
+        c.lineWidth = weight;
+        c.stroke();
+      }
+      c.globalAlpha = flash;
+      glow(length - 36, offset, 235, "143,63,255", .86);
+      glow(length - 40, offset, 110, "226,178,255", .92);
+      glow(length * .44, offset * .44, 82, "182,127,255", .57);
+      // Reveal the channel from the screen edge down to the hour mark.
+      if (moving && age < .09) {
+        c.beginPath();
+        c.rect(length * (1 - skyEase(age / .09)) - 3, -height - width, length + 16, 2 * (height + width));
+        c.clip();
+      }
+      glow(0, 0, 25, "185,119,255", .96);
+      dot(0, 0, 2.1, "#f3e2ff");
+      for (const branch of forks) {
+        stroke(branch, 4, "#a764ff60");
+        stroke(branch, 1, "#f2eaffdd");
+      }
+      c.shadowColor = "#b066ff";
+      c.shadowBlur = 15 * scale;
+      stroke(trunk, core * 6, "#993dff47");
+      stroke(trunk, core * 2.6, "#cb97ff9e");
+      stroke(trunk, core, "#fffbff");
       c.restore();
+    };
+  }));
+
+  function precipitation(seconds) {
+    seed = 37;
+    for (const [lo, end, amount] of layers.rain) {
+      const span = end - lo;
+      const f = Math.min(1, Math.log1p(amount) / Math.log(21)),
+        count = Math.ceil(1.5 * Math.ceil(((2 + Math.round(24 * f)) * span) / 60));
+      for (let j = 0; j < count; j++) {
+        const u = a(lo + span * (j + .08 + .84 * rand()) / count);
+        const distance = edgeR(u) - 165;
+        const seed = rand(), depth = rand();
+        const speed = (70 + 165 * f) * (.65 + .7 * depth);
+        const drop = moving ? fallPhase(seed, seconds, speed, distance) : {position: seed, opacity: 1};
+        const length = 54 * (.42 + depth) * (.6 + f);
+        const thickness = .65 + .45 * depth;
+        c.save();
+        c.rotate(u);
+        c.globalAlpha = drop.opacity * (.12 + .88 * rand() ** 1.7);
+        c.drawImage(rainGlint(), 170 + distance * drop.position, -8 * thickness, length, 16 * thickness);
+        c.restore();
+      }
     }
-  }
-  if (kind === "meteors") {
-    drawStarRiver(c, width, height, rotation, glow, dot);
-  } else if (kind === "aurora") {
-    c.save();
-    c.rotate(rotation);
-    c.scale(width / 500, height / 500);
-    drawAurora(c);
-    c.restore();
-  }
-  if (kind !== "meteors") {
-    // Keep the centre readable, without a hard boundary at the rim.
-    const mask = c.createRadialGradient(0, 0, 58, 0, 0, 265);
-    for (let i = 0; i <= 16; i++) {
-      const f = i / 16;
-      mask.addColorStop(f, "rgba(0,0,0," + f * f * (3 - 2 * f) + ")");
+
+    for (const strike of strikes) strike(seconds);
+
+    for (const [begin, end, amount] of layers.snow) {
+      const gust = blowingSnow(amount);
+      const count = Math.ceil((end - begin) * (1 + Math.min(1.5, amount) + 2 * gust));
+      for (let j = 0; j < count; j++) {
+        const u = a(begin + rand() * (end - begin));
+        const distance = edgeR(u) - 157;
+        const seed = rand(), size = .41 + rand() ** 2 * .74;
+        const speed = (10 + 17 * size) * (1 + gust * 3.8);
+        const flake = moving ? fallPhase(seed, seconds, speed, distance) : {position: seed, opacity: 1};
+        const r = 157 + flake.position * distance;
+        const drift = moving ? .018 * Math.sin(seconds * .85 + seed * 31) : 0;
+        const angle = u + drift + gust * (.5 - flake.position) * .19;
+        const x = r * Math.cos(angle), y = r * Math.sin(angle);
+        const opacity = flake.opacity * (.72 + .28 * rand());
+        const color = "rgba(245,253,255," + opacity + ")";
+        if (gust > 0 && j % 3) {
+          const length = gust * size * (5 + 3 * Math.sin(seconds * 2 + u * 5));
+          const tilt = angle - Math.atan(.19 * gust * r / distance);
+          c.beginPath();
+          c.moveTo(x, y);
+          c.lineTo(x + length * Math.cos(tilt), y + length * Math.sin(tilt));
+          c.strokeStyle = color;
+          c.lineWidth = size;
+          c.stroke();
+        } else dot(x, y, size, color);
+      }
     }
-    c.globalCompositeOperation = "destination-in";
-    c.fillStyle = mask;
-    c.fillRect(-width / 2, -height / 2, width, height);
-    c.globalCompositeOperation = "source-over";
-  }
-  for (const minute of layers.rainbows) {
-    c.save();
-    const angle = a(minute);
-    c.rotate(angle);
-    c.translate(165, 0);
-    const reach = edgeR(angle) - 165;
-    // Start the spectrum just behind the rim. Its axis stays on the event minute.
-    const colors = ["#be66ff", "#537aff", "#29eaff", "#45ff98", "#fff854", "#ff9938", "#ff476d"];
-    const length = Math.hypot(width, height);
-    for (const [spread, alpha] of [[.9, .32], [.56, .46], [.34, .68], [.23, 1]]) {
-      const spectrum = c.createConicGradient(-pi, -14, 0);
-      const half = Math.atan(spread * Math.min(1, 190 / reach)) / (2 * pi);
-      spectrum.addColorStop(.5 - half, colors[0] + "00");
-      colors.forEach((color, i) => spectrum.addColorStop(.5 + (i - 3) * half / 4.6, color));
-      spectrum.addColorStop(.5 + half, colors.at(-1) + "00");
-      c.fillStyle = spectrum;
-      c.globalAlpha = alpha;
-      c.fillRect(0, -length / 2, length, length);
-    }
-    c.globalAlpha = 1;
-    c.globalCompositeOperation = "screen";
-    glow(reach * .8, -reach * .21, reach * .56, "120,128,255", .52);
-    glow(reach * .8, reach * .21, reach * .56, "255,114,69", .52);
-    glow(0, 0, 42, "255,241,203", .65);
-    glow(0, 0, 14, "255,254,236", 1);
-    dot(0, 0, 2.2, "#fffef2");
-    c.restore();
   }
 
+  function atmosphere() {
+    seed = 113;
+    for (const [begin, end] of layers.fog) {
+      const span = end - begin;
+      for (let j = 0; j < span * 0.55; j++) {
+        const u = a(begin + rand() * span);
+        c.save();
+        c.rotate(u);
+        c.translate(134 + rand() * (edgeR(u) - 112), 0);
+        c.rotate(-0.5 + rand());
+        c.scale(1.45, 0.35 + rand() * 0.65);
+        glow(0, 0, 42 + rand() * 76, "216,230,244", 0.08 + 0.15 * rand());
+        c.restore();
+      }
+    }
+    if (kind === "meteors") {
+      drawStarRiver(c, width, height, rotation, glow, dot);
+
+    }
+    if (kind !== "meteors" && kind !== "aurora") {
+      // Keep the centre readable, without a hard boundary at the rim.
+      const mask = c.createRadialGradient(0, 0, 58, 0, 0, 265);
+      for (let i = 0; i <= 16; i++) {
+        const f = i / 16;
+        mask.addColorStop(f, "rgba(0,0,0," + f * f * (3 - 2 * f) + ")");
+      }
+      c.globalCompositeOperation = "destination-in";
+      c.fillStyle = mask;
+      c.fillRect(-width / 2, -height / 2, width, height);
+      c.globalCompositeOperation = "source-over";
+    }
+  }
+
+  if (moving) layer.paintFrame = paint;
+  else paint(0);
   return layer;
 }
-function drawAurora(c) {
-  let img = c.createImageData(900, 900),
-    z = img.data;
-  for (let row = 0; row < 900; row++)
-    for (let col = 0; col < 900; col++) {
-      let x = col / 1.8 - 250,
-        y = row / 1.8 - 250,
-        r = Math.hypot(x, y);
-      if (r < 125 || y < 5) continue;
-      const u = Math.atan2(x, y);
-      let wave =
-        208 + 17 * Math.sin(3 * u + 0.38) + 10 * Math.sin(7 * u + 0.85) + 5 * Math.sin(15 * u + 0.6);
-      let d = r - wave,
-        env =
-          (0.59 + 0.41 * Math.cos(u * 4 + 0.65)) *
-          (0.5 + 0.5 * Math.sin(y * 0.012)) *
-          Math.max(0, Math.min(1, (y - 15) / 72));
-      // A broad, smooth falloff on both sides of each ribbon.
-      const curtain = offset => Math.exp(-((offset / (offset < 0 ? 19 : 48)) ** 2));
-      const g = curtain(d) * .9,
-        p = curtain(d - 27 - 14 * Math.sin(6 * u)) * 0.72,
-        b = curtain(d + 20) * 0.25;
-      let j = (row * 900 + col) * 4;
-      z[j] = 30 * g + 170 * p;
-      z[j + 1] = 252 * g + 40 * p + 170 * b;
-      z[j + 2] = 154 * g + 226 * p + 245 * b;
-      z[j + 3] = 255 * env * Math.min(1, g + p + b);
+
+// Keep the same opening and closing motion during quick scrubs. The
+// forecast controls the target. A full fold takes at least 420 ms.
+class RainbowFold {
+  amount = 0;
+  last = null;
+
+  update(target, now, moving) {
+    const step = this.last == null ? 0 : Math.min(1, (now - this.last) / 420);
+    this.last = now;
+    this.amount = moving ? Math.max(this.amount - step, Math.min(this.amount + step, target)) : target;
+    return this.amount;
+  }
+}
+
+// Draw separately so the time marker can fade each rainbow independently
+// without invalidating the cached forecast or waiting for a weather crossfade.
+function drawRainbow(c, width, height, angle, opacity, seconds, glow, dot, opening = 1) {
+  if (opacity <= 0) return;
+  c.save();
+  const pi = Math.PI;
+  c.rotate(angle);
+  c.translate(165, 0);
+  // Fold every band and its glints together around the fixed event ray.
+  c.scale(1, .015 + .985 * skyEase(opening));
+  const reach = Math.min(width / Math.abs(Math.cos(angle)), height / Math.abs(Math.sin(angle))) / 2 - 165;
+  // Start the spectrum just behind the rim. Its axis stays on the event minute.
+  const colors = ["174,103,255", "52,126,255", "25,246,255", "84,255,172", "255,249,94", "255,171,64", "255,80,126"];
+  const spread = Math.min(1, 190 / reach);
+  const core = .25;
+  const length = Math.hypot(width, height);
+  // Shift the inner colour bands while keeping the rainbow centred on its time.
+  const shimmer = seconds != null ? .28 * Math.sin(seconds * .83 + angle) : 0;
+  const bandAngle = (i, half) => (i - 3 + shimmer) * half / 4.6;
+  for (const [width, alpha] of [[1.02, .44], [.58, .64], [.36, .86], [core, 1]]) {
+    const spectrum = c.createConicGradient(-pi, -14, 0);
+    const half = Math.atan(width * spread) / (2 * pi);
+    spectrum.addColorStop(.5 - half, `rgba(${colors[0]},0)`);
+    colors.forEach((color, i) => spectrum.addColorStop(.5 + bandAngle(i, half), `rgb(${color})`));
+    spectrum.addColorStop(.5 + half, `rgba(${colors.at(-1)},0)`);
+    c.fillStyle = spectrum;
+    c.globalAlpha = opacity * alpha * (1 - Math.abs(shimmer) * .32);
+    c.fillRect(0, -length / 2, length, length);
+  }
+  c.globalAlpha = opacity;
+  c.globalCompositeOperation = "screen";
+  // Cool reflected light runs alongside the spectrum without obscuring it.
+  const halo = Math.min(190, reach);
+  for (const f of [.3, .56, .82, 1]) {
+    const radius = halo * f;
+    glow(reach * f, -radius * .26, radius * .9, "38,97,255", .58);
+    glow(reach * f, -radius * .095, radius * .45, "66,228,255", .52);
+    glow(reach * f, radius * .14, radius * .52, "255,159,104", .29);
+  }
+  glow(reach * .8, halo * .21, halo * .56, "255,114,69", .52);
+  // Stable positions with independent pulses keep the facets from flickering.
+  const time = seconds ?? 0;
+  // Add a narrow luminous centre and a wider halo, both tapered at the dial.
+  const bloom = c.createConicGradient(-pi, -14, 0);
+  for (const [offset, color] of [
+    [-.64, "#433aff00"], [-.25, "#534fff70"], [-.1, "#13bfffbd"],
+    [0, "#d9ffffd9"], [.095, "#ffed89a6"], [.22, "#ff567b63"], [.62, "#ff528000"]
+  ]) bloom.addColorStop(.5 + Math.atan(offset * spread) / (2 * pi), color);
+  c.globalAlpha = opacity * (.94 + .06 * Math.sin(time * .89));
+  c.fillStyle = bloom;
+  c.fillRect(0, -length / 2, length, length);
+  c.globalAlpha = opacity;
+  const sweep = .53 + .32 * Math.sin(time * .89);
+  glow(reach * sweep, 0, Math.min(70, reach * .36), "122,255,248", .38);
+  // Keep each facet on a moving stop of the core gradient.
+  const facets = [2, 6, 1, 4, 0, 5];
+  for (let i = 0; i < facets.length; i++) {
+    const band = facets[i], color = colors[band];
+    const f = .22 + .13 * i;
+    const x = f * reach;
+    const y = (x + 14) * Math.tan(bandAngle(band, Math.atan(core * spread)));
+    const pulse = (.5 + .5 * Math.cos(time * (1.6 + .24 * (i % 6)) + i * 2.41)) ** 6;
+    const brilliance = (.14 + .86 * pulse) * skyEase(f * 5);
+    c.globalAlpha = opacity * brilliance;
+    dot(x, y, .45 + pulse * .86, `rgb(${color})`);
+    if (pulse < .08) continue;
+    glow(x, y, 13 + 10 * pulse, color, .86);
+    const r = (3 + i % 7) * pulse;
+    c.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = k * pi / 4 - angle + .2;
+      const radius = k % 2 ? .12 * r : k % 4 ? .66 * r : r;
+      c.lineTo(x + radius * Math.cos(a), y + radius * Math.sin(a));
     }
-  const curtainLayer = document.createElement("canvas");
-  curtainLayer.width = curtainLayer.height = 900;
-  curtainLayer.getContext("2d").putImageData(img, 0, 0);
-  c.drawImage(curtainLayer, -250, -250, 500, 500);
+    c.fillStyle = `rgb(${color})`;
+    c.fill();
+  }
+  c.globalAlpha = opacity;
+  glow(0, 0, 42, "255,241,203", .65);
+  glow(0, 0, 14, "255,254,236", 1);
+  dot(0, 0, 2.2, "#fffef2");
+  c.restore();
+}
+
+// Sample each curtain across the screen. The soft field needs much less
+// resolution than the dial. Reuse its buffer and interpolate on display.
+function Aurora(width, height, rotation) {
+  const canvas = document.createElement("canvas");
+  const scale = 320 / Math.max(width, height);
+  const w = canvas.width = Math.max(1, Math.round(width * scale));
+  const h = canvas.height = Math.max(1, Math.round(height * scale));
+  const ctx = canvas.getContext("2d"), image = ctx.createImageData(w, h);
+  const pixels = image.data;
+  const layers = [
+    // position, amplitude, wavelength factor, speed, width, RGB
+    [.31, .16, 4.2, .41, .15, 117, 70, 255],
+    [.54, .21, 4.8, -.55, .12, 27, 199, 255],
+    [.68, .18, 5.6, .69, .09, 48, 255, 159],
+    [.78, .13, 6.8, -.38, .07, 156, 255, 186]
+  ];
+  this.draw = (c, time) => {
+    pixels.fill(0);
+    for (const [base, amp, freq, speed, spread, red, green, blue] of layers) {
+      for (let x = 0; x < w; x++) {
+        const u = x / w;
+        const phase = u * freq + time * speed;
+        const centre = base + amp * (Math.sin(phase) + .34 * Math.cos(phase * 2.2 - time * .73)
+          + .13 * Math.sin(phase * 4.1 + time * .38));
+        const light = .32 + .33 * Math.cos(phase * 1.45 + time * .79) + .24 * Math.sin(u * 16 - time * speed);
+        const peak = .13 + .63 * skyEase(light + .21);
+        const depth = spread * (1 + .27 * Math.cos(phase * 2.8));
+        for (let y = 0; y < h; y++) {
+          const delta = y / h - centre;
+          const d = delta / (delta < 0 ? depth : depth * .29);
+          if (Math.abs(d) > 3) continue;
+          const k = peak * (.68 * Math.exp(-d*d) + .32 * Math.exp(-d*d*15));
+          const i = (x + y * w) * 4;
+          pixels[i] += red * k;
+          pixels[i+1] += green * k;
+          pixels[i+2] += blue * k;
+        }
+      }
+    }
+    // Convert the accumulated light to straight alpha for the weather canvas.
+    for (let i = 0; i < pixels.length; i += 4) {
+      const a = Math.max(pixels[i], pixels[i+1], pixels[i+2]);
+      pixels[i+3] = a;
+      if (a) for (let j = i; j < i + 3; j++) pixels[j] *= 255 / a;
+    }
+    ctx.putImageData(image, 0, 0);
+    c.save();
+    c.globalCompositeOperation = "screen";
+    c.rotate(rotation);
+    const cos = Math.abs(Math.cos(rotation)), sin = Math.abs(Math.sin(rotation));
+    const span = width * cos + height * sin, rise = height * cos + width * sin;
+    c.drawImage(canvas, -span / 2, -rise / 2, span, rise);
+    c.restore();
+  };
 }
 
 // Cache the violet river and its stars separately from the moving meteors.
@@ -324,8 +495,10 @@ function meteorFlight(size, progress) {
 class MeteorShower {
   flights = [];
 
-  update(now, visible, reduced) {
+  update(now, visible, reduced, continuous = false) {
     this.active = false;
+    if (!continuous || reduced || !visible) this.started = null;
+    else this.started ??= now;
     const frames = [];
     for (const [i, path] of METEOR_PATHS.entries()) {
       const size = path[3];
@@ -333,6 +506,26 @@ class MeteorShower {
       if (reduced) {
         this.flights[i] = visible ? {visible, progress: .5, end: now} : null;
         if (visible) frames.push({path, ...meteorFlight(size, .5)});
+        continue;
+      }
+      if (continuous && visible) {
+        // Stagger the passes and move each new trail to a nearby path.
+        const duration = 2050 - 610 * size;
+        const period = duration + 1300 + (i * 971 % 2900);
+        const elapsed = now - this.started + i * 1297;
+        const cycle = Math.floor(elapsed / period);
+        const progress = (elapsed % period) / duration;
+        this.active = true;
+        if (progress >= 1) {
+          this.flights[i] = null;
+          continue;
+        }
+        const position = [path[0] + .055 * Math.sin(cycle * 5 + i),
+          path[1] + .04 * Math.cos(cycle * 7 + i), path[2], size];
+        const frame = meteorFlight(size, progress);
+        frame.opacity *= skyEase((now - this.started) / 520);
+        this.flights[i] = {visible, progress, opacity: frame.opacity, position, end: now};
+        frames.push({path: position, ...frame});
         continue;
       }
       if (!flight && !visible) continue;
@@ -348,7 +541,7 @@ class MeteorShower {
         const start = now + delay;
         const duration = 950 - size * 180 + (i * 137 % 215);
         const opacity = flight?.opacity ?? meteorFlight(size, from).opacity;
-        flight = this.flights[i] = {visible, from, start, end: start + duration, progress: from, opacity, initial: opacity};
+        flight = this.flights[i] = {visible, position: flight?.position, from, start, end: start + duration, progress: from, opacity, initial: opacity};
       }
       if (now >= flight.end) {
         if (!visible) {
@@ -364,7 +557,7 @@ class MeteorShower {
         flight.opacity = visible ? flight.initial + (1 - flight.initial) * skyEase(f * 2)
           : flight.initial * (1 - f);
       }
-      if (flight.progress > 0) frames.push({path, ...meteorFlight(size, flight.progress), opacity: flight.opacity});
+      if (flight.progress > 0) frames.push({path: flight.position ?? path, ...meteorFlight(size, flight.progress), opacity: flight.opacity});
     }
     return frames;
   }
@@ -409,6 +602,26 @@ class MeteorShower {
   }
 }
 
+// Two moving averages give a triangular filter that wraps at midnight.
+function smoothHours(values, radius = 30) {
+  const tmp = new Float32Array(1440);
+  for (const [src, dest] of [[values, tmp], [tmp, values]]) {
+    let sum = 0;
+    for (let m = -radius; m <= radius; m++) sum += src[(m + 1440) % 1440];
+    for (let m = 0; m < 1440; m++) {
+      dest[m] = sum / (2 * radius + 1);
+      sum += src[(m + radius + 1) % 1440] - src[(m + 1440 - radius) % 1440];
+    }
+  }
+}
+
+function rainShade(rain) {
+  const values = new Float32Array(1440);
+  for (const [lo, end, rate] of rain) values.fill(.9 * rate / (rate + 3), lo, end);
+  smoothHours(values, 34);
+  return values;
+}
+
 // Sample continuous cloud cover around the clock. Smooth the boundaries of
 // adjacent hours together so a long cloudy spell forms one connected bank.
 function cloudCoverage(layers) {
@@ -430,24 +643,9 @@ function cloudCoverage(layers) {
       cover[m] = Math.max(cover[m], 0.7);
     }
   }
-  function smooth(values) {
-    // Two moving averages give a triangular filter that wraps at midnight.
-    const tmp = new Float32Array(1440);
-    for (const [src, dest] of [
-      [values, tmp],
-      [tmp, values]
-    ]) {
-      let sum = 0;
-      for (let m = -30; m <= 30; m++) sum += src[(m + 1440) % 1440];
-      for (let m = 0; m < 1440; m++) {
-        dest[m] = sum / 61;
-        sum += src[(m + 31) % 1440] - src[(m + 1410) % 1440];
-      }
-    }
-  }
-  smooth(cover);
-  smooth(storm);
-  for (const values of shapes.values()) smooth(values);
+  smoothHours(cover);
+  smoothHours(storm);
+  for (const values of shapes.values()) smoothHours(values);
   return { cover, storm, shapes };
 }
 
@@ -549,9 +747,37 @@ function cloudField(x, y) {
   return sum;
 }
 
-function cloudPixel(data, i, style, x, y, d, cover, live = false) {
+// Advect the broad cloud body and its smaller details at different rates.
+// Coordinates are in dial units. The hour mask and the Sun stay in place.
+const CLOUD_MOTION = {
+  // Horizontal speed, vertical speed, horizontal and vertical deformation,
+  // rate of growth, and the change in density as banks form and disperse.
+  gold:   [ 9, -7, 14, 26, .34, .16],
+  silver: [13, -3, 18, 16, .40, .21],
+  broken: [18, -2, 25, 16, .47, .26],
+  veil:   [26, -3,  9,  6, .19, .07],
+  front:  [10, 12, 14, 25, .39, .16],
+  cells:  [ 7, -5, 24, 24, .42, .23],
+  mist:   [13,  2, 19,  9, .28, .14],
+  sunset: [ 8, -4, 12, 16, .26, .13]
+};
+
+function cloudPixel(data, i, style, x, y, d, cover, live = false, seconds = null) {
+  const front = .47 * x - y - 80;
+  let growth = 0;
+  if (seconds != null) {
+    const [vx, vy, bend, lift, rate, change] = CLOUD_MOTION[style] || CLOUD_MOTION.sunset;
+    x -= vx * seconds;
+    y -= vy * seconds;
+    const time = seconds * rate;
+    const billow = cloudNoise(x / 101 + time, y / 96 - time * .53) - .5;
+    const shear = cloudNoise(x / 144 - time * .47, y / 119 + time + 17) - .5;
+    x += 2 * bend * shear;
+    y += 2 * lift * billow;
+    growth = change * (billow - shear);
+  }
   const u = x/130 + 4.7, v = y/130 + 3.2;
-  const n = cloudField(u, v);
+  const n = cloudField(u, v) + growth;
   const edge = skyEase((d - 63) / 210);
   let tone = .72, warm = 0, opacity;
   if (style === "gold" || style === "silver") {
@@ -565,17 +791,22 @@ function cloudPixel(data, i, style, x, y, d, cover, live = false) {
     warm = live ? 0 : style === "gold" ? .32 + .65*light : .06;
     if (style === "silver") tone += .24 * rim;
     opacity = skyEase((density + .085)/.19);
+  } else if (style === "front" && live) {
+    // A rain bank has a dense core and softly lit folds, in any dial sector.
+    const bank = .65 * n + .35 * cloudField(u * .66 + 3, v * .84);
+    const density = skyEase((bank - .22) / .56);
+    opacity = .56 + .44 * density;
+    tone = .65 - .39 * density + .35 * (n - bank);
   } else if (style === "front") {
-    const depth = .47*x - y - 80 + (n-.52)*240;
+    // Keep the front on screen as its leading edge rolls over itself.
+    const roll = seconds == null ? 0 : 44 * Math.sin(seconds * .76 + x / 95);
+    const depth = front + (n-.52)*240 + roll;
     opacity = skyEase((depth+25)/55);
     warm = Math.exp(-Math.abs(depth)/29);
-    tone = .02 + warm + .28*n;
-    if (live) {
-      opacity = .55 + .45 * opacity;
-      warm = 0;
-    }
+    tone = .02 + warm + .28*n + growth;
   } else if (style === "veil") {
-    opacity = .86 * skyEase((cloudField(u*.52, v*.52)-.26)*2.4);
+    // Thin, fast-moving sheets stretch along the flow.
+    opacity = .86 * skyEase((cloudField(u*.52, v*(seconds == null ? .52 : 1.1)) + growth - .26)*2.4);
     tone = .92;
   } else if (style === "broken") {
     opacity = skyEase((n-.43)*5);
@@ -583,12 +814,13 @@ function cloudPixel(data, i, style, x, y, d, cover, live = false) {
   } else if (style === "cells") {
     // Broad overlapping banks with soft gaps and shaded undersides.
     const bank = cloudField(u * .93 + 2.1, v * 1.22 - .8);
-    const shape = .64 * bank + .36 * n;
+    const shape = .64 * (bank + growth) + .36 * n;
     opacity = skyEase((shape - .32) / .42);
     tone = .4 + .42 * shape + .26 * (n - bank);
   } else if (style === "mist") {
-    tone = .37 + n*.38;
-    opacity = .62 + .35*n;
+    // Keep overcast unbroken. Lighter and darker patches move through it.
+    tone = .37 + n*.38 + 1.45 * growth;
+    opacity = .62 + .35*n + growth;
   } else {
     tone = .36 + n * .38;
     opacity = skyEase((n-.27)*3);
@@ -600,10 +832,10 @@ function cloudPixel(data, i, style, x, y, d, cover, live = false) {
 }
 
 function CloudLayer() {
-  // Clip the drift to the viewport so it cannot change mobile page dimensions.
-  const viewport = document.createElement("div");
-  viewport.className = "cloud-viewport";
-  document.body.append(viewport);
+  // Composite behind precipitation, the rainbow and the dial.
+  this.draw = (ctx, width, height) => {
+    if (current) ctx.drawImage(current, -width / 2, -height / 2, width, height);
+  };
   let current, lightKey, fade = new WeatherFade(420, true);
   let endpoints = new Map();
   // Cache each shape at the current resolution. Only the hourly mix changes
@@ -629,6 +861,19 @@ function CloudLayer() {
     textures.set(shape, pixels);
     return pixels;
   }
+  let shadeKey, shade;
+  function updateShade(rain, rotation) {
+    const key = rain?.length ? JSON.stringify([current.width, current.height, rotation, rain]) : null;
+    if (key === shadeKey) return;
+    shadeKey = key;
+    lightKey = shade = null;
+    if (!key) return;
+    const levels = rainShade(rain);
+    shade = current.getContext("2d").createConicGradient(rotation + Math.PI / 2, current.width / 2, current.height / 2);
+    for (let m = 0; m <= 1440; m += 5)
+      shade.addColorStop(m / 1440, `rgba(34,43,54,${levels[m % 1440]})`);
+  }
+
   // Reuse the unlit texture during playback. Source-atop keeps the gaps clear.
   function illuminate(angle, {intensity, rose, uvGlow = 0}, style) {
     const strength = {gold: .32, silver: .38, broken: .85, veil: .72, cells: .94, mist: .65,
@@ -643,7 +888,16 @@ function CloudLayer() {
     const ctx = current.getContext("2d");
     ctx.clearRect(0, 0, current.width, current.height);
     fade.draw(ctx, 0, 0, current.width, current.height);
-    if (!alpha) return;
+    if (alpha) addSunlight(ctx, x, y, angle, size, alpha, rose, uvGlow);
+    if (shade) {
+      ctx.save();
+      ctx.globalCompositeOperation = "source-atop";
+      ctx.fillStyle = shade;
+      ctx.fillRect(0, 0, current.width, current.height);
+      ctx.restore();
+    }
+  }
+  function addSunlight(ctx, x, y, angle, size, alpha, rose, uvGlow) {
     const glow = ctx.createRadialGradient(x, y, 0, x, y, (345 + rose * 300) * size);
     // The yellow core stays near the Sun. Only low sunlight colours the outer clouds pink.
     const mix = (day, twilight) => day + (twilight - day) * rose;
@@ -671,16 +925,16 @@ function CloudLayer() {
     ctx.restore();
   }
   this.hide = () => {
-    viewport.replaceChildren();
     current = lightKey = null;
     endpoints.clear();
     fade = new WeatherFade(420, true);
     this.active = false;
   };
 
-  this.update = (width, height, layers, rotation, style, debug, angle, sunlight, reduced, start, fraction) => {
+  this.update = (width, height, layers, rotation, style, debug, angle, sunlight, reduced, start, fraction, moving) => {
+    const seconds = moving ? performance.now() / 1000 : null;
     const keyFor = data => data.clouds.length || data.snow.length ?
-      JSON.stringify([width, height, Math.round(rotation * 100), data.clouds, data.snow, style, debug]) : null;
+      JSON.stringify([width, height, Math.round(rotation * 100), data.clouds, data.snow, style, debug, moving]) : null;
     const key = keyFor(layers);
     if (start) {
       // Scrubbing must produce the same image at the same time, in either
@@ -688,7 +942,7 @@ function CloudLayer() {
       const next = new Map();
       const endpoint = (id, data) => {
         if (!id) return null;
-        const image = next.get(id) || endpoints.get(id) || render(width, height, data, rotation, style, debug);
+        const image = next.get(id) || endpoints.get(id) || makeLayer(width, height, data, rotation, style, debug, moving);
         next.set(id, image);
         return image;
       };
@@ -708,7 +962,7 @@ function CloudLayer() {
         fade = new WeatherFade(420, true);
       }
       if (fade.key !== key) lightKey = null;
-      fade.update(key, () => key ? render(width, height, layers, rotation, style, debug) : null,
+      fade.update(key, () => key ? makeLayer(width, height, layers, rotation, style, debug, moving) : null,
         SKY_TINT.clear, performance.now(), reduced || !!debug);
       this.active = fade.progress < 1;
     }
@@ -717,84 +971,143 @@ function CloudLayer() {
       if (current) this.hide();
       return;
     }
-    // Keep the same drift animation when the forecast changes.
+    if (moving) {
+      fade.previous?.morph?.(seconds);
+      if (fade.image !== fade.previous) fade.image?.morph?.(seconds);
+      lightKey = null;
+    }
     if (!current) {
       current = document.createElement("canvas");
-      current.className = "cloud-cover";
-      current.setAttribute("aria-hidden", "true");
-      viewport.replaceChildren(current);
     }
     if (current.width !== source.width || current.height !== source.height) {
       current.width = source.width;
       current.height = source.height;
       lightKey = null;
     }
-    current.style.width = width + "px";
-    current.style.height = height + "px";
+    updateShade(sunlight.rain, rotation);
     illuminate(angle, sunlight, style);
   };
 
-  function render(width, height, layers, rotation, style, debug) {
-    const canvas = document.createElement("canvas");
+  // Keep the forecast mask still while the density field moves underneath.
+  function makeLayer(width, height, layers, rotation, style, debug, moving) {
+    const {cover, storm, shapes} = cloudCoverage(layers);
     const live = layers.clouds.some(layer => layer[4]) || (!debug && layers.snow.length);
-    const scale = (style ? 900 : live ? 480 : 300) / Math.max(width, height);
+    const scale = (moving ? 320 : style ? 900 : live ? 480 : 300) / Math.max(width, height);
+    const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
     const ctx = canvas.getContext("2d");
     const image = ctx.createImageData(canvas.width, canvas.height);
-    const { cover, storm, shapes } = cloudCoverage(layers);
     const mix = live ? Array.from(shapes, ([shape, weight]) => ({
-      weight, pixels: texture(shape, canvas.width, canvas.height)
+      shape, weight, pixels: !moving ? texture(shape, canvas.width, canvas.height) : null
     })) : null;
+    const sample = new Uint8ClampedArray(4);
     const unit = SKY_SIZE / Math.min(canvas.width, canvas.height);
-    for (let row = 0; row < canvas.height; row++) {
-      const y = (row - canvas.height / 2) * unit;
-      for (let col = 0; col < canvas.width; col++) {
-        const x = (col - canvas.width / 2) * unit;
-        const angle = Math.atan2(y, x) - rotation - Math.PI / 2;
-        const minute = Math.floor(((angle * 720) / Math.PI + 2880) % 1440);
-        const density = cover[minute];
-        if (density < 0.001) continue;
-        const dark = storm[minute] / density;
-        const i = (row * canvas.width + col) * 4;
-        if (mix) {
-          // Blend premultiplied colours to avoid seams where shapes meet.
-          let red = 0, green = 0, blue = 0, alpha = 0;
-          for (const {pixels, weight} of mix) {
-            const contribution = weight[minute] * pixels[i+3];
-            if (contribution <= 0) continue;
-            red += pixels[i] * contribution;
-            green += pixels[i+1] * contribution;
-            blue += pixels[i+2] * contribution;
-            alpha += contribution;
+    function paintRows(first, end, seconds) {
+      image.data.fill(0, first * canvas.width * 4, end * canvas.width * 4);
+      for (let row = first; row < end; row++) {
+        const y = (row - canvas.height / 2) * unit;
+        for (let col = 0; col < canvas.width; col++) {
+          const x = (col - canvas.width / 2) * unit;
+          const angle = Math.atan2(y, x) - rotation - Math.PI / 2;
+          const minute = Math.floor(((angle * 720) / Math.PI + 2880) % 1440);
+          const density = cover[minute];
+          if (density < 0.001) continue;
+          const dark = storm[minute] / density;
+          const i = (row * canvas.width + col) * 4;
+          if (mix) {
+            // Blend premultiplied colours to avoid seams where shapes meet.
+            let red = 0, green = 0, blue = 0, alpha = 0;
+            for (const {shape, pixels, weight} of mix) {
+              if (!weight[minute]) continue;
+              if (!pixels) cloudPixel(sample, 0, shape, x, y, Math.hypot(x, y), 1, true, seconds);
+              const color = pixels || sample, offset = pixels ? i : 0;
+              const contribution = weight[minute] * color[offset+3];
+              if (contribution <= 0) continue;
+              red += color[offset] * contribution;
+              green += color[offset+1] * contribution;
+              blue += color[offset+2] * contribution;
+              alpha += contribution;
+            }
+            if (alpha > 0) {
+              image.data[i] = red / alpha + 34 * dark;
+              image.data[i+1] = green / alpha - 24 * dark;
+              image.data[i+2] = blue / alpha + 72 * dark;
+              image.data[i+3] = alpha;
+            }
+            continue;
           }
-          if (alpha > 0) {
-            image.data[i] = red / alpha + 34 * dark;
-            image.data[i+1] = green / alpha - 24 * dark;
-            image.data[i+2] = blue / alpha + 72 * dark;
-            image.data[i+3] = alpha;
+          const d = Math.hypot(x, y);
+          if (style) {
+            cloudPixel(image.data, (row * canvas.width + col) * 4, style, x, y, d, density, false, seconds);
+            continue;
           }
-          continue;
+          if (dark || layers.snow.length || layers.rain.length) {
+            const shape = dark || layers.rain.some(row => row[2] >= 7.5) ? "front" : "mist";
+            cloudPixel(image.data, i, shape, x, y, d, density, true, seconds);
+            continue;
+          }
+          const drift = seconds || 0;
+          const warp = y + 7 * drift + 27 * Math.sin(x / 80 + y / 102 + .32 * drift)
+            + 16 * Math.sin(x / 51 - y / 83 - .41 * drift);
+          const folds =
+            0.48 +
+            0.16 * Math.sin(warp / 31 + x / 97) +
+            0.12 * Math.cos(x / 53 - warp / 48) +
+            0.08 * Math.sin(warp / 18 - x / 40) +
+            0.045 * Math.cos(x / 22 + warp / 13);
+          image.data[i] = 192 - 24 * dark;
+          image.data[i + 1] = 216 - 113 * dark;
+          image.data[i + 2] = 240 + 15 * dark;
+          image.data[i + 3] = 215 * density * folds * skyEase((d - 95) / 172);
         }
-        const d = Math.hypot(x, y);
-        if (style) {
-          cloudPixel(image.data, (row * canvas.width + col) * 4, style, x, y, d, density);
-          continue;
-        }
-        const warp = y + 27 * Math.sin(x / 80 + y / 102) + 16 * Math.sin(x / 51 - y / 83);
-        const folds =
-          0.48 +
-          0.16 * Math.sin(warp / 31 + x / 97) +
-          0.12 * Math.cos(x / 53 - warp / 48) +
-          0.08 * Math.sin(warp / 18 - x / 40) +
-          0.045 * Math.cos(x / 22 + warp / 13);
-        image.data[i] = 192 - 24 * dark;
-        image.data[i + 1] = 216 - 113 * dark;
-        image.data[i + 2] = 240 + 15 * dark;
-        image.data[i + 3] = 215 * density * folds * skyEase((d - 95) / 172);
       }
     }
-    ctx.putImageData(image, 0, 0);
+    if (!moving) {
+      paintRows(0, canvas.height, null);
+      ctx.putImageData(image, 0, 0);
+      return canvas;
+    }
+
+    // Interpolate at display speed. Prepare the following field in small
+    // strips over 200 ms instead of blocking a single frame on a phone.
+    const fields = Array.from({length: 3}, () => {
+      const field = document.createElement("canvas");
+      field.width = canvas.width;
+      field.height = canvas.height;
+      return field;
+    });
+    let pending = -1, row = 0;
+    function prepare(index, end) {
+      const field = fields[index % fields.length];
+      if (field.index === index) return field;
+      if (pending !== index) {
+        pending = index;
+        row = 0;
+      }
+      if (end > row) {
+        paintRows(row, end, index / 5);
+        row = end;
+        if (row === canvas.height) {
+          field.getContext("2d").putImageData(image, 0, 0);
+          field.index = index;
+        }
+      }
+      return field;
+    }
+    canvas.morph = seconds => {
+      const frame = seconds * 5;
+      const index = Math.floor(frame), f = frame - index;
+      const from = prepare(index, canvas.height);
+      const to = prepare(index + 1, canvas.height);
+      prepare(index + 2, Math.ceil(canvas.height * Math.min(1, f + .12)));
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = 1 - f;
+      ctx.drawImage(from, 0, 0);
+      ctx.globalAlpha = f;
+      ctx.drawImage(to, 0, 0);
+    };
     return canvas;
   }
 }

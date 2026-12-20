@@ -56,16 +56,17 @@ class SkyEvents {
     const layers = weatherLayers(settings.weather.value ? hours : []);
     const row = hours[Math.floor(t / 60)];
     let kind = settings.weather.value ? weatherKind(row) : "clear";
-    let shadow;
+    let shadow, rainbowStrength;
     if (settings.events.value) {
       const rainbows = forecast.rainbows(clock, now, lat, lon);
       layers.rainbows = rainbows.map(event => event.minute);
+      rainbowStrength = rainbows.map(event => rainbowOpacity((clock.currentDate - event.time) / 60000));
       const eclipse = this.eclipse(clock, lat, lon, moonPhase, day);
       if (eclipse) {
         kind = eclipse;
         shadow = eclipseShadow(this.eclipseInfo, day, +clock.currentDate);
       }
-      else if (rainbows.some(({time}) => clock.currentDate >= time && clock.currentDate - time < 15 * 60000))
+      else if (rainbows.some(({time}, i) => clock.currentDate >= time && rainbowStrength[i] > 0))
         kind = "rainbow";
       else if (!day && (row?.cloud ?? 0) < 75) {
         if (forecast.auroraAt(clock, lat, lon)) kind = "aurora";
@@ -73,7 +74,7 @@ class SkyEvents {
       }
     }
     const uv = now < forecast.weather.expires ? uvAt(forecast.weather.data, +clock.currentDate) : null;
-    return { band, bands, t, kind, shadow, moonPhase, hours, windHours, layers,
+    return { band, bands, t, kind, shadow, rainbowStrength, moonPhase, hours, windHours, layers,
       uv, waves: forecast.waves(clock, now),
       cloudLayers: settings.weather.value ? cloudLayers : layers,
       cloudStart: settings.weather.value ? cloudStart : null, cloudFraction, lat, lon };

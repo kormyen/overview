@@ -34,6 +34,7 @@ function Settings()
       box.setup(parent, label, "sky-" + name, initial);
       this.settings.push(box);
     };
+    option("constantAnimation", "Constant animation");
     option("sky", "Weather dial");
     const examples = document.createElement("label");
     examples.className = "overview-button";
