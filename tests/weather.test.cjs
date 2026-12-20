@@ -848,6 +848,18 @@ test("extreme weather styles stay separate from forecast scenes", () => {
   assert.equal(ctx.exampleScene(0).extreme, undefined);
 });
 
+test("the closing hour notch stays bright throughout sunset and across midnight", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  const band = {rise: .25, set: (20 * 60 + 40) / 1440};
+  for (const minute of [1200, 1241, 1259.99]) {
+    assert.equal(ctx.skyTickColor(84, minute, band), "#f9fafb");
+    assert.equal(ctx.skyTickOpacity(21 - minute / 60, false, false, true), 1);
+    assert.equal(ctx.skyTickColor(88, minute, band), "#becce0");
+  }
+  assert.equal(ctx.skyTickColor(0, 1439, band), "#f9fafb");
+});
+
 test("sunrise and sunset ticks brighten as the time marker approaches", () => {
   const ctx = load();
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);

@@ -30,6 +30,15 @@ function skyTickOpacity(distance, riseSet, quarter, nearby) {
   return Math.max(riseSet ? .5 : 0, Math.min(1, (2.9 - distance) * .65));
 }
 
+function skyTickColor(q, minute, band) {
+  if (q === Math.floor(minute / 15)) return "#fff5db";
+  if (q % 4) return "#e5e6ef";
+  // Both ends of the selected hour stay bright across sunset and midnight.
+  const hour = Math.floor(minute / 60);
+  if (q / 4 === hour || q / 4 === (hour + 1) % 24) return "#f9fafb";
+  return sunlightAt(band, q * 15).day ? "#f9fafb" : "#becce0";
+}
+
 function DrawSky(shared) {
   const pi = Math.PI;
   let weather = new WeatherFade();
@@ -261,14 +270,7 @@ function DrawSky(shared) {
         c.save();
         c.rotate(a(q * 15));
         c.globalAlpha = skyTickOpacity(d, special, part, minimal);
-        c.fillStyle =
-          q === Math.floor(t / 15)
-            ? "#fff5db"
-            : part
-              ? "#e5e6ef"
-              : !sunlightAt(band, q * 15).day
-                ? "#becce0"
-                : "#f9fafb";
+        c.fillStyle = skyTickColor(q, t, band);
         shared.applyGraduationShadow(c);
         c.fillRect(179, -0.92, part ? 4.4 : q % 24 ? 9 : 13, 1.84);
         c.restore();

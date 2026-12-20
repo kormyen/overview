@@ -19,8 +19,8 @@ function Input(view) {
   let jump, dismissed = false;
   let releasedGuide;
   const guideDuration = 500;
-  function guideEase(ms) {
-    const f = Math.max(0, Math.min(1, ms / guideDuration));
+  function guideEase(value, range = guideDuration) {
+    const f = Math.max(0, Math.min(1, value / range));
     return f * f * (3 - 2 * f);
   }
   let drag, turn = 0, previewDelta = 0, speed = 0, swipeDelta = 0, last = 0;
@@ -385,22 +385,23 @@ function Input(view) {
     const r = Math.hypot(guide.point.x, guide.point.y);
     const angle = Math.atan2(guide.point.y, guide.point.x);
     const fade = guide.guideFade;
-    const arcRadius = Math.min(r * .34, deadZone);
+    const arcRadius = deadZone;
     const gap = Math.min(24, r * .36);
+    // Use the shortest angle so alignment also works across midnight.
+    const delta = marker ? marker.angle - angle : 0;
+    const offset = Math.atan2(Math.sin(delta), Math.cos(delta));
+    const separation = Math.abs(offset) * 180 / Math.PI;
+    const detail = guideEase(separation - 12, 6) * fade;
     c.translate(x, y);
-    if (marker) {
+    if (detail > 0) {
       c.lineWidth = 1;
       c.setLineDash([3, 4]);
-      line(0, 0, marker.distance * Math.cos(marker.angle), marker.distance * Math.sin(marker.angle), .45 * fade);
+      line(0, 0, marker.distance * Math.cos(marker.angle), marker.distance * Math.sin(marker.angle), .45 * detail);
       c.setLineDash([]);
     }
     c.rotate(angle);
-    // In finger-relative coordinates the marker keeps the same offset
-    // through a turn. Take the shorter arc across the angle wrap.
-    const delta = marker ? marker.angle - angle : 0;
-    const offset = Math.atan2(Math.sin(delta), Math.cos(delta));
-    if (Math.abs(offset) > .01) {
-      c.globalAlpha = opacity * .8 * fade;
+    if (detail > 0) {
+      c.globalAlpha = opacity * .8 * detail;
       c.beginPath();
       c.arc(0, 0, arcRadius, 0, offset, offset < 0);
       c.stroke();

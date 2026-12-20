@@ -341,6 +341,28 @@ test("the time marker gets a dashed spoke without a second angle arc", () => {
   assert.deepEqual(p.guide(false, marker), []);
 });
 
+test("aligned drags omit both angle guides, including across the angle wrap", () => {
+  const p = player();
+  p.pointer("down", 90, 0);
+  p.pointer("move", 100, 0);
+  p.at(500);
+  for (const degrees of [0, 10, -10, 350, -350]) {
+    assert.deepEqual(p.guide(false, {angle: degrees * Math.PI / 180, distance: 103}), p.guide());
+  }
+  const mid = p.guide(true, {angle: Math.PI / 12, distance: 103});
+  assert.ok(mid[0] > 0 && mid[0] < .45 && mid[1] > 0 && mid[1] < .8);
+});
+
+test("the angle arc keeps its radius as the finger moves in and out", () => {
+  const p = player();
+  const marker = {angle: Math.PI / 2, distance: 103};
+  p.pointer("down", 100, 0);
+  for (const radius of [80, 35, 25, 120]) {
+    p.pointer("move", radius, 0);
+    assert.deepEqual(p.guide(false, marker)[1], [[0, 0, 24]]);
+  }
+});
+
 test("the arc follows the marker across the angle wrap in both directions", () => {
   for (const sign of [-1, 1]) {
     const p = player();
