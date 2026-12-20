@@ -1212,17 +1212,18 @@ test("demo tide advances across days and yields to marine coverage", () => {
   assert.equal(scene(3).waves, null);
 });
 
-test("daylight sweeps across the arc and retreats at dusk", () => {
+test("the glow starts at sunrise and fades last at sunset", () => {
   const ctx = load();
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
   const band = {rise: .25, set: .75};
   const at = minute => {
-    const progress = ctx.skyEase((ctx.sunlightAt(band, minute).distance + 12) / 24);
-    return [0, .5, 1].map(f => ctx.sunlightSweep(progress, f));
+    const {distance, edge} = ctx.sunlightAt(band, minute);
+    const progress = ctx.skyEase((distance + 12) / 24);
+    return [0, .5, 1].map(f => ctx.sunlightSweep(progress, f, edge === band.set * 1440));
   };
   assert.deepEqual(at(348), [0, 0, 0]);
   assert.deepEqual(at(372), [1, 1, 1]);
-  assert.deepEqual(at(360), at(1080));
+  assert.deepEqual(at(360), at(1080).reverse());
   const [left, centre, right] = at(360);
   assert.ok(left > centre && centre > right);
   assert.deepEqual(at(1068), [1, 1, 1]);

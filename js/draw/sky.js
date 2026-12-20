@@ -15,10 +15,10 @@ function sunlightPeak(band, hours) {
   return minute;
 }
 
-// Advance from sunrise to sunset over 24 minutes centred on sunrise.
-// Signed distance runs in reverse at sunset and when scrubbing backwards.
-function sunlightSweep(progress, position) {
-  return skyEase((progress * 1.32 - position) / .32);
+// Light starts at sunrise and lingers at the sunset end as daylight fades.
+function sunlightSweep(progress, position, dusk) {
+  const distance = dusk ? 1 - position : position;
+  return skyEase((progress * 1.32 - distance) / .32);
 }
 
 // Centre the colour change on the local UV peak. Keep weak winter days softer.
@@ -347,7 +347,7 @@ function DrawSky(shared) {
               while (falloff[j][0] < distance) j++;
               const [x, v] = falloff[j - 1], [end, target] = falloff[j];
               const intensity = v + (target - v) * (distance - x) / (end - x);
-              stop(margin + f * span, intensity, sunBloom * sunlightSweep(sunWeight, f));
+              stop(margin + f * span, intensity, sunBloom * sunlightSweep(sunWeight, f, edge === set));
             }
           } else {
             for (const [s, v] of falloff) stop(s, v, light);
