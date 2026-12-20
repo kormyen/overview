@@ -2,9 +2,9 @@
 
 A 24-hour weather clock and digital [tellurion](https://en.wikipedia.org/wiki/Tellurion). Follow the Sun and Moon, wind, rain and tides on one dial.
 
-[![Overview with a golden Sun, white clouds, light rain and a rainbow](asset/share/overview.jpg)](https://overview-psi.vercel.app/)
+[![Overview with a golden Sun, white clouds, light rain and a rainbow](asset/share/overview.jpg)](https://overview.kor.nz/)
 
-[**Open the clock**](https://overview-psi.vercel.app/)
+[**Open the clock**](https://overview.kor.nz/)
 
 ## Get started
 
@@ -65,6 +65,10 @@ The [star data](js/data/stars/catalog.js) are adapted from [HYG v4.1 by David Na
 ## Tides
 
 The weather dial shows the tide outside the clock. The line is invisible in the lowest 20% of the height range on the dial. Above that level, it fades in smoothly to 100% opacity at the highest level. Enable **Tide metre marks** in Settings to see the scale. It is off by default. The dashed white circle marks zero at the lowest water level on the dial. Count outward in one-metre steps. The white rings stay faintly visible at low tide and brighten as the level rises. Short arcs between rings mark half metres near high tide when space permits. This scale shows the change in water level, not water depth. On the original clock, the tide dot shows the interpolated height between Stormglass extremes. The outline blends adjacent days opposite the marker to close the curve. A dashed outline and times marked with ≈ indicate estimates outside forecast coverage, based on average intervals and heights for up to a year either side. These are illustrative and unsuitable for navigation. Stormglass keys and tide forecasts are saved in this browser.
+
+## Hosting
+
+Use Cloudflare Wrangler with the account that manages `kor.nz`. On the deployment Mac, run `export XDG_CONFIG_HOME="$HOME/.config/overview-wrangler"` to select the separate Wrangler profile. Run `./scripts/deploy.sh --dry-run` to check the upload. Run `./scripts/deploy.sh` to publish to `overview.kor.nz`. The script copies the working versions of tracked files in `js/` and `asset/` and the root `index.html` into a temporary directory. Tests, design studies and Git history stay local.
 
 ## Tests
 
