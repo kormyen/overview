@@ -29,28 +29,28 @@ The clock starts with central Auckland weather and Auckland time. You can explor
 | Vis | Forecast visibility in kilometres | Daily high and low |
 | Sea | Tide height or modelled sea level in metres | Significant wave height in metres (∼) and sea surface temperature in °C |
 
-A dash indicates missing data. Turn off **Show high and low temperatures** to keep only the current temperature. Add a [Stormglass](https://stormglass.io/) key in **Weather and location** for local tide heights and the next high and low tide times.
+A dash indicates missing data. Add a [Stormglass](https://stormglass.io/) key in **Weather and location** for local tide heights and the next high and low tide times.
 
 The **Simulated** button appears only when the clock shows example data or extends an earlier forecast. Tap it to open **Weather and location**, or drag across it to reveal the ruler. During daylight, the simulation shows a shower and a rainbow. Simulated weather never creates timeline events.
 
 ## Display settings
 
-- **Minimal hour marks** shows nearby hours and quarter hours around the current time, sunrise and sunset. Turn it off to show all 96 marks.
-- **Monochrome** shows either clock in shades of grey.
-- Turn off **Weather dial** to use the original clock and its optional **Time Hand**.
+- **Minimal graduations** shows nearby hours and quarter hours around the current time, sunrise and sunset. Turn it off to show all 96 marks.
+- **Monochrome** shows the clock in shades of grey.
+- **Special effects** controls clouds, precipitation, fog, lightning, rainbows, auroras, meteor showers and eclipses.
 - Open **Data sources and licences** for providers, credits and technical notes.
 
 ## Weather dial
 
 **Constant animation** is the first setting and is on by default. Cumulus billows upward, gaps open in broken cloud, high cloud streams across the sky and storm fronts roll. The forecast hours stay fixed as the cloud shapes change. Fog drifts, rain and snow fall within their forecast hours, and lightning flashes within the storm hours. Meteors continue to cross the night sky. Light varies on the Sun, Moon, stars, aurora and rainbows. These effects illustrate conditions and do not change the forecast or advance the clock. Turn the setting off to stop continuous motion. The device’s reduced motion preference also stops these effects.
 
-The Sun or the phase of the Moon marks the time on a fixed 24-hour dial. Noon is at the top by default. The gold arc runs from sunrise to sunset. The nearest marks show hours and the smaller marks show quarters of an hour. The default glow is 150%.
+The Sun or the phase of the Moon marks the time on a fixed 24-hour dial. Noon is at the top. The gold arc runs from sunrise to sunset. The nearest marks show hours and the smaller marks show quarters of an hour. Glow is fixed at 200%.
 
 Each inner ribbon points downwind. As the clock passes an hour, that ribbon turns and changes length to show the next forecast for that hour. Missing forecasts leave a gap. Longer ribbons indicate stronger winds. Weak winds fade out. All hours use the same wind colour. Heavier rain produces more radial glints with longer trails. Most lightning strikes occur near the start and end of a forecast storm. Some strikes occur between them. With animation off, two fixed bolts mark the start and end.
 
-**Water ring** draws a circle outside the hour marks. The ring brightens as the tide rises. If only wave data is available, brightness shows relative wave height. Tap the dial for wave height in metres. Each hour blends into its next forecast over the two hours after the marker passes it. [Open-Meteo Marine](https://open-meteo.com/en/docs/marine-weather-api) supplies hourly significant wave heights. If Stormglass data is unavailable, the line uses modelled sea level to set the brightness. This includes tides and other changes in sea level. It is unsuitable for navigation. The clock omits missing intervals and sea grid points more than 50 km from the selected position. Local conditions can differ from the offshore forecast.
+**Sea** draws a circle outside the hour marks. The ring brightens as the tide rises. If only wave data is available, brightness shows relative wave height. Tap the dial for wave height in metres. Each hour blends into its next forecast over the two hours after the marker passes it. [Open-Meteo Marine](https://open-meteo.com/en/docs/marine-weather-api) supplies hourly significant wave heights. If Stormglass data is unavailable, the line uses modelled sea level to set the brightness. This includes tides and other changes in sea level. It is unsuitable for navigation. The clock omits missing intervals and sea grid points more than 50 km from the selected position. Local conditions can differ from the offshore forecast.
 
-**UV index and glow** adds peach and violet light around the sun. Higher UV values increase the glow. The clock interpolates between hourly means. Both options are on by default. Previews use sample values.
+**UV** adds peach and violet light around the sun. Higher UV values increase the glow. The clock interpolates between hourly means. Both options are on by default. Previews use sample values.
 
 [Open-Meteo](https://open-meteo.com/en/docs) supplies hourly forecasts. The clock uses total, low, middle and high cloud cover to estimate an hourly cloud shape. As the marker moves through an hour, that sector gradually blends into its next forecast. The blend follows the dial in both directions. The clock blends adjacent hours and lights the clouds from the Sun’s position. Clouds darken gradually with the rain rate. Heavy rain and thunderstorms use storm fronts. Above 1 cm/h of snowfall, flakes gradually change to blowing snow. The effect reaches full strength at 3.5 cm/h. These values control the illustration only. When height data is missing, the clock uses total cover. These shapes are illustrations.
 
@@ -66,7 +66,7 @@ The [star data](js/data/stars/catalog.js) are adapted from [HYG v4.1 by David Na
 
 ## Tides
 
-The weather dial shows the tide outside the clock. The line is invisible in the lowest 20% of the height range on the dial. Above that level, it fades in smoothly to 100% opacity at the highest level. Enable **Tide metre marks** in Settings to see the scale. It is off by default. The dashed white circle marks zero at the lowest water level on the dial. Count outward in one-metre steps. The white rings stay faintly visible at low tide and brighten as the level rises. Short arcs between rings mark half metres near high tide when space permits. This scale shows the change in water level, not water depth. On the original clock, the tide dot shows the interpolated height between Stormglass extremes. The outline blends adjacent days opposite the marker to close the curve. A dashed outline and times marked with ≈ indicate estimates outside forecast coverage, based on average intervals and heights for up to a year either side. These are illustrative and unsuitable for navigation. Stormglass keys and tide forecasts are saved in this browser.
+The weather dial shows the tide outside the clock. The line is invisible in the lowest 20% of the height range on the dial. Above that level, it fades in smoothly to 100% opacity at the highest level. Stormglass keys and tide forecasts are saved in this browser.
 
 ## Hosting
 

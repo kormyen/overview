@@ -260,7 +260,7 @@ class SkyForecast {
   aurora = new SkyFeed("aurora");
 
   update(lat, lon, now, refresh, paused = false) {
-    const enabled = settings.sky.value && settings.forecast.value;
+    const enabled = settings.forecast.value;
     const allow =
       enabled &&
       (settings.shareLocation.value ||
@@ -286,7 +286,7 @@ class SkyForecast {
         })
       : null;
     const auroraURL =
-      settings.events.value && enabled
+      settings.weather.value && enabled
         ? "https://services.swpc.noaa.gov/json/ovation_aurora_latest.json"
         : null;
     // In Settings and previews discard mismatched results without sending requests.

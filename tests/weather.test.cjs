@@ -133,9 +133,8 @@ test("custom coordinates require permission and are rounded before transmission"
   const ctx = load(),
     forecast = new ctx.SkyForecast();
   ctx.settings = {
-    sky: { value: true },
     forecast: { value: true },
-    events: { value: false },
+    weather: { value: false },
     shareLocation: { value: false }
   };
   ctx.globals = { DEFAULT_LATITUDE: -36.85, DEFAULT_LONGITUDE: 174.76 };
@@ -168,9 +167,8 @@ test("opening Settings preserves errors and sends no requests", () => {
   const ctx = load(),
     forecast = new ctx.SkyForecast();
   ctx.settings = {
-    sky: { value: true },
     forecast: { value: true },
-    events: { value: false },
+    weather: { value: false },
     shareLocation: { value: true }
   };
   let calls = 0;
@@ -516,7 +514,7 @@ test("possible rainbow timeline entry opens a short daylight effect after rain",
   forecast.weather.expires = hour;
   const entries = () => ctx.forecastTimeline(forecast, time - hour, 0, 0, 0);
   assert.equal(entries()[0].label, "Possible rainbow");
-  ctx.settings = {weather: {value: true}, events: {value: true}};
+  ctx.settings = {weather: {value: true}};
   const events = new ctx.SkyEvents();
   events.eclipse = () => null;
   const scene = minutes => events.current(clockAt(ctx, new Date(time + minutes * 60000).toISOString()),
@@ -593,11 +591,11 @@ test("wave contour follows local hours and never crosses missing data or distant
   const payload = {latitude: -36.71, longitude: 174.79,
     hourly: {time: [0, 3600, 7200, 10800], wave_height: [0, 1.6, null, 2],
       sea_surface_temperature: [20.6, 21, null, -1], sea_level_height_msl: [-1, 1, null, 0]}};
+  const forecast = new ctx.SkyForecast();
+  forecast.marine.data = ctx.marineRows(payload, -36.85, 174.76);
   assert.equal(ctx.marineAt(forecast.marine.data, 1800000, "seaTemperature"), 20.8);
   assert.equal(ctx.marineAt(forecast.marine.data, 5400000, "seaTemperature"), null);
   assert.equal(ctx.marineAt(forecast.marine.data, 10800000, "seaTemperature"), -1);
-  const forecast = new ctx.SkyForecast();
-  forecast.marine.data = ctx.marineRows(payload, -36.85, 174.76);
   forecast.marine.expires = 1000;
   const clock = clockAt(ctx, "1970-01-01T00:00Z", "Pacific/Auckland");
   const hours = forecast.waves(clock, 0);
@@ -614,7 +612,7 @@ test("wave contour follows local hours and never crosses missing data or distant
 
 test("marine feed shares location consent and can be disabled separately", () => {
   const ctx = load(), forecast = new ctx.SkyForecast();
-  ctx.settings = {sky:{value:true}, forecast:{value:true}, events:{value:false},
+  ctx.settings = {forecast:{value:true}, weather:{value:false},
     shareLocation:{value:false}, waves:{value:true}};
   ctx.globals = {DEFAULT_LATITUDE:-36.85, DEFAULT_LONGITUDE:174.76};
   let marine, weather;
@@ -968,6 +966,8 @@ test("cloud masks reuse the same shape samples and resume full detail after trav
   assert.ok(render(false, .9, 240) > initial);
   cloud.hide();
   assert.ok(render(false, .9) >= initial);
+});
+
 test("daily visibility uses local instants and rain uses hours ending through midnight", () => {
   const ctx = load();
   const clock = clockAt(ctx, "2026-12-20T03:00Z", "Pacific/Auckland");
@@ -985,8 +985,6 @@ test("daily visibility uses local instants and rain uses hours ending through mi
   rows[5].visibility = null;
   assert.equal(ctx.dailyReadings(rows, clock).visLow, null);
   assert.equal(ctx.dailyReadings(rows, clock).rainHigh, 4);
-});
-
 });
 
 test("local temperature range and UV peak follow the selected day and exclude partial days", () => {
@@ -1084,7 +1082,7 @@ test("weather repeats outside forecast coverage without changing live data or ti
   }));
   forecast.weather.data = rows;
   forecast.weather.expires = 100;
-  ctx.settings = {weather:{value:true}, events:{value:false}};
+  ctx.settings = {weather:{value:true}};
   const events = new ctx.SkyEvents();
   const scene = days => events.current(clockAt(ctx, new Date(start + days * 24 * hour).toISOString()),
     0, 0, [null,null,null,{rise:.25,set:.75}], forecast, 0);
@@ -1160,7 +1158,7 @@ test("a failed first forecast shows sample weather without creating forecast eve
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/data/weather/timeline.js"), "utf8"), ctx);
   const forecast = new ctx.SkyForecast();
   const clock = clockAt(ctx, "2026-12-20T15:00Z");
-  ctx.settings = {weather:{value:true}, events:{value:false}};
+  ctx.settings = {weather:{value:true}};
   forecast.weather.failed = true;
   const scene = new ctx.SkyEvents().current(clock, 0, 0, [,,, {rise:.25,set:.75}], forecast, 0);
   assert.ok(scene.simulated);
@@ -1174,8 +1172,8 @@ test("central Auckland uses a labelled weather and sea demo after saved data exp
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/settings/globals.js"), "utf8"), ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/data/weather/timeline.js"), "utf8"), ctx);
   ctx.globals = new ctx.Globals();
-  ctx.settings = {sky:{value:true}, forecast:{value:true}, weather:{value:true}, waves:{value:true},
-    geolocation:{value:false}, shareLocation:{value:false}, events:{value:false}};
+  ctx.settings = {forecast:{value:true}, weather:{value:true}, waves:{value:true},
+    geolocation:{value:false}, shareLocation:{value:false}};
   const forecast = new ctx.SkyForecast();
   const clock = clockAt(ctx, "2026-12-20T01:00Z", "Pacific/Auckland");
   const events = new ctx.SkyEvents();
@@ -1203,7 +1201,7 @@ test("central Auckland uses a labelled weather and sea demo after saved data exp
 
 test("daytime demo keeps a shower and rainbow on the dial without changing live weather", () => {
   const ctx = load(), forecast = new ctx.SkyForecast(), events = new ctx.SkyEvents();
-  ctx.settings = {weather:{value:true}, events:{value:true}, waves:{value:true}};
+  ctx.settings = {weather:{value:true}, waves:{value:true}};
   events.eclipse = () => null;
   forecast.weather.failed = true;
   const band = {rise:.25, set:.75};
@@ -1218,9 +1216,9 @@ test("daytime demo keeps a shower and rainbow on the dial without changing live 
   }
   assert.equal(scene(1080).layers.rainbows.length, 0);
   assert.equal(ctx.demoRainbowMinute({rise:.875, set:.125}, 1430), 120);
-  ctx.settings.events.value = false;
+  ctx.settings.weather.value = false;
   assert.equal(scene(450).layers.rainbows.length, 0);
-  ctx.settings.events.value = true;
+  ctx.settings.weather.value = true;
   forecast.weather.failed = false;
   forecast.weather.expires = 100;
   forecast.weather.data = Array.from({length:25}, (_, i) => ({time: Date.UTC(2026,11,20,i), rain:0}));
@@ -1234,7 +1232,7 @@ test("daytime demo keeps a shower and rainbow on the dial without changing live 
 
 test("demo tide advances across days and yields to marine coverage", () => {
   const ctx = load(), forecast = new ctx.SkyForecast(), events = new ctx.SkyEvents();
-  ctx.settings = {weather:{value:true}, events:{value:false}, waves:{value:true}};
+  ctx.settings = {weather:{value:true}, waves:{value:true}};
   forecast.demo = true;
   const start = Date.UTC(2026,11,20,11), hour = 3600000;
   const scene = h => events.current(clockAt(ctx, new Date(start + h * hour).toISOString(), "Pacific/Auckland"),

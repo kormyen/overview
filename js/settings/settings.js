@@ -3,9 +3,7 @@ function Settings()
   this.container;
 
   this.timeOfDay;
-  this.earthRotate;
   this.year;
-  this.midnightTop;
 
   this.settings = [];
 
@@ -23,12 +21,32 @@ function Settings()
     this.dialog = document.getElementById("settingsDialog");
     const title = document.getElementById("settingsTitle");
     const parent = document.createElement("div");
-    const weatherPage = document.createElement("section");
-    parent.className = weatherPage.className = "settings-page";
-    weatherPage.id = "weatherLocation";
-    weatherPage.setAttribute("aria-label", "Weather and location");
-    weatherPage.hidden = true;
-    container.append(parent, weatherPage);
+    parent.className = "settings-page";
+    container.append(parent);
+    const subpage = (id, label) => {
+      const page = document.createElement("section");
+      page.className = "settings-page";
+      page.id = id;
+      page.setAttribute("aria-label", label);
+      page.hidden = true;
+      container.append(page);
+      const link = new ElementButton();
+      const back = new ElementButton();
+      const show = open => {
+        parent.hidden = open;
+        page.hidden = !open;
+        container.scrollTop = 0;
+        title.textContent = open ? label : "Settings";
+        if (this.dialog.open)
+          (open ? back : link).button.focus({preventScroll: true});
+      };
+      link.setup(parent, label, () => show(true));
+      link.button.setAttribute("aria-controls", id);
+      back.setup(page, "Settings", () => show(false));
+      back.button.classList.add("settings-back");
+      back.button.setAttribute("aria-label", "Back to Settings");
+      return {page, show};
+    };
 
     const option = (name, label, initial = true, page = parent) => {
       const box = this[name] = new ElementCheckbox();
@@ -36,21 +54,9 @@ function Settings()
       this.settings.push(box);
     };
     option("constantAnimation", "Constant animation");
-    const weatherButton = new ElementButton();
-    const back = new ElementButton();
-    this.showWeatherPage = open => {
-      parent.hidden = open;
-      weatherPage.hidden = !open;
-      container.scrollTop = 0;
-      title.textContent = open ? "Weather and location" : "Settings";
-      if (this.dialog.open)
-        (open ? back : weatherButton).button.focus({preventScroll: true});
-    };
-    weatherButton.setup(parent, "Weather and location", () => this.showWeatherPage(true));
-    weatherButton.button.setAttribute("aria-controls", weatherPage.id);
-    back.setup(weatherPage, "Settings", () => this.showWeatherPage(false));
-    back.button.classList.add("settings-back");
-    back.button.setAttribute("aria-label", "Back to Settings");
+    const weather = subpage("weatherLocation", "Weather and location");
+    const weatherPage = weather.page;
+    this.showWeatherPage = weather.show;
     new ElementLabel().setup(weatherPage, "The clock starts in central Auckland with live weather. For another location, set your coordinates and time zone and enable forecasts for custom coordinates. No key required.");
 
     const labs = new ElementButton();
@@ -59,26 +65,10 @@ function Settings()
     labs.button.setAttribute("aria-controls", "debugPanel");
     labs.button.setAttribute("aria-expanded", "false");
     option("monochrome", "Monochrome", false);
-    option("sky", "Weather dial");
-    const brightness = document.createElement("label");
-    brightness.className = "overview-button";
-    const amount = document.createElement("span");
-    this.glow = document.createElement("input");
-    this.glow.type = "range";
-    this.glow.max = "200";
-    this.glow.step = "5";
-    this.glow.value = localStorage.getItem("sky-glow") ?? "150";
-    this.glow.oninput = () => amount.textContent = "Glow " + this.glow.value + "%";
-    this.glow.oninput();
-    brightness.append(amount, this.glow);
-    parent.append(brightness);
-    option("temperatureRange", "Show high and low temperatures");
-    option("wind", "Wind ribbons");
-    option("waves", "Water ring");
-    option("tideMarks", "Tide metre marks", false);
-    option("uv", "UV index and glow");
-    option("weather", "Cloud, rain, fog and snow");
-    option("events", "Sky events");
+    option("wind", "Wind");
+    option("waves", "Sea");
+    option("uv", "UV");
+    option("weather", "Special effects");
     // GEOLOCATION
     let titleGeolocation = new ElementH2();
     titleGeolocation.setup(weatherPage, "Geolocation");
@@ -149,19 +139,7 @@ function Settings()
     this.timeOfDay.setup(parent, "Show day", "settingTimeOfDay", true);
     this.settings.push(this.timeOfDay);
 
-    this.timeHand = new ElementCheckbox();
-    this.timeHand.setup(parent, "Time Hand", "settingTimeHand", false);
-    this.settings.push(this.timeHand);
-
-    this.earthRotate = new ElementCheckbox();
-    this.earthRotate.setup(parent, "Rotation", "settingEarthRotate", false);
-    this.settings.push(this.earthRotate);
-
-    this.midnightTop = new ElementCheckbox();
-    this.midnightTop.setup(parent, "Midnight Top", "settingMidnightTop", false);
-    this.settings.push(this.midnightTop);
-
-    option("minimalMarks", "Minimal hour marks");
+    option("minimalMarks", "Minimal graduations");
     // Preserve an existing preference for more detail until the new switch is saved.
     if (localStorage.getItem("sky-minimalMarks") === null &&
         ["sky-nearby", "settingGraduationMinimal"].some(key => localStorage.getItem(key) === "false"))
@@ -193,17 +171,9 @@ function Settings()
     this.tide.setup(parent, "Show Tide", "settingShowTide", true);
     this.settings.push(this.tide);
 
-    const sources = document.createElement("div");
-    sources.id = "dataSources";
-    sources.hidden = true;
-    const credits = new ElementButton();
-    credits.setup(parent, "Data sources and licences", () => {
-      sources.hidden = !sources.hidden;
-      credits.button.setAttribute("aria-expanded", String(!sources.hidden));
-    });
-    credits.button.setAttribute("aria-controls", sources.id);
-    credits.button.setAttribute("aria-expanded", "false");
-    parent.append(sources);
+    const credits = subpage("dataSources", "Data sources and licences");
+    const sources = credits.page;
+    this.showCredits = credits.show;
     const source = (...args) => new ElementLabel().setupWithLink(sources, ...args);
     source("Hourly weather and wind in knots from ", "Open-Meteo", "https://open-meteo.com/", ".");
     source("Wave forecasts from ", "Open-Meteo Marine", "https://open-meteo.com/en/docs/marine-weather-api",
@@ -230,12 +200,6 @@ function Settings()
 
     // SETUP
     this.hideSettings();
-  }
-
-  this.update = function()
-  {
-    if (this.sky.value || this.stormglassKey.input.value.trim()) this.tide.show();
-    else this.tide.hide();
   }
 
   this.setupState = function()
@@ -291,15 +255,14 @@ function Settings()
   {
     this.dialog.close();
     this.showWeatherPage(false);
+    this.showCredits(false);
   }
   this.showSettings = function()
   {
     if (!this.dialog.open) this.dialog.showModal();
     
-    for (const field of [this.timeHand, this.earthRotate, this.midnightTop, this.minimalMarks]) {
-      if (this.timeOfDay.value && !(this.sky.value && field === this.timeHand)) field.show();
-      else field.hide();
-    }
+    if (this.timeOfDay.value) this.minimalMarks.show();
+    else this.minimalMarks.hide();
   }
 
   this.saveSettings = function()
@@ -308,7 +271,6 @@ function Settings()
     {
       this.settings[i].save();      
     }
-    localStorage.setItem("sky-glow", this.glow.value);
     localStorage.setItem("settingZone", this.zone.value);
   }
 
@@ -330,8 +292,6 @@ function Settings()
       }
     }
     this.zone.value = AUCKLAND.zone;
-    this.glow.value = "150";
-    this.glow.oninput();
     this.saveSettings();
   }
 }

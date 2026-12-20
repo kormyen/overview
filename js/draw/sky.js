@@ -100,7 +100,7 @@ function DrawSky(shared) {
       ? 9 * Math.sin(pi * Math.max(0, Math.min(1, (t - rise) / (set - rise)))) ** 2
       : scene.uv;
     const showUV = settings.uv.value && settings.timeOfDay.value && day && uv != null && kind !== "eclipse";
-    const gain = Number(settings.glow.value) / 100;
+    const gain = 2;
     // Use the same illuminated fraction as the disc on both halves of the cycle.
     const phaseCos = Math.cos(2 * pi * moonPhase);
     const illuminated = (1 - phaseCos) / 2;
@@ -498,7 +498,7 @@ function DrawSky(shared) {
     if (tide || waves) {
       const waterGlow = gain * (1 - depth) * (1 + .16 * Math.sin(seconds * .93));
       drawSkyTide(c, a, clock, tide ? series : null, tide && scene.example, waves,
-        waterGlow, settings.tide.value, settings.tideMarks.value, scene.marineRows);
+        waterGlow, settings.tide.value, false, scene.marineRows);
     }
     if (settings.wind.value) wind();
     weather.image?.paintFrame?.(seconds);

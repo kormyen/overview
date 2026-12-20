@@ -68,7 +68,7 @@ class SkyEvents {
     const row = hours[Math.floor(t / 60)];
     let kind = settings.weather.value ? weatherKind(row) : "clear";
     let shadow, rainbowStrength;
-    if (settings.events.value) {
+    if (settings.weather.value) {
       const rainbows = forecast.rainbows(clock, now, lat, lon);
       layers.rainbows = rainbows.map(event => event.minute);
       rainbowStrength = rainbows.map(event => rainbowOpacity((clock.currentDate - event.time) / 60000));

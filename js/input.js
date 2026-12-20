@@ -93,6 +93,12 @@ function Input(view) {
     travelTo(target, 1000);
   }
 
+  function stepMonth(direction) {
+    const now = Date.now();
+    const from = now + (jump?.target ?? timeData.offset);
+    travelTo(clampOffset(shiftMonth(from, direction, timeData.zone) - now), 1000);
+  }
+
   function travelTo(target, duration, destination, contact) {
     stop();
     const startTime = performance.now();
@@ -101,12 +107,6 @@ function Input(view) {
       jump = {startTime, from: timeData.offset, target, duration, destination};
       const approach = contact - Date.now();
       if (approach > timeData.offset && approach < target) jump.approach = approach;
-  function stepMonth(direction) {
-    const now = Date.now();
-    const from = now + (jump?.target ?? timeData.offset);
-    travelTo(clampOffset(shiftMonth(from, direction, timeData.zone) - now), 1000);
-  }
-
     }
     view.refresh();
   }
@@ -191,7 +191,6 @@ function Input(view) {
     const open = state.mode === globals.MODE_SETTINGS;
     toggle.setAttribute("aria-expanded", open);
     toggle.setAttribute("aria-label", open ? "Close settings" : "Settings");
-    settings.update();
     view.refresh();
   }
 
@@ -223,17 +222,14 @@ function Input(view) {
   };
   settings.container.addEventListener("click", () => {
     settings.showSettings();
-    settings.update();
     view.refresh();
   });
   // Checkbox changes are committed after the browser dispatches the click.
   settings.container.addEventListener("change", () => {
     settings.showSettings();
-    settings.update();
     view.refresh();
   });
   settings.container.addEventListener("input", () => {
-    settings.update();
     view.refresh();
   });
   now.addEventListener("click", reset);
@@ -246,10 +242,6 @@ function Input(view) {
       if (event.key === "ArrowRight") view.debug.step(1);
       return;
     }
-    if (event.key === "Escape") toggleSettings();
-    if (event.code === "Space" && state.mode !== globals.MODE_SETTINGS &&
-        !event.target.closest("button,input,select")) {
-      event.preventDefault();
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || drag) return;
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
@@ -259,14 +251,14 @@ function Input(view) {
       event.preventDefault();
       stepMonth(event.key === "ArrowUp" ? 1 : -1);
     }
+    if (event.key === "Escape") toggleSettings();
+    if (event.code === "Space" && state.mode !== globals.MODE_SETTINGS &&
+        !event.target.closest("button,input,select")) {
+      event.preventDefault();
       reset();
     }
   });
 
-  function dialPoint(event) {
-    const {x, y, deadZone} = view.dial;
-    const dx = event.clientX - x, dy = event.clientY - y;
-    return Math.hypot(dx, dy) < deadZone ? null : {x: dx, y: dy};
   // Trackpads already send momentum events. Accumulate each delta once per frame.
   function scrollTime(event) {
     if (drag || event.ctrlKey || event.metaKey || event.altKey || timeline.open ||
@@ -286,6 +278,10 @@ function Input(view) {
   for (const target of [canvas, travel])
     target.addEventListener("wheel", scrollTime, {passive: false});
 
+  function dialPoint(event) {
+    const {x, y, deadZone} = view.dial;
+    const dx = event.clientX - x, dy = event.clientY - y;
+    return Math.hypot(dx, dy) < deadZone ? null : {x: dx, y: dy};
   }
 
   function pointerDown(event) {
@@ -610,20 +606,20 @@ function Input(view) {
     setText(windFrom, row?.from == null || !row.speed ? "" : directions[Math.round(row.from / 22.5) % 16]);
     reading(windGust, row?.gust == null ? "" : String(Math.round(row.gust)));
     const range = scene?.daily;
-    reading(uvLow, scene?.daily?.uvLow == null ? "" : String(Math.round(scene.daily.uvLow)));
     reading(temperature, scene?.temperature == null ? "—" : String(Math.round(scene.temperature)));
+    reading(tempHigh, range?.high ? String(Math.round(range.high.temperature)) : "");
+    reading(tempLow, range?.low ? String(Math.round(range.low.temperature)) : "");
+    reading(uvHigh, scene?.daily?.uv == null ? "" : String(Math.round(scene.daily.uv)));
+    reading(uvLow, scene?.daily?.uvLow == null ? "" : String(Math.round(scene.daily.uvLow)));
+    reading(uvIndex, scene?.uv == null ? "—" : String(Math.round(scene.uv)));
     const metres = scene?.visibility;
     reading(visibility, metres == null ? "—" : (metres / 1000).toFixed(1));
-    reading(tempHigh, range?.high ? String(Math.round(range.high.temperature)) : "");
+    reading(rainRate, row?.rain == null ? "—" : row.rain.toFixed(1));
     const daily = scene?.daily;
     reading(visHigh, daily?.visHigh == null ? "" : (daily.visHigh / 1000).toFixed(1));
     reading(visLow, daily?.visLow == null ? "" : (daily.visLow / 1000).toFixed(1));
     reading(rainHigh, daily?.rainHigh == null ? "" : daily.rainHigh.toFixed(1));
     reading(rainLow, daily?.rainLow == null ? "" : daily.rainLow.toFixed(1));
-    reading(tempLow, range?.low ? String(Math.round(range.low.temperature)) : "");
-    reading(uvHigh, scene?.daily?.uv == null ? "" : String(Math.round(scene.daily.uv)));
-    reading(uvIndex, scene?.uv == null ? "—" : String(Math.round(scene.uv)));
-    reading(rainRate, row?.rain == null ? "—" : row.rain.toFixed(1));
     setText(skyInfo, !weather.hidden && !row && (!waves || height == null) ? "No hourly weather data" : "");
     conditions.hidden = weather.hidden && !skyInfo.textContent && !series;
     if (!series) return;

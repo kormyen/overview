@@ -7,7 +7,6 @@ function Overview() {
   const ctx = canvas.getContext("2d");
   const clock = this.timeData = new TimeGregorian(new Date());
   clock.offset = 0;
-  const moon = new OverviewMoon();
   const sun = new SunCalcWrapper();
   const tide = new StormglassWrapper();
   const shared = new DrawShared();
@@ -18,9 +17,6 @@ function Overview() {
   const preview = document.getElementById("exitPreview");
   preview.onclick = () => debug.setOpen(false);
   const year = new DrawSun(shared, .46, 2, .03, .015, .0075);
-  const earth = new DrawEarth(shared, .25, 2, .02, .01, .005);
-  const lunar = new DrawMoon(shared);
-  const water = new DrawTide(shared);
   let width, height, ratio, input, timer, frame;
 
   // Measure only on layout changes. Keep the dial steady while the UI fades.
@@ -49,8 +45,7 @@ function Overview() {
     const size = Math.min(width, height, showControls ? dialLimit : Infinity);
     if (shared.size?.height !== size) {
       shared.setSize({height: size});
-      earth.lineWidth = Math.max(1, size / 512);
-      year.setLineWidth(earth.lineWidth);
+      year.setLineWidth(Math.max(1, size / 512));
     }
     return size;
   }
@@ -85,7 +80,6 @@ function Overview() {
     const lat = coordinate(settings.latitude, 90), lon = coordinate(settings.longitude, 180);
     this.location = {lat, lon};
     sun.updateGregorian(clock, lat, lon);
-    const modern = debug.active || settings.sky.value;
     const editing = state.mode === globals.MODE_SETTINGS;
     forecast.update(lat, lon, now, this.refresh, editing || debug.active);
     preview.hidden = debug.open || editing || !debug.active;
@@ -102,37 +96,20 @@ function Overview() {
     resize(timestamp);
     ctx.clearRect(0, 0, width, height);
     const x = width / 2, y = height / 2;
-    const orbit = settings.earthRotate.value ?
-      -360 * (clock.currentDaysIntoYear - 1 + clock.currentDayPercentage) / clock.currentYearsTotalDays : 0;
-    const rotation = orbit + (settings.midnightTop.value ? 0 : 180);
-    let scene, fading = false;
-    settings.weatherStatus.hidden = !modern;
-    if (modern) {
-      scene = debug.active ? debug.scene() :
-        events.current(clock, lat, lon, sun.result, forecast, now);
-      const message = debug.active ? "" :
-        scene.simulated ? (forecast.status || "This date is outside the forecast. Weather is simulated.") :
-        scene.saved ? "Showing the last forecast saved on this device." :
-        forecast.status || (!scene.hours.some(Boolean) ? "No forecast for this day." : "");
-      if (settings.weatherStatus.textContent !== message) settings.weatherStatus.textContent = message;
-    }
+    const scene = debug.active ? debug.scene() :
+      events.current(clock, lat, lon, sun.result, forecast, now);
+    const message = debug.active ? "" :
+      scene.simulated ? (forecast.status || "This date is outside the forecast. Weather is simulated.") :
+      scene.saved ? "Showing the last forecast saved on this device." :
+      forecast.status || (!scene.hours.some(Boolean) ? "No forecast for this day." : "");
+    if (settings.weatherStatus.textContent !== message) settings.weatherStatus.textContent = message;
     input.readout(clock, series, scene);
     const size = fitDial(!debug.active);
     this.dial = {x, y, height, rulerCenter: width > height && !debug.active ? rulerCenter : x,
       deadZone: size * .07,
-      swipeTop: y + size * (modern ? 202 / SKY_SIZE : .46)};
-    if (modern) {
-      fading = sky.display(ctx, x, y, clock, scene, series, rotation);
-    } else {
-      sky.hideWeather();
-      if (series) water.display(ctx, x, y, clock, series, rotation, .35, .45);
-      if (settings.timeOfDay.value) earth.display(ctx, x, y, clock, rotation, sun.result);
-      moon.updateGregorian(clock.currentDate);
-      const pos = shared.calcOrbitLocation(x, y, orbit - 360 * moon.currentLuationPercentage, .31);
-      lunar.display(ctx, pos.x, pos.y, .025 * shared.size.height, moon.currentLuationPercentage,
-        orbit, settings.colorSecondary, settings.colorBackground, settings.colorBackground);
-    }
-    const blackout = modern ? sky.blackout : 0;
+      swipeTop: y + size * 202 / SKY_SIZE};
+    const fading = sky.display(ctx, x, y, clock, scene, series, 180);
+    const blackout = sky.blackout;
     const uiOpacity = 1 - .5 * blackout;
     if (settings.year.value && !debug.active) {
       ctx.save();
@@ -145,7 +122,7 @@ function Overview() {
       document.body.classList.toggle("eclipse-fade", blackout > 0);
       document.body.style.setProperty("--eclipse-ui-opacity", uiOpacity);
     }
-    input.drawGuide(ctx, modern ? sky.marker : null);
+    input.drawGuide(ctx, sky.marker);
     if (active || fading || timestamp < restoreAt) this.refresh();
     else timer = setTimeout(this.refresh, 1000);
   };

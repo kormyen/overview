@@ -477,9 +477,7 @@ body:is(.dragging, .ruler-fading) #settingsToggle { display: none; }
   justify-content: flex-start;
 }
 .settings-back::before { content: "‹"; font-size: 24px; }
-[aria-controls="weatherLocation"]::after, #debugToggle::after { content: "›"; font-size: 24px; }
-[aria-controls="dataSources"]::after { content: "+"; font-size: 22px; }
-[aria-controls="dataSources"][aria-expanded=true]::after { content: "−"; }
+[aria-controls="weatherLocation"]::after, [aria-controls="dataSources"]::after, #debugToggle::after { content: "›"; font-size: 24px; }
 #dataSources:not([hidden]) { display: grid; gap: 12px; flex: none; }
 #dataSources a { color: white; text-decoration: underline; }
 #debugPanel * { background: transparent; }
