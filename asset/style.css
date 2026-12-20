@@ -32,7 +32,15 @@ body:has(#sky-monochrome:checked) #overview { filter: grayscale(1); }
 
 
 
-body { margin: 0; }
+body {
+  margin: 0;
+  -webkit-user-select: none;
+  user-select: none;
+}
+input[type="text"], input[type="password"], textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
 #overview { touch-action: none; cursor: grab; }
 #overview:active { cursor: grabbing; }
 .overview-settings-container {
