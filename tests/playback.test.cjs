@@ -545,7 +545,7 @@ test("clock digits roll independently, reverse, blur with speed and settle on th
   const reduced = {matches: false};
   function node() {
     return {
-      children: [], dataset: {}, style: {setProperty(key, value) { this[key] = value; }},
+      children: [], dataset: {}, style: {setProperty(key, value) { this[key] = value; }, removeProperty(key) { delete this[key]; }},
       append(child) { this.children.push(child); },
       replaceChildren() { this.children = []; },
       setAttribute(name, value) { this[name] = value; },
@@ -571,25 +571,41 @@ test("clock digits roll independently, reverse, blur with speed and settle on th
   assert.equal(time["aria-label"], "23:59");
   assert.equal(strip(0).style.transform, undefined);
   assert.equal(strip(3).style.transform, "translateY(-50%)");
-  assert.equal(time.children[3].style.filter, "");
+  assert.equal(strip(3).style["--smear"], undefined);
   advance(180);
   assert.equal(strip(3).textContent, "9");
   update("0000", 3000);
   advance(35);
-  const medium = time.children[0].style.filter;
-  assert.match(medium, /^blur/);
+  const medium = strip(0).style["--smear"];
+  assert.match(medium, /em$/);
   advance(400);
   update("2359", -2592000);
   advance(35);
   assert.match(strip(0).style.transform, /^translateY\([1-9]/);
-  const amount = css => parseFloat(css.slice(5));
-  assert.ok(amount(time.children[0].style.filter) > amount(medium));
+  const amount = parseFloat;
+  assert.ok(amount(strip(0).style["--smear"]) > amount(medium));
   update("1624", -2592000);
   advance(40);
   advance(80);
   assert.equal(time.children.map((_, i) => strip(i).textContent).join(""), "1624");
-  assert.equal(time.children[0].style.filter, "");
+  assert.equal(strip(0).style["--smear"], undefined);
   assert.ok(!frame);
+  const sea = node(), reading = ctx.rollingReadout(sea, reduced);
+  reading("9.9", 0);
+  const ones = sea.children[0];
+  reading("10.0", 9000);
+  advance(24);
+  assert.equal(sea.children[1], ones);
+  assert.equal(sea.children[2], ".");
+  assert.equal(ones.children[0].dataset.next, "0");
+  reading("-0.3", -9000);
+  advance(600);
+  assert.equal(sea.children[0], "-");
+  assert.equal(sea.children[3].children[0].textContent, "3");
+  reading("", 0);
+  assert.equal(sea.children.length, 0);
+  reading("—", 0);
+  assert.deepEqual(sea.children, ["—"]);
   const date = node(), setDate = ctx.rollingReadout(date, reduced);
   setDate("2026 12 31", 0);
   setDate("2027 01 01", 86400);

@@ -56,6 +56,9 @@ function Input(view) {
   const rainRate = document.getElementById("rainRate");
   const skyInfo = document.getElementById("skyInfo");
   const conditions = document.getElementById("conditions");
+  const readings = new Map([
+    windSpeed, windGust, temperature, tempHigh, tempLow, seaLevel, waveHeight, uvHigh, uvIndex, rainRate
+  ].map(element => [element, rollingReadout(element, reduced)]));
   const directions = "N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW".split(" ");
   const pad = n => String(n).padStart(2, "0");
   const hm = wall => pad(wall.getUTCHours()) + ":" + pad(wall.getUTCMinutes());
@@ -542,20 +545,21 @@ function Input(view) {
     waveHeight.parentElement.parentElement.hidden = !waves;
     const height = scene?.waves ? selectedMarineAt(scene, +clock.currentDate, "height") : null;
     const level = waves && settings.tide.value && scene ? tideReading(scene, series, +clock.currentDate) : "";
-    setText(seaLevel, level);
-    setText(waveHeight, height == null ? (level ? "" : "—") : height.toFixed(1) + "∼");
+    const reading = (element, text) => readings.get(element)(text, clock.travelRate || 0);
+    reading(seaLevel, level);
+    reading(waveHeight, height == null ? (level ? "" : "—") : height.toFixed(1) + "∼");
     const datum = series ? "Tide height (m)" : "Sea level relative to mean sea level (m)";
     if (seaLevel.title !== datum) seaLevel.title = datum;
-    setText(windSpeed, row?.speed == null ? "—" : row.speed.toFixed(1));
+    reading(windSpeed, row?.speed == null ? "—" : row.speed.toFixed(1));
     setText(windFrom, row?.from == null || !row.speed ? "" : directions[Math.round(row.from / 22.5) % 16]);
-    setText(windGust, row?.gust == null ? "" : String(Math.round(row.gust)));
+    reading(windGust, row?.gust == null ? "" : String(Math.round(row.gust)));
     const range = settings.temperatureRange.value && scene?.daily;
-    setText(temperature, scene?.temperature == null ? "—" : String(Math.round(scene.temperature)));
-    setText(tempHigh, range?.high ? String(Math.round(range.high.temperature)) : "");
-    setText(tempLow, range?.low ? String(Math.round(range.low.temperature)) : "");
-    setText(uvHigh, scene?.daily?.uv == null ? "" : String(Math.round(scene.daily.uv)));
-    setText(uvIndex, scene?.uv == null ? "—" : String(Math.round(scene.uv)));
-    setText(rainRate, row?.rain == null ? "—" : row.rain.toFixed(1));
+    reading(temperature, scene?.temperature == null ? "—" : String(Math.round(scene.temperature)));
+    reading(tempHigh, range?.high ? String(Math.round(range.high.temperature)) : "");
+    reading(tempLow, range?.low ? String(Math.round(range.low.temperature)) : "");
+    reading(uvHigh, scene?.daily?.uv == null ? "" : String(Math.round(scene.daily.uv)));
+    reading(uvIndex, scene?.uv == null ? "—" : String(Math.round(scene.uv)));
+    reading(rainRate, row?.rain == null ? "—" : row.rain.toFixed(1));
     setText(skyInfo, !weather.hidden && !row && (!waves || height == null) ? "No hourly weather data" : "");
     conditions.hidden = weather.hidden && !skyInfo.textContent && !series;
     if (!series) return;
@@ -656,7 +660,7 @@ function rollingReadout(element, reduced) {
     slot.strip.textContent = slot.target;
     slot.strip.removeAttribute("data-next");
     slot.strip.style.transform = "";
-    slot.box.style.filter = "";
+    slot.strip.style.removeProperty("--smear");
     slot.progress = 0;
     moving.delete(slot);
   }
@@ -697,7 +701,9 @@ function rollingReadout(element, reduced) {
       const eased = p + (p * p * (3 - 2 * p) - p) * (1 - speed);
       strip.style.transform = `translateY(${-slot.direction * eased * 100}%)`;
       const amount = blur * (slot.next === slot.target ? Math.sin(Math.PI * p) : 1);
-      slot.box.style.filter = amount > .01 ? `blur(${(amount * .095).toFixed(3)}em)` : "";
+      // Blur the glyphs only. Filtering a clipped box can draw pink seams on iOS.
+      if (amount > .01) strip.style.setProperty("--smear", (amount * .105).toFixed(3) + "em");
+      else strip.style.removeProperty("--smear");
     }
     if (moving.size) frame = requestAnimationFrame(tick);
   }
@@ -707,13 +713,21 @@ function rollingReadout(element, reduced) {
     element.setAttribute("aria-label", label);
     direction = Math.sign(velocity) || 1;
     rate = velocity;
-    if (!slots || value.length !== text.length) {
+    // Reuse columns from the right when a sign or a leading digit changes.
+    if (!slots || value.length !== text.length || value.replace(/\d/g, "#") !== text.replace(/\d/g, "#")) {
+      const old = slots ?? [];
       moving.clear();
       element.replaceChildren();
-      slots = Array.from(text, digit => {
-        if (digit === " ") {
-          element.append(" ");
+      slots = Array.from(text, (digit, i) => {
+        if (!/\d/.test(digit)) {
+          element.append(digit);
           return null;
+        }
+        const existing = old[i + old.length - text.length];
+        if (existing) {
+          element.append(existing.box);
+          if (existing.progress || existing.strip.textContent !== digit) moving.add(existing);
+          return existing;
         }
         const box = document.createElement("span");
         const strip = document.createElement("span");
@@ -724,14 +738,13 @@ function rollingReadout(element, reduced) {
         element.append(box);
         return {box, strip, progress: 0, target: digit};
       });
-    } else {
-      slots.forEach((slot, i) => {
-        if (!slot || slot.target === text[i]) return;
-        slot.target = text[i];
-        if (reduced.matches || (!slot.progress && slot.strip.textContent === slot.target)) settle(slot);
-        else moving.add(slot);
-      });
     }
+    slots.forEach((slot, i) => {
+      if (!slot || slot.target === text[i]) return;
+      slot.target = text[i];
+      if (reduced.matches || (!slot.progress && slot.strip.textContent === slot.target)) settle(slot);
+      else moving.add(slot);
+    });
     value = text;
     if (!frame && moving.size) {
       previous = performance.now();

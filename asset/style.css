@@ -244,8 +244,16 @@ body:is(.dragging, .ruler-fading) #travel #simulated { opacity: 0; pointer-event
   overflow: hidden;
   width: calc(1ch + .025em);
 }
-#travel #clockTime .clockDigit { width: 1ch; }
+#travel :is(#clockTime, #weatherInfo) .clockDigit { width: 1ch; }
 #travel .clockDigit span { display: block; position: relative; }
+#travel .clockDigit:has(> [data-next]) {
+  -webkit-mask-image: linear-gradient(transparent, black 14%, black 86%, transparent);
+  mask-image: linear-gradient(transparent, black 14%, black 86%, transparent);
+}
+#travel .clockDigit span[style*="--smear"] {
+  color: transparent;
+  text-shadow: 0 0 var(--smear) white, 0 0 calc(var(--smear) * .55) #ffffff88;
+}
 .clockDigit span[data-next]::after {
   content: attr(data-next);
   position: absolute;
@@ -296,13 +304,17 @@ body:is(.dragging, .ruler-fading) #travel #simulated { opacity: 0; pointer-event
   height: .72em;
   height: 1cap;
 }
+#weatherInfo :is(.stack, #seaLevel:not(:empty) + #waveHeight) .clockDigit {
+  line-height: 1;
+  margin-block: -.14em;
+}
 #windFrom { text-align: center; }
 #windGust { padding-right: .45em; }
 #weatherInfo .stack > div, #seaLevel:not(:empty) + #waveHeight { font-size: .41em; line-height: .75; line-height: 1cap; }
 #weatherInfo .stack:has(> :last-child:empty):not(:has(#uvHigh)) { justify-content: center; }
 #weatherInfo .stack:has(> :first-child:empty) { justify-content: center; }
 #weatherInfo .stack:not(:has(> :not(:empty))), #seaLevel:empty, #waveHeight:empty { display: none; }
-#weatherInfo span {
+#weatherInfo > div > span {
   display: block;
   text-transform: uppercase;
   letter-spacing: .35em;
@@ -371,7 +383,7 @@ body:is(.dragging, .ruler-fading) #playback > button { opacity: 0; pointer-event
   #conditions { left: 86%; }
   #weatherInfo:not([hidden]) { flex-direction: column; gap: 2vh; flex-wrap: nowrap; }
   #weatherInfo > div { flex: none; font-size: clamp(13px, min(2.75vw, 6vh), 30px); }
-  #weatherInfo span { margin-bottom: .25em; }
+  #weatherInfo > div > span { margin-bottom: .25em; }
 }
 @media (orientation: landscape) and (max-width: 1000px), (max-width: 305px) {
   #playback { grid-template-columns: 34px 34px 1fr 34px 34px; }
