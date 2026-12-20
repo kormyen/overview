@@ -352,7 +352,7 @@ body:is(.dragging, .ruler-fading) #travel #simulated { opacity: 0; pointer-event
 #playback > button:active { background: #ffffff26; }
 #playback svg { width: 22px; height: 22px; filter: drop-shadow(0 1px 3px #09193255); }
 #playback > button { opacity: .93; transition: opacity .2s; }
-#playback > button:disabled { opacity: .5; cursor: default; }
+#now:disabled { opacity: 0; pointer-events: none; visibility: hidden; transition: opacity .2s, visibility 0s .2s; }
 #playback button:focus-visible { outline: 2px solid white; }
 body:is(.dragging, .ruler-fading) #playback > button { opacity: 0; pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {

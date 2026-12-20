@@ -149,3 +149,10 @@ test("minimal marks keep nearby hours across midnight and all solar and current 
   assert.deepEqual(all.filter(q => visible(q)), [0,1,2,3,4,8,24,25,26,27,68,69,70,71,88,92]);
   assert.ok(all.every(q => visible(q, false)));
 });
+
+test("month shortcuts clamp the date and keep Auckland local time across DST", () => {
+  const {shiftMonth} = load();
+  const shift = (iso, direction) => new Date(shiftMonth(Date.parse(iso), direction, "Pacific/Auckland")).toISOString();
+  assert.equal(shift("2028-01-31T10:00:00+13:00", 1), "2028-02-28T21:00:00.000Z");
+  assert.equal(shift("2026-04-15T10:00:00+12:00", -1), "2026-03-14T21:00:00.000Z");
+});

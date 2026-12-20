@@ -93,6 +93,12 @@ function Input(view) {
       jump = {startTime, from: timeData.offset, target, duration, destination};
       const approach = contact - Date.now();
       if (approach > timeData.offset && approach < target) jump.approach = approach;
+  function stepMonth(direction) {
+    const now = Date.now();
+    const from = now + (jump?.target ?? timeData.offset);
+    travelTo(clampOffset(shiftMonth(from, direction, timeData.zone) - now), 1000);
+  }
+
     }
     view.refresh();
   }
@@ -236,6 +242,15 @@ function Input(view) {
     if (event.code === "Space" && state.mode !== globals.MODE_SETTINGS &&
         !event.target.closest("button,input,select")) {
       event.preventDefault();
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || drag) return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      step(event.key === "ArrowRight" ? 1 : -1);
+    }
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+      stepMonth(event.key === "ArrowUp" ? 1 : -1);
+    }
       reset();
     }
   });
@@ -244,6 +259,25 @@ function Input(view) {
     const {x, y, deadZone} = view.dial;
     const dx = event.clientX - x, dy = event.clientY - y;
     return Math.hypot(dx, dy) < deadZone ? null : {x: dx, y: dy};
+  // Trackpads already send momentum events. Accumulate each delta once per frame.
+  function scrollTime(event) {
+    if (drag || event.ctrlKey || event.metaKey || event.altKey || timeline.open ||
+        settings.dialog?.open || view.debug?.open) return;
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    if (!delta) return;
+    event.preventDefault();
+    if (jump || speed || releasedGuide) stop();
+    // One minute per pixel, 15 minutes per line, or one day per page.
+    const days = delta / (event.deltaMode === 2 ? 1 : event.deltaMode === 1 ? 96 : 1440);
+    if (view.debug?.active) {
+      view.debug.rotate(days);
+      previewDelta += days * DAY_MS;
+    } else turn += days;
+    view.refresh();
+  }
+  for (const target of [canvas, travel])
+    target.addEventListener("wheel", scrollTime, {passive: false});
+
   }
 
   function pointerDown(event) {

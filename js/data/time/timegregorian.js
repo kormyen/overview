@@ -18,6 +18,23 @@ function wallTime(date, zone) {
     parts.hour, parts.minute, parts.second, date.getUTCMilliseconds()));
 }
 
+// Keep local clock time across month boundaries. Clamp the day before
+// resolving the destination offset so January 31 cannot overflow into March.
+function shiftMonth(time, direction, zone) {
+  const wall = wallTime(new Date(time), zone);
+  const day = wall.getUTCDate();
+  wall.setUTCMonth(wall.getUTCMonth() + direction + 1, 0);
+  wall.setUTCDate(Math.min(day, wall.getUTCDate()));
+  // Try the offsets on both sides of a possible daylight-saving change.
+  // Use the earlier instant for repeated times and advance through gaps.
+  const candidates = [-DAY_MS, DAY_MS].map(delta => {
+    const probe = +wall + delta;
+    const instant = +wall + probe - wallTime(new Date(probe), zone);
+    return {instant, error: wallTime(new Date(instant), zone) - wall};
+  });
+  return (candidates.find(c => !c.error) ?? candidates.find(c => c.error > 0)).instant;
+}
+
 function dayFraction(wall) {
   return ((+wall % DAY_MS + DAY_MS) % DAY_MS) / DAY_MS;
 }
