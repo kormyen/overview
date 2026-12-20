@@ -1211,3 +1211,20 @@ test("demo tide advances across days and yields to marine coverage", () => {
   forecast.marine.data = [];
   assert.equal(scene(3).waves, null);
 });
+
+test("daylight sweeps across the arc and retreats at dusk", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  const band = {rise: .25, set: .75};
+  const at = minute => {
+    const progress = ctx.skyEase((ctx.sunlightAt(band, minute).distance + 12) / 24);
+    return [0, .5, 1].map(f => ctx.sunlightSweep(progress, f));
+  };
+  assert.deepEqual(at(348), [0, 0, 0]);
+  assert.deepEqual(at(372), [1, 1, 1]);
+  assert.deepEqual(at(360), at(1080));
+  const [left, centre, right] = at(360);
+  assert.ok(left > centre && centre > right);
+  assert.deepEqual(at(1068), [1, 1, 1]);
+  assert.deepEqual(at(1092), [0, 0, 0]);
+});

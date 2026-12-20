@@ -15,6 +15,12 @@ function sunlightPeak(band, hours) {
   return minute;
 }
 
+// Advance from sunrise to sunset over 24 minutes centred on sunrise.
+// Signed distance runs in reverse at sunset and when scrubbing backwards.
+function sunlightSweep(progress, position) {
+  return skyEase((progress * 1.32 - position) / .32);
+}
+
 // Centre the colour change on the local UV peak. Keep weak winter days softer.
 function daylightTint(uv, peak, distance, nightLength) {
   if (distance <= 0) return 0;
@@ -320,11 +326,31 @@ function DrawSky(shared) {
             c.shadowColor = color;
             c.globalCompositeOperation = "screen";
           }
-          const g = c.createRadialGradient(x0, y0, 0, x0, y0, 296);
-          for (const [s, v] of [[0, 1], [.16, .88], [.33, .57], [.53, .21], [.8, .04], [1, 0]]) {
-            const b = light * v;
+          const falloff = [[0, 1], [.16, .88], [.33, .57], [.53, .21], [.8, .04], [1, 0]];
+          const sweeping = !reduced.matches && sunWeight > 0 && sunWeight < 1;
+          const span = (set - rise + 1440) % 1440 / 1440;
+          // Keep the conic seam in the night portion, away from the rounded caps.
+          const margin = (1 - span) / 2;
+          const g = sweeping ? c.createConicGradient(a(rise) - 2 * pi * margin, 0, 0)
+            : c.createRadialGradient(x0, y0, 0, x0, y0, 296);
+          function stop(offset, v, illumination) {
+            const b = illumination * v;
             const alpha = blur ? Math.min(1, opacity * gain * b * v * glisten) : .16 + .84 * b;
-            g.addColorStop(s, `rgba(255,${175 + 72 * b},${90 + 122 * b},${alpha})`);
+            g.addColorStop(offset, `rgba(255,${175 + 72 * b},${90 + 122 * b},${alpha})`);
+          }
+          if (sweeping) {
+            for (let i = 0; i <= 64; i++) {
+              const f = i / 64;
+              const angle = a(rise) + f * span * 2 * pi;
+              const distance = Math.min(1, 2 * SKY_TRACK_RADIUS * Math.abs(Math.sin((angle - peak) / 2)) / 296);
+              let j = 1;
+              while (falloff[j][0] < distance) j++;
+              const [x, v] = falloff[j - 1], [end, target] = falloff[j];
+              const intensity = v + (target - v) * (distance - x) / (end - x);
+              stop(margin + f * span, intensity, sunBloom * sunlightSweep(sunWeight, f));
+            }
+          } else {
+            for (const [s, v] of falloff) stop(s, v, light);
           }
           arc(SKY_TRACK_RADIUS, band.full ? 0 : a(rise),
             band.full ? 2 * pi : a(rise + ((set - rise + 1440) % 1440)), g, stroke);
