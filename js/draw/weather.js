@@ -352,12 +352,17 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
 
 // Keep the same opening and closing motion during quick scrubs. The
 // forecast controls the target. A full fold takes at least 420 ms.
+const TRAVEL_FADE_MS = 90;
+
 class RainbowFold {
   amount = 0;
   last = null;
 
-  update(target, now, moving) {
-    const step = this.last == null ? 0 : Math.min(1, (now - this.last) / 420);
+  update(target, now, moving, travelling = false) {
+    if (target >= this.amount) this.quickExit = false;
+    else if (travelling) this.quickExit = true;
+    const duration = this.quickExit ? TRAVEL_FADE_MS : 420;
+    const step = this.last == null ? 0 : Math.min(1, (now - this.last) / duration);
     this.last = now;
     this.amount = moving ? Math.max(this.amount - step, Math.min(this.amount + step, target)) : target;
     return this.amount;
@@ -586,7 +591,7 @@ const METEOR_SPEED = .65;
 class MeteorShower {
   flights = [];
 
-  update(now, visible, reduced, continuous = false) {
+  update(now, visible, reduced, continuous = false, travelling = false) {
     this.active = false;
     if (!continuous || reduced || !visible) this.started = null;
     else this.started ??= now;
@@ -633,6 +638,12 @@ class MeteorShower {
         const duration = (950 - size * 180 + (i * 137 % 215)) / METEOR_SPEED;
         const opacity = flight?.opacity ?? meteorFlight(size, from).opacity;
         flight = this.flights[i] = {visible, position: flight?.position, from, start, end: start + duration, progress: from, opacity, initial: opacity};
+      }
+      if (travelling && !visible && flight.end > now + TRAVEL_FADE_MS) {
+        flight.from = flight.progress;
+        flight.initial = flight.opacity;
+        flight.start = now;
+        flight.end = now + TRAVEL_FADE_MS;
       }
       if (now >= flight.end) {
         if (!visible) {
@@ -752,7 +763,13 @@ class WeatherFade {
     this.progress = 1;
   }
 
-  update(key, render, target, now, reduced) {
+  update(key, render, target, now, reduced, travelling = false) {
+    // During rapid jumps a new day can arrive on every frame. Advance the
+    // old blend before taking its snapshot so it cannot freeze at zero.
+    if (travelling && this.progress < 1) {
+      this.fadeDuration = TRAVEL_FADE_MS;
+      this.progress = skyEase((now - this.start) / this.fadeDuration);
+    }
     const changed = key !== (this.key ?? null);
     const jump = target.some((v, i) => Math.abs(v - this.tint[i]) > (i === 3 ? 0.025 : 8));
     const retarget =
@@ -767,9 +784,10 @@ class WeatherFade {
         this.key = key;
       }
       this.fromTint = this.tint;
+      this.fadeDuration = travelling ? TRAVEL_FADE_MS : this.duration;
       this.start = now;
     }
-    this.progress = reduced || this.start == null ? 1 : skyEase((now - this.start) / this.duration);
+    this.progress = reduced || this.start == null ? 1 : skyEase((now - this.start) / this.fadeDuration);
     if (this.progress === 1) {
       this.previous = null;
       this.blending = false;
@@ -1024,6 +1042,20 @@ function CloudLayer() {
     ctx.clearRect(0, 0, current.width, current.height);
     fade.draw(ctx, 0, 0, current.width, current.height);
     if (alpha) addSunlight(ctx, x, y, angle, size, alpha, rose, uvGlow);
+    if (moon) {
+      // Tint only the existing cloud texture. Keep the far side in blue shadow.
+      const light = ctx.createRadialGradient(x, y, 0, x, y, 360 * size);
+      light.addColorStop(0, "#ffffff");
+      light.addColorStop(.25, "#e5f3ff");
+      light.addColorStop(.55, "#91b9ed");
+      light.addColorStop(1, "#394e81");
+      ctx.save();
+      ctx.globalCompositeOperation = "source-atop";
+      ctx.globalAlpha = .94 * moon;
+      ctx.fillStyle = light;
+      ctx.fillRect(0, 0, current.width, current.height);
+      ctx.restore();
+    }
     if (shade) {
       ctx.save();
       ctx.globalCompositeOperation = "source-atop";
@@ -1042,20 +1074,6 @@ function CloudLayer() {
     glow.addColorStop(.8, `rgba(235,${mix(237,65)},${mix(224,152)},${rose * .58})`);
     glow.addColorStop(1, "rgba(235,65,152,0)");
     ctx.save();
-    if (moon) {
-      // Tint only the existing cloud texture. Keep the far side in blue shadow.
-      const light = ctx.createRadialGradient(x, y, 0, x, y, 360 * size);
-      light.addColorStop(0, "#ffffff");
-      light.addColorStop(.25, "#e5f3ff");
-      light.addColorStop(.55, "#91b9ed");
-      light.addColorStop(1, "#394e81");
-      ctx.save();
-      ctx.globalCompositeOperation = "source-atop";
-      ctx.globalAlpha = .94 * moon;
-      ctx.fillStyle = light;
-      ctx.fillRect(0, 0, current.width, current.height);
-      ctx.restore();
-    }
     ctx.globalCompositeOperation = "source-atop";
     ctx.globalAlpha = alpha;
     ctx.fillStyle = glow;

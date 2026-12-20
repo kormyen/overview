@@ -1297,3 +1297,20 @@ test("Auckland lunar arc crosses midnight and uses the local calendar date", () 
     assert.equal(altitude(10) > 0, type === "rise");
   }
 });
+
+test("fast travel clears precipitation and meteor trails within 90 ms even when the jump ends", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  const fade = vm.runInContext("new WeatherFade()", ctx);
+  const tint = [0, 0, 0, 0];
+  fade.update("rain", () => ({}), tint, 0, true);
+  fade.update(null, () => null, tint, 100, false, true);
+  fade.update(null, () => null, tint, 145, false);
+  assert.equal(fade.progress, .5);
+  fade.update(null, () => null, tint, 190, false);
+  assert.equal(fade.previous, null);
+  const shower = vm.runInContext("new MeteorShower()", ctx);
+  shower.update(0, true, false, true);
+  assert.ok(shower.update(600, false, false, true, true).length);
+  assert.equal(shower.update(690, false, false, true).length, 0);
+});
