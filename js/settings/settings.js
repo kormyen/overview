@@ -75,7 +75,7 @@ function Settings()
     parent.append(brightness);
     option("temperatureRange", "Show high and low temperatures");
     option("wind", "Wind ribbons");
-    option("waves", "Wave height contour");
+    option("waves", "Water ring");
     option("tideMarks", "Tide metre marks", false);
     option("uv", "UV index and glow");
     option("weather", "Cloud, rain, fog and snow");
@@ -208,10 +208,10 @@ function Settings()
     const source = (...args) => new ElementLabel().setupWithLink(sources, ...args);
     source("Hourly weather and wind in knots from ", "Open-Meteo", "https://open-meteo.com/", ".");
     source("Wave forecasts from ", "Open-Meteo Marine", "https://open-meteo.com/en/docs/marine-weather-api",
-      " (ECMWF, DWD, NOAA and Copernicus Marine). The line follows the tide. Wave height makes small adjustments to the curve.");
+      " (ECMWF, DWD, NOAA and Copernicus Marine). The ring brightens as the tide rises. Without tide data, brightness shows relative wave height.");
     source("Aurora forecasts from ", "NOAA SWPC", "https://www.swpc.noaa.gov/products/aurora-30-minute-forecast",
       ". The clock checks your location on this device.");
-    source("The tide curve uses modelled sea level. Add a ", "Stormglass", "https://stormglass.io/",
+    source("The tide ring uses modelled sea level. Add a ", "Stormglass", "https://stormglass.io/",
       " key for local tide heights and times.");
     source("Sun and Moon positions from ", "SunCalc", "https://github.com/mourner/suncalc", " by Vladimir Agafonkin.");
     source("Sky and eclipse calculations use ", "Astronomy Engine", "https://github.com/cosinekitty/astronomy",

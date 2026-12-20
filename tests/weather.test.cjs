@@ -373,16 +373,14 @@ test("cloud light peaks pink at both horizons and stays golden at midday", () =>
   assert.equal(ctx.cloudLight(0, 0).intensity, 0);
 });
 
-test("tide height drives both radius and brightness on the same metre scale", () => {
+test("tide height controls brightness on a fixed circle with optional metre marks", () => {
   const ctx = load();
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
-  const gradients = [], radii = [], edge = [];
+  const gradients = [], radii = [];
   const c = {
     save() {}, restore() {}, beginPath() {}, stroke() {},
     setLineDash() {},
     arc(x, y, r) { radii.push(r); },
-    moveTo(x, y) { edge.length = 0; edge.push(Math.hypot(x, y)); },
-    lineTo(x, y) { edge.push(Math.hypot(x, y)); },
     createConicGradient(start) {
       const stops = [];
       gradients.push({start, stops});
@@ -391,10 +389,7 @@ test("tide height drives both radius and brightness on the same metre scale", ()
   };
   const series = {height: t => Math.cos(t * Math.PI * 4 / 86400000), estimated: () => false};
   ctx.drawSkyTide(c, m => m * Math.PI / 720, {currentDate: new Date(0), currentDayPercentage: .25}, series, false);
-  assert.equal(radii.length, 0);
-  assert.equal(edge[0], 241);
-  assert.equal(edge[60], 201);
-  assert.equal(edge[120], 241);
+  assert.deepEqual(radii, [228]);
   const defaultEdge = gradients.at(-1).stops;
   gradients.length = radii.length = 0;
   ctx.drawSkyTide(c, m => m * Math.PI / 720, {currentDate: new Date(0), currentDayPercentage: .25},
@@ -402,7 +397,7 @@ test("tide height drives both radius and brightness on the same metre scale", ()
   assert.deepEqual(gradients.at(-1).stops, defaultEdge);
   assert.deepEqual(radii.slice(0, 3), [201, 221, 241]);
   // Half-metre marks at both high tides only.
-  assert.deepEqual(radii.slice(3), [211, 231, 211, 231]);
+  assert.deepEqual(radii.slice(3), [211, 231, 211, 231, 228]);
   const [first, second] = gradients.map(g => g.stops);
   assert.ok(first[0] > second[0] && second[0] > 0);
   assert.ok(first[30] > first[60] && second[30] === second[60]);
@@ -636,15 +631,13 @@ test("with constant animation off, meteors hold their position until the shower 
   assert.equal(shower.update(63000, false, false).length, 0);
 });
 
-test("only forecast wave changes affect the tide curve and preserve its low tide fade", () => {
+test("water stays circular with changing waves, missing hours and low tide", () => {
   const ctx = load();
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
   let radii, stops;
   const c = {
     save() {}, restore() {}, beginPath() { radii = []; }, stroke() {},
-    arc() {}, setLineDash() {},
-    moveTo(x, y) { radii.push(Math.hypot(x, y)); },
-    lineTo(x, y) { radii.push(Math.hypot(x, y)); },
+    arc(x, y, radius, start, end) { radii.push([x, y, radius, start, end]); }, setLineDash() {},
     createConicGradient() {
       const values = stops = [];
       return {addColorStop(f, color) { values.push(parseFloat(color.split(",")[3])); }};
@@ -658,7 +651,8 @@ test("only forecast wave changes affect the tide curve and preserve its low tide
   assert.equal(stops[0], 0);
   assert.equal(stops[60], 1);
   drawMarine(false);
-  assert.equal(stops.length, 0);
+  assert.equal(stops[0], 0);
+  assert.equal(stops[230], 1);
   const missing = waves[12];
   waves[12] = null;
   drawMarine(false);
@@ -667,46 +661,17 @@ test("only forecast wave changes affect the tide curve and preserve its low tide
   assert.equal(stops[130], 0);
   assert.ok(stops[135] > 0 && stops[135] < stops[140]);
   waves[12] = missing;
-  ctx.drawSkyTide(c, m => m * Math.PI / 720, {currentDate:new Date(0),currentDayPercentage:0}, series, false, waves);
+  const circle = [[0, 0, 228, 0, 2 * Math.PI]];
+  assert.deepEqual(radii, circle);
   const draw = () => ctx.drawSkyTide(c, m => m * Math.PI / 720,
     {currentDate:new Date(0),currentDayPercentage:0}, series, false, waves);
   waves.fill({height: 0});
   draw();
-  const calm = radii;
-  waves.fill({height: .5});
-  draw();
-  const small = radii;
-  waves.fill({height: 6});
-  draw();
-  const deviation = points => Math.max(...points.map((r,i) => Math.abs(r - calm[i])));
-  const stillOpacity = stops;
-  const animate = seconds => ctx.drawSkyTide(c, m => m * Math.PI / 720,
-    {currentDate:new Date(0),currentDayPercentage:0}, series, false, waves, 0, true, false, seconds);
-  animate(0);
-  const first = radii;
-  animate(2);
-  assert.notDeepEqual(first, radii);
-  assert.deepEqual(stops, stillOpacity);
-  assert.ok(deviation(radii) > 0 && deviation(radii) < 2.5);
-  assert.ok(Math.abs(radii[0] - radii[240]) < .001);
-  draw();
-  assert.ok(deviation(small) < .001);
-  assert.ok(deviation(radii) < .001);
-  waves[12] = {height: 7};
-  draw();
-  assert.ok(Math.abs((radii[120] - radii[0]) - 2) < .001);
+  const calm = stops;
   waves[12] = {height: 12};
   draw();
-  assert.ok(deviation(radii) <= 4);
-  assert.ok(radii[0] - radii[60] > 35);
-  assert.ok(Math.abs(radii[0] - radii[240]) < .001);
-  waves.fill({height: .18});
-  waves[12] = {height: .30};
-  drawMarine(false);
-  assert.ok(Math.abs(radii[0] - (199 + 19 * .18 / 1.78)) < .001);
-  assert.ok(radii[120] - radii[0] > 20);
-  assert.ok(Math.max(...radii) <= 241);
-  draw();
+  assert.deepEqual(radii, circle);
+  assert.deepEqual(stops, calm);
   assert.equal(stops[0], 1);
   assert.ok(stops[40] > 0); // 25% of the height range
   assert.equal(stops[44], 0);

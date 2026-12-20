@@ -469,7 +469,7 @@ function DrawSky(shared) {
     if (tide || waves) {
       const waterGlow = gain * (1 - depth) * (1 + .16 * Math.sin(seconds * .93));
       drawSkyTide(c, a, clock, tide ? series : null, tide && scene.example, waves,
-        waterGlow, settings.tide.value, settings.tideMarks.value, moving ? seconds : null, scene.marineRows);
+        waterGlow, settings.tide.value, settings.tideMarks.value, scene.marineRows);
     }
     if (settings.wind.value) wind();
     weather.image?.paintFrame?.(seconds);
@@ -589,31 +589,33 @@ function rollingHeight(at, time, fraction) {
   return recent + (next - recent) * skyEase(age / WAVE_BLEND_HOURS);
 }
 
-function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = true, showMarks = false, seconds = null, rows = null) {
+function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = true, showMarks = false, rows = null) {
   const pi = Math.PI;
   const origin = example ? 0 : clock.currentDayPercentage;
   const marine = showLevel && !series && !example && waves?.some(row => row?.seaLevel != null);
   const tide = !!(series || example || marine);
   c.save();
   const seaAt = series ? time => series.height(time) : time => marineAt(rows, time, "seaLevel");
-  const waveAt = time => marineAt(rows, time, "height");
-  const points = tide ? Array.from({ length: 241 }, (_, j) => {
-    const f = j / 240, u = a((origin + f) * 1440);
-    if (example) return [u, 1.4 * Math.cos(2 * (u - 0.58)) + .3 * Math.cos(u - 1.1)];
-    if (marine && !rows?.length) return [u, waveHeightAt(waves, (origin + f) * 24, "seaLevel")];
-    return [u, rollingHeight(seaAt, +clock.currentDate, f)];
-  }) : [];
-  const heights = points.map((p) => p[1]),
-    min = Math.min(...heights.filter(Number.isFinite)),
-    max = Math.max(...heights.filter(Number.isFinite));
-  // Use the same tide samples for the contour and its opacity.
+  const steps = 240;
+  const heights = Array.from({length: steps + 1}, (_, j) => {
+    const f = j / steps;
+    if (example) {
+      const u = a((origin + f) * 1440);
+      return 1.4 * Math.cos(2 * (u - 0.58)) + .3 * Math.cos(u - 1.1);
+    }
+    if (!tide || (marine && !rows?.length)) {
+      return waveHeightAt(waves, (origin + f) * 24, tide ? "seaLevel" : "height");
+    }
+    return rollingHeight(seaAt, +clock.currentDate, f);
+  });
+  const valid = heights.filter(Number.isFinite);
+  const min = Math.min(...valid), max = Math.max(...valid);
   const start = a(origin * 1440);
   // Both feeds use metres but their reference levels differ. Count from
   // the lowest level on this dial, independent of the wave height scale.
   const rise = max - min;
-  const hasTide = rise > .01;
+  const hasTide = tide && rise > .01;
   const radialSpan = 40;
-  const waveLimit = radialSpan * .1;
   const spacing = radialSpan / Math.max(1, rise);
   const rings = Array.from({length: showMarks && hasTide ? Math.min(20, Math.ceil(rise)) : 0},
     () => c.createConicGradient(start, 0, 0));
@@ -628,8 +630,7 @@ function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = 
   function coverageAt(hour) {
     return Math.min(coverage(hour - 1), coverage(hour), coverage(hour + 1));
   }
-  const steps = 240;
-  for (let i = 0; (tide || fadeCoverage) && i <= steps; i++) {
+  for (let i = 0; i <= steps; i++) {
     const f = i / steps;
     const h = heights[i];
     const hasRange = Number.isFinite(h) && max - min > .01;
@@ -638,12 +639,12 @@ function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = 
     // Reach zero at the last drawable sample on either side of a gap.
     const time = (origin + f) * 24;
     const hour = Math.floor(time);
-    let weight = 1;
+    let weight = h == null ? 0 : 1;
     if (fadeCoverage) {
       const blend = skyEase(time - hour);
       const left = coverageAt(hour);
       const right = coverageAt(hour + 1);
-      weight = left + (right - left) * blend;
+      weight *= left + (right - left) * blend;
     }
     for (let j = 0; j < rings.length; j++) {
       const fill = hasRange ? skyEase(h - min - j) : 0;
@@ -655,7 +656,7 @@ function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = 
     edge.addColorStop(f, "rgba(149,246,233," + weight * (hasRange ? alpha : .78) + ")");
   }
 
-  // The optional metre marks share the radius scale of the tide curve.
+  // The optional metre scale is independent of the circular water line.
   if (rings.length) {
     c.save();
     c.strokeStyle = "rgba(255,255,255,.23)";
@@ -668,7 +669,7 @@ function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = 
   }
   c.lineWidth = 1.45;
   rings.forEach((gradient, j) => {
-    if ((j + 1) * spacing > radialSpan + waveLimit) return;
+    if ((j + 1) * spacing > radialSpan) return;
     c.strokeStyle = gradient;
     c.beginPath();
     c.arc(0, 0, 201 + (j + 1) * spacing, 0, 2 * pi);
@@ -695,67 +696,18 @@ function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = 
       }
     }
   }
-  const available = waves?.filter(row => Number.isFinite(row?.height)) ?? [];
-  const totalWeight = available.reduce((sum, row) => sum + (row.opacity ?? 1), 0);
-  const centre = totalWeight ? available.reduce((sum, row) => sum + row.height * (row.opacity ?? 1), 0)
-    / totalWeight : 0;
-  const values = available.map(row => centre + (row.height - centre) * (row.opacity ?? 1));
-  const low = Math.min(...values);
-  const range = Math.max(.2, Math.max(...values) - low);
-  const contour = Array.from({length: steps + 1}, (_, i) => {
-    const hour = (origin + i / steps) * 24;
-    const angle = a(hour * 60);
-    const h = waves && rows?.length ? rollingHeight(waveAt, +clock.currentDate, i / steps)
-      : waves ? waveHeightAt(waves, hour) : null;
-    let radius;
-    if (tide) {
-      if (heights[i] == null) return null;
-      const base = 201 + (heights[i] - min) * spacing;
-      // Only deviations from the forecast mean affect the tide curve.
-      // Give them 10% of the tide scale, capped at 10% of the dial's radial span.
-      const waveScale = Math.min(.1 * spacing, waveLimit / range);
-      radius = base + (h == null ? 0 : Math.max(-waveLimit, Math.min(waveLimit, (h - centre) * waveScale)));
-    } else {
-      if (h == null) return null;
-      const relative = Math.max(0, Math.min(1, (h - low) / range));
-      // Keep the low wave position fixed and limit the outward excursion.
-      const inner = 199 + 19 * low / (low + 1.6);
-      radius = inner + (201 + radialSpan - inner) * relative;
-    }
-    // A travelling surface ripple never changes the tide samples, metre marks
-    // or brightness. Keep its excursion below two pixels on a 390 px phone.
-    if (seconds != null && h > 0) {
-      const phase = hour * pi / 12;
-      const swell = .72 * Math.sin(7 * phase - seconds * .82)
-        + .28 * Math.sin(11 * phase - seconds * 1.17);
-      radius += 2.5 * h / (h + .6) * swell;
-    }
-    return {radius, dx: Math.cos(angle), dy: Math.sin(angle)};
-  });
-  function trace(interior = false) {
+  // Match the Watch. Height changes opacity only, including during animation.
+  function trace() {
     c.beginPath();
-    let connected = false;
-    for (const point of contour) {
-      if (!point) {
-        if (interior && connected) c.lineTo(0, 0);
-        connected = false;
-        continue;
-      }
-      const {radius, dx, dy} = point;
-      if (interior && !connected) c.moveTo(0, 0);
-      if (connected || interior) c.lineTo(radius * dx, radius * dy);
-      else c.moveTo(radius * dx, radius * dy);
-      connected = true;
-    }
+    c.arc(0, 0, 228, 0, 2 * pi);
   }
-  c.lineJoin = "round";
-  c.strokeStyle = tide || fadeCoverage ? edge : "rgba(149,246,233,.78)";
+  c.strokeStyle = edge;
   if (glow > 0) {
     // As on the sunlight arc, only the blurred light of the wide strokes
     // reaches the canvas. The glow follows the same fade as the fine core.
     c.save();
     // Clip the bloom to the water side. Stroke the outer edge separately.
-    trace(true);
+    trace();
     c.clip();
     const scale = c.getTransform().a;
     const offset = c.canvas.width / scale + 300;
