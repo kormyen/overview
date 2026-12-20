@@ -931,19 +931,23 @@ test("cloud masks reuse the same shape samples and resume full detail after trav
   };
   const cloud = new ctx.CloudLayer();
   const mask = amount => ({clouds: [[0,1440,amount,false,"mist"]], snow: [], rain: []});
-  function render(fast, amount, width = 200) {
+  function render(fast, amount, width = 200, rate = 0, expected = fast ? 160 : 320) {
     samples = 0;
     cloud.update(width, 400, mask(amount), 0, null, false, 0,
-      {intensity: 0, rose: 0}, false, mask(.6), .5, true, fast);
+      {intensity: 0, rose: 0}, false, mask(.6), .5, true, fast, rate);
     let height;
     cloud.draw({drawImage(canvas) { height = canvas.height; }}, width, 400);
-    assert.equal(height, fast ? 160 : 320);
+    assert.equal(height, expected);
     return samples;
   }
   const initial = render(false, .8);
   assert.ok(initial > 0 && initial < 3 * 160 * 320);
   assert.equal(render(false, .9), 0);
   assert.ok(render(true, .9) < initial / 4);
+  // Keep the coarser grid across small speed changes, in either direction.
+  render(true, .9, 200, 120000, 128);
+  render(true, .9, 200, -90000, 128);
+  render(true, .9, 200, -60000, 160);
   time += 20;
   assert.ok(render(false, .9) < initial / 4);
   time += 1200;

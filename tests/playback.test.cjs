@@ -36,6 +36,7 @@ function player(debug, reduced = false) {
   const canvas = getElementById("overview");
   const input = new ctx.Input({ canvas, timeData, debug, dial: {x: 180, y: 320, height: 640, deadZone: 24, swipeTop: 452}, refresh() {} });
   return {
+    get rate() { return timeData.travelRate; },
     get blur() { return timeData.spinBlur; },
     get trail() { return timeData.trail; },
     pointer(type, x, y, id = 1) {
@@ -169,9 +170,24 @@ test("debug dial turns change preview time only", () => {
   p.pointer("move", 110, 0);
   assert.equal(turns, .25);
   assert.equal(p.at(16), 0);
+  assert.equal(p.rate, day / 4 / 16);
   p.pointer("up", 0, -110);
   assert.equal(turns, 0);
   assert.equal(p.at(32), 0);
+  assert.equal(p.rate, -day / 4 / 16);
+  assert.equal(p.at(48), 0);
+  assert.equal(p.rate, 0);
+});
+
+test("Labs swipes report rendering speed without advancing the live clock", () => {
+  const p = player({active: true, toggle: {}, rotate() {}});
+  p.pointer("down", 0, 180);
+  p.pointer("move", -100, 180);
+  assert.equal(p.at(20), 0);
+  assert.equal(p.rate, -36000);
+  p.pointer("up", -100, 180);
+  assert.equal(p.at(40), 0);
+  assert.equal(p.rate, 0);
 });
 
 test("horizontal drag below the dial accelerates time, coasts and stops on touch", () => {

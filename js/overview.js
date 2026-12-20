@@ -23,14 +23,19 @@ function Overview() {
   const water = new DrawTide(shared);
   let width, height, ratio, available, input, timer, frame;
 
-  function resize() {
+  let restoreAt = 0;
+  function resize(timestamp) {
+    // Keep CSS coordinates and the HTML readout unchanged. Avoid reallocating
+    // the canvas on brief pauses between pointer samples or direction changes.
+    if (devicePixelRatio > 2 && Math.abs(clock.travelRate) > 3600) restoreAt = timestamp + 180;
+    const scale = timestamp < restoreAt ? Math.min(2, devicePixelRatio) : devicePixelRatio;
     const panel = state.mode === globals.MODE_SETTINGS && innerWidth > 700 ? innerWidth - settings.container.offsetLeft : 0;
     const space = window.innerWidth - panel || window.innerWidth;
-    if (width === innerWidth && height === innerHeight && ratio === devicePixelRatio && available === space) return;
+    if (width === innerWidth && height === innerHeight && ratio === scale && available === space) return;
     width = innerWidth;
     height = innerHeight;
     available = space;
-    ratio = devicePixelRatio;
+    ratio = scale;
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
     canvas.style.width = width + "px";
@@ -68,7 +73,7 @@ function Overview() {
     const series = matching && tide.result?.covers(+clock.currentDate) ? tide.result : null;
     const status = tide.status || "";
     if (settings.tideStatus.textContent !== status) settings.tideStatus.textContent = status;
-    resize();
+    resize(timestamp);
     ctx.clearRect(0, 0, width, height);
     const x = available / 2, y = height / 2;
     const size = Math.min(available, height);
@@ -111,7 +116,7 @@ function Overview() {
     }
     input.drawGuide(ctx);
     input.readout(clock, series, scene);
-    if (active || fading) this.refresh();
+    if (active || fading || timestamp < restoreAt) this.refresh();
     else timer = setTimeout(this.refresh, 1000);
   };
 

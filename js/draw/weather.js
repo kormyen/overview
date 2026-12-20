@@ -242,7 +242,10 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
     };
   }));
 
-  function precipitation(seconds) {
+  // Each weather layer has a fixed particle layout. Only advance the phase
+  // and drift at paint time. Keep the original seed sequence across rain and snow.
+  const drops = [], flakes = [];
+  function prepareParticles() {
     seed = 37;
     for (const [lo, end, amount] of layers.rain) {
       const span = end - lo;
@@ -253,19 +256,11 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
         const distance = edgeR(u) - 165;
         const seed = rand(), depth = rand();
         const speed = (70 + 165 * f) * (.65 + .7 * depth);
-        const drop = moving ? fallPhase(seed, seconds, speed, distance) : {position: seed, opacity: 1};
         const length = 54 * (.42 + depth) * (.6 + f);
         const thickness = .65 + .45 * depth;
-        c.save();
-        c.rotate(u);
-        c.globalAlpha = drop.opacity * (.12 + .88 * rand() ** 1.7);
-        c.drawImage(rainGlint(), 170 + distance * drop.position, -8 * thickness, length, 16 * thickness);
-        c.restore();
+        drops.push({u, distance, seed, speed, length, thickness, alpha: .12 + .88 * rand() ** 1.7});
       }
     }
-
-    for (const strike of strikes) strike(seconds);
-
     for (const [begin, end, amount] of layers.snow) {
       const gust = blowingSnow(amount);
       const count = Math.ceil((end - begin) * (1 + Math.min(1.5, amount) + 2 * gust));
@@ -274,25 +269,47 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
         const distance = edgeR(u) - 157;
         const seed = rand(), size = .41 + rand() ** 2 * .74;
         const speed = (10 + 17 * size) * (1 + gust * 3.8);
-        const flake = moving ? fallPhase(seed, seconds, speed, distance) : {position: seed, opacity: 1};
-        const r = 157 + flake.position * distance;
-        const drift = moving ? .018 * Math.sin(seconds * .85 + seed * 31) : 0;
-        const angle = u + drift + gust * (.5 - flake.position) * .19;
-        const x = r * Math.cos(angle), y = r * Math.sin(angle);
-        const opacity = flake.opacity * (.72 + .28 * rand());
-        const color = "rgba(245,253,255," + opacity + ")";
-        if (gust > 0 && j % 3) {
-          const length = gust * size * (5 + 3 * Math.sin(seconds * 2 + u * 5));
-          const tilt = angle - Math.atan(.19 * gust * r / distance);
-          c.beginPath();
-          c.moveTo(x, y);
-          c.lineTo(x + length * Math.cos(tilt), y + length * Math.sin(tilt));
-          c.strokeStyle = color;
-          c.lineWidth = size;
-          c.stroke();
-        } else dot(x, y, size, color);
+        flakes.push({u, distance, seed, speed, size, gust, streak: gust > 0 && j % 3 !== 0,
+          alpha: .72 + .28 * rand()});
       }
     }
+  }
+  prepareParticles();
+
+  function precipitation(seconds) {
+    for (const {u, distance, seed, speed, length, thickness, alpha} of drops) {
+      const drop = moving ? fallPhase(seed, seconds, speed, distance) : {position: seed, opacity: 1};
+      c.save();
+      c.rotate(u);
+      c.globalAlpha = drop.opacity * alpha;
+      c.drawImage(rainGlint(), 170 + distance * drop.position, -8 * thickness, length, 16 * thickness);
+      c.restore();
+    }
+    for (const strike of strikes) strike(seconds);
+    if (!flakes.length) return;
+    c.save();
+    c.fillStyle = c.strokeStyle = "#f5fdff";
+    for (const {u, distance, seed, speed, size, gust, streak, alpha} of flakes) {
+      const flake = moving ? fallPhase(seed, seconds, speed, distance) : {position: seed, opacity: 1};
+      const r = 157 + flake.position * distance;
+      const drift = moving ? .018 * Math.sin(seconds * .85 + seed * 31) : 0;
+      const angle = u + drift + gust * (.5 - flake.position) * .19;
+      const x = r * Math.cos(angle), y = r * Math.sin(angle);
+      c.globalAlpha = flake.opacity * alpha;
+      c.beginPath();
+      if (streak) {
+        const length = gust * size * (5 + 3 * Math.sin(seconds * 2 + u * 5));
+        const tilt = angle - Math.atan(.19 * gust * r / distance);
+        c.moveTo(x, y);
+        c.lineTo(x + length * Math.cos(tilt), y + length * Math.sin(tilt));
+        c.lineWidth = size;
+        c.stroke();
+      } else {
+        c.arc(x, y, size, 0, 2 * pi);
+        c.fill();
+      }
+    }
+    c.restore();
   }
 
   function atmosphere() {
@@ -1026,10 +1043,11 @@ function CloudLayer() {
   this.update = (width, height, layers, rotation, style, debug, angle, sunlight, reduced, start, fraction, moving, fast = false, rate = 0) => {
     motion.advance(performance.now(), moving ? rate : 0);
     const seconds = moving ? motion.seconds : null;
-    // Only the diffuse cloud field is sampled more coarsely during fast
-    // travel. Leave the dial, stars and precipitation at full resolution.
-    const accelerated = Math.abs(motion.speed) > (previousDetail === 160 ? 1.5 : 2.5);
-    const detail = (fast || accelerated) && moving && start ? 160 : 320;
+    // At high speeds successive frames can span multiple forecast hours.
+    // Reduce only the diffuse field further while crossing those boundaries.
+    const accelerated = Math.abs(motion.speed) > (previousDetail < 320 ? 1.5 : 2.5);
+    const rapid = Math.abs(rate) > (previousDetail === 128 ? 72000 : 108000);
+    const detail = (fast || accelerated) && moving && start ? (rapid ? 128 : 160) : 320;
     const keyFor = (data, resolution = detail) => data.clouds.length || data.snow.length ?
       JSON.stringify([width, height, Math.round(rotation * 100), data.clouds, data.snow, style, debug, moving, resolution]) : null;
     const key = keyFor(layers);
@@ -1101,7 +1119,7 @@ function CloudLayer() {
     canvas.height = Math.max(1, Math.round(height * scale));
     const ctx = canvas.getContext("2d");
     const image = ctx.createImageData(canvas.width, canvas.height);
-    const grid = live ? cloudGrid(canvas.width, canvas.height, rotation, moving, detail === 160) : null;
+    const grid = live ? cloudGrid(canvas.width, canvas.height, rotation, moving, detail < 320) : null;
     const mix = live ? Array.from(shapes, ([shape, weight]) => ({shape, weight})) : null;
     const heavy = layers.rain?.some(row => row[2] >= 7.5);
     const unit = SKY_SIZE / Math.min(canvas.width, canvas.height);

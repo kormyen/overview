@@ -18,7 +18,7 @@ function Input(view) {
     const f = Math.max(0, Math.min(1, ms / guideDuration));
     return f * f * (3 - 2 * f);
   }
-  let drag, turn = 0, speed = 0, swipeDelta = 0, last = 0;
+  let drag, turn = 0, previewDelta = 0, speed = 0, swipeDelta = 0, last = 0;
   const clockTime = document.getElementById("clockTime");
   const clockDate = document.getElementById("clockDate");
   const windSpeed = document.getElementById("windSpeed");
@@ -44,7 +44,7 @@ function Input(view) {
   function stop() {
     releasedGuide = undefined;
     drag = undefined;
-    turn = speed = 0;
+    turn = previewDelta = speed = 0;
     jump = null;
     now.classList.remove("returning");
   }
@@ -255,8 +255,10 @@ function Input(view) {
         drag.angle += delta * 2 * Math.PI;
         // Reversing the same gesture must not bring the hint back.
         drag.guideFade = Math.min(drag.guideFade, Math.max(0, 1 - Math.abs(drag.angle) / Math.PI));
-        if (drag.debug) view.debug.rotate(delta);
-        else turn += delta;
+        if (drag.debug) {
+          view.debug.rotate(delta);
+          previewDelta += delta * DAY_MS;
+        } else turn += delta;
       } else drag.angle = 0;
     } else drag.angle = 0;
     drag.point = next;
@@ -306,8 +308,10 @@ function Input(view) {
     } else if (speed) {
       const dt = Math.max(0, Math.min(50, elapsedFrame));
       const delta = speed * dt;
-      if (drag?.debug) view.debug.rotate(delta / DAY_MS);
-      else timeData.offset = clampOffset(timeData.offset + delta);
+      if (drag?.debug) {
+        view.debug.rotate(delta / DAY_MS);
+        previewDelta += delta;
+      } else timeData.offset = clampOffset(timeData.offset + delta);
       swipeDelta += drag?.debug ? delta : timeData.offset - previous;
       if (!reduced.matches) timeData.spinBlur = swipeBlur(speed, swipeDelta);
       if (!drag) {
@@ -318,7 +322,8 @@ function Input(view) {
       timeData.offset = clampOffset(timeData.offset + turn * DAY_MS);
       turn = 0;
     }
-    const rate = elapsedFrame > 0 ? (timeData.offset - previous) / elapsedFrame : 0;
+    const rate = elapsedFrame > 0 ? (timeData.offset - previous + previewDelta) / elapsedFrame : 0;
+    previewDelta = 0;
     timeData.travelRate = rate;
     const fast = !!(jump || drag || speed) && Math.abs(rate) > 12000;
     // Keep the cloud optimisation independent of the visible trail.
