@@ -92,67 +92,15 @@ function galaxyTexture(width, height, radius, frame, start, span) {
   return canvas;
 }
 
-// Zero-based rows in the bundled HYG subset. These paths only connect
-// projected catalogue stars. They do not add or relocate stars.
-const SKY_PATTERNS = {
-  "Southern Cross": [
-    [4650, 4681],
-    [4573, 4770]
-  ],
-  Pointers: [[5174, 5365]],
-  "Big Dipper": [
-    [4221, 4211, 4467, 4576, 4221],
-    [4576, 4809, 4958, 5090]
-  ],
-  Cassiopeia: [[57, 203, 291, 433, 578]],
-  Orion: [
-    [2064, 1810, 1866, 1911, 1954, 2064],
-    [1866, 1723, 2007, 1954]
-  ],
-  Scorpius: [
-    [5880, 5849, 5840],
-    [5849, 5987, 6031, 6062, 6143, 6154, 6282, 6462, 6494, 6518, 6438, 6414]
-  ],
-  "Northern Cross": [
-    [7737, 7606, 7241],
-    [7340, 7606, 7761]
-  ],
-  "Great Square": [[49, 73, 8583, 8577, 49]],
-  Teapot: [
-    [6637, 6738, 6792, 6914, 6989, 7088, 7057, 6914],
-    [6738, 6766, 7057]
-  ],
-  "Summer Triangle": [[6855, 7737, 7378, 6855]]
-};
-
 function starOpacity(star, p, start, span, night, px, py) {
   const { x, y, up } = p;
   const landmark = skyEase((star.strength - 0.12) / 0.38);
   const field = p.mask ?? nightMask(x, y, start, span);
   const moon = 1 - (0.78 - 0.44 * landmark) * Math.exp(-((x - px) ** 2 + (y - py) ** 2) / 1600);
   // Continue the same rotating catalogue as a faint backdrop past the
-  // horizon. Only visible stars get full brightness, halos and guides.
+  // horizon. Only visible stars get full brightness and halos.
   const contrast = 0.56 + 0.44 * skyEase(up * 12);
   return Math.sqrt(night) * field * moon * (0.21 + contrast * Math.min(0.79, star.strength * 1.5));
-}
-
-function drawGuides(c, points) {
-  c.lineWidth = 0.85;
-  c.strokeStyle = "#bcdcff";
-  for (const paths of Object.values(SKY_PATTERNS)) {
-    for (const path of paths) {
-      for (let i = 1; i < path.length; i++) {
-        const a = points.get(path[i - 1]),
-          b = points.get(path[i]);
-        if (!a || !b) continue;
-        c.globalAlpha = 0.34 * Math.min(a.alpha, b.alpha);
-        c.beginPath();
-        c.moveTo(a.x, a.y);
-        c.lineTo(b.x, b.y);
-        c.stroke();
-      }
-    }
-  }
 }
 
 // Use one midnight sky for this session. The displayed clock can travel
@@ -203,20 +151,16 @@ function NightSky() {
     c.globalCompositeOperation = "lighter";
     c.globalAlpha = night;
     c.drawImage(galaxy, -width / 2, -height / 2, width, height);
-    const guides = settings.constellations.value ? new Map() : null;
     for (const i of visible) {
       const star = stars[i], p = projected[i];
       const alpha = starOpacity(star, p, start, span, night, px, py);
       if (alpha < 0.01) continue;
-      if (guides && p.up > 0 && star.strength > 0.12)
-        guides.set(i, { ...p, alpha: alpha * skyEase(p.up * 12) });
       const v = star.strength * (0.58 + 0.42 * skyEase(p.up * 12));
       const twinkle = seconds == null ? 1 : 1 + .18 * Math.sin(seconds * (.7 + i % 13 * .16) + i * 7.3);
       c.globalAlpha = Math.min(1, alpha * twinkle);
       dot(p.x, p.y, 0.62 + 1.17 * v, star.color);
       if (v > 0.36 && p.up > 0) glow(p.x, p.y, 3 + 5 * v, "155,198,255", 0.42 * v * skyEase(p.up * 12));
     }
-    if (guides) drawGuides(c, guides);
     c.restore();
   };
 }

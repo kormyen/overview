@@ -20,6 +20,7 @@ class SkyDebug {
     this.refresh = refresh;
     this.toggle = document.getElementById("debugToggle");
     this.panel = document.getElementById("debugPanel");
+    document.getElementById("closeLabs").onclick = () => this.setOpen(false);
     this.events = document.getElementById("eventButtons");
     this.picker = document.getElementById("stylePicker");
     this.time = document.getElementById("debugTime");
@@ -63,7 +64,6 @@ class SkyDebug {
     this.open = open;
     this.panel.hidden = !open;
     this.toggle.setAttribute("aria-expanded", String(open));
-    this.toggle.setAttribute("aria-label", open ? "Close debug" : "Debug");
     this.tabs.forEach(button => button.setAttribute("aria-pressed", String(button.id === "debug" + this.category)));
     this.events.hidden = this.category !== "Events";
     this.extremes.hidden = this.preview.hidden = this.category !== "Extreme";

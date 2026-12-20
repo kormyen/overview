@@ -14,7 +14,6 @@
 
   <script src="js/draw/drawshared.js"></script>
   <script src="js/draw/drawsun.js"></script>
-  <script src="js/draw/drawsunlight.js"></script>
   <script src="js/draw/drawearth.js"></script>
   <script src="js/draw/drawmoon.js"></script>
   <script src="js/draw/drawtide.js"></script>
@@ -50,17 +49,13 @@
       <path d="M3 7h5m4 0h9M3 17h9m4 0h5"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="17" r="2"/>
     </svg>
   </button>
-  <button id="debugToggle" aria-label="Debug" title="Debug" aria-expanded="false" aria-controls="debugPanel">
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M9 3h6M10 3v6l-6 10q-1 2 2 2h12q3 0 2-2L14 9V3M8 13h8"/>
-    </svg>
-  </button>
   <span id="debugTime" hidden></span>
-  <section id="debugPanel" aria-label="Debug previews" hidden>
+  <section id="debugPanel" aria-label="Labs" hidden>
     <div>
       <button id="debugEvents" aria-pressed="true">Events</button>
       <button id="debugExtreme" aria-pressed="false">Extreme</button>
       <button id="debugClouds" aria-pressed="false">Clouds</button>
+      <button id="closeLabs" aria-label="Close Labs">×</button>
     </div>
     <div id="eventButtons"></div>
     <div id="extremeButtons" hidden></div>
@@ -82,11 +77,11 @@
     <div id="when">
       <time id="clockTime"></time>
       <div id="clockDate"></div>
-      <small id="simulated" hidden>Simulated</small>
     </div>
+    <small id="simulated" hidden>Simulated</small>
     <div id="conditions">
       <div id="weatherInfo">
-        <div><span>Wind <small>(kn)</small></span>
+        <div><span>Wind <small>kn</small></span>
           <div class="reading"><div id="windSpeed"></div><div class="stack">
             <div id="windGust" title="Wind gust (kn)"></div><div id="windFrom" title="Wind from"></div>
           </div></div>
@@ -96,13 +91,13 @@
             <div id="uvHigh" title="Daily UV high"></div>
           </div></div>
         </div>
-        <div><span>Temp <small>(°C)</small></span>
+        <div><span>Temp <small>°C</small></span>
           <div class="reading"><div id="temperature"></div><div class="stack">
             <div id="tempHigh" title="Daily high"></div><div id="tempLow" title="Daily low"></div>
           </div></div>
         </div>
-        <div><span>Rain <small>(mm/h)</small></span><div class="reading"><div id="rainRate"></div></div></div>
-        <div><span>Sea <small>(m)</small></span>
+        <div><span>Rain <small>mm/h</small></span><div class="reading"><div id="rainRate"></div></div></div>
+        <div><span>Sea <small>m</small></span>
           <div class="reading"><div id="waveHeight" title="Wave height"></div><div id="seaLevel"></div></div>
         </div>
       </div>
@@ -115,12 +110,6 @@
       </button>
       <button id="previousDay" aria-label="Back 24 hours" title="Back 24 hours">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h2v14H3zm17 0v14L7 12z"/></svg>
-      </button>
-      <button id="playTime" aria-label="Play" title="Play">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path class="play" d="M6 3.7a1 1 0 0 1 1.5-.86l13.6 8.3a1 1 0 0 1 0 1.72l-13.6 8.3a1 1 0 0 1-1.5-.86Z"/>
-          <path class="pause" d="M5 4h5v16H5zm9 0h5v16h-5z"/>
-        </svg>
       </button>
       <button id="nextDay" aria-label="Forward 24 hours" title="Forward 24 hours">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5h2v14h-2zM4 5l13 7-13 7z"/></svg>

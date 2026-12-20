@@ -13,6 +13,7 @@ function player(debug, reduced = false) {
       elements.set(id, {
         classList: { add() {}, remove() {} },
         setAttribute() {},
+        getAttribute() { return "false"; },
         setPointerCapture() {},
         addEventListener(name, fn) {
           this["on" + name] = fn;
@@ -24,7 +25,7 @@ function player(debug, reduced = false) {
     DAY_MS: day,
     performance: { now: () => t },
     matchMedia: () => ({ matches: reduced }),
-    settings: { container: getElementById("settings"), sample: { value: "" } },
+    settings: { container: getElementById("settings") },
     window: getElementById("window"),
     document: { getElementById, addEventListener() {} },
     setTimeout() {},
@@ -33,7 +34,7 @@ function player(debug, reduced = false) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8"), ctx);
   const timeData = { offset: 0 };
   const canvas = getElementById("overview");
-  const input = new ctx.Input({ canvas, timeData, debug, dial: {x: 180, y: 320, deadZone: 24, swipeTop: 452}, refresh() {} });
+  const input = new ctx.Input({ canvas, timeData, debug, dial: {x: 180, y: 320, height: 640, deadZone: 24, swipeTop: 452}, refresh() {} });
   return {
     get blur() { return timeData.spinBlur; },
     get trail() { return timeData.trail; },
@@ -41,16 +42,16 @@ function player(debug, reduced = false) {
       canvas["onpointer" + type]({type: "pointer" + type, clientX: 180 + x, clientY: 320 + y,
         button: 0, isPrimary: id === 1, pointerId: id});
     },
-    guide() {
+    guide(alpha = false) {
       const paths = [];
       let path;
       input.drawGuide({
-        save() {}, restore() {}, translate() {}, setLineDash() {},
+        save() {}, restore() {}, translate() {}, rotate() {}, setLineDash() {},
         beginPath() { path = []; },
         moveTo(x, y) { path.push([x,y]); },
         lineTo(x, y) { path.push([x,y]); },
         arc(x,y,r) { path.push([x,y,r]); },
-        stroke() { paths.push(path); }
+        stroke() { paths.push(alpha ? this.globalAlpha : path); }
       });
       return paths;
     },
@@ -109,17 +110,6 @@ test("Now respects reduced motion", () => {
   assert.equal(p.at(0), day);
   p.press("now");
   assert.equal(p.at(0), 0);
-});
-
-test("play advances one day per 12 seconds and pause holds the offset", () => {
-  const p = player();
-  p.press("playTime");
-  const offset = p.at(12000);
-  assert.equal(offset + 12000, day);
-  p.press("playTime");
-  assert.equal(p.at(16000), offset);
-  p.press("playTime");
-  assert.equal(p.at(22000), offset + day / 2 - 6000);
 });
 
 test("timeline durations have a half-second floor and scale after a year", () => {
@@ -216,7 +206,7 @@ test("the lower guide follows the finger, shows speed and reverses at the touch 
   const p = player();
   const arrows = () => p.guide().filter(path => path.length === 3).map(path => Math.sign(path[1][0]));
   p.pointer("down", 0, 160);
-  assert.deepEqual(arrows(), [-1,-1,1,1]);
+  assert.deepEqual(p.guide(), []);
   p.pointer("move", 24, 170);
   assert.deepEqual(arrows(), [1]);
   assert.deepEqual(p.guide()[0], [[204,490,24]]);
@@ -285,4 +275,57 @@ test("reduced motion disables swipe blur without stopping time changes", () => {
   p.pointer("move", 240, 180);
   for (let t = 50; t <= 800; t += 50) assert.ok(p.at(t) > 0);
   assert.equal(p.blur, 0);
+});
+
+test("the entire dial guide fades together and stays hidden after a half turn", () => {
+  const p = player();
+  p.pointer("down", 90, 0);
+  p.pointer("move", 100, 0);
+  p.at(500);
+  const initial = p.guide(true);
+  assert.equal(initial.length, 4);
+  p.pointer("move", 0, 100);
+  assert.deepEqual(p.guide(true), [.225, .4, ...initial.map(a => a / 2)]);
+  p.pointer("move", -100, 0);
+  assert.deepEqual(p.guide(), []);
+  p.pointer("move", 0, 100);
+  assert.deepEqual(p.guide(), []);
+  p.pointer("up", 0, 100);
+  p.pointer("down", 90, 0);
+  p.pointer("move", 100, 0);
+  p.at(1000);
+  assert.deepEqual(p.guide(true), initial);
+});
+
+test("dial and swipe guides fade for half a second on drag and release", () => {
+  for (const y of [0, 180]) {
+    const p = player();
+    p.pointer("down", 90, y);
+    p.pointer("move", 100, y);
+    assert.ok(p.guide(true).every(a => a === 0));
+    p.at(250);
+    const half = p.guide(true);
+    p.at(500);
+    const full = p.guide(true);
+    assert.ok(full.length && Math.max(...full) > .8);
+    assert.deepEqual(half, full.map(a => a / 2));
+    p.pointer("up", 100, y);
+    assert.deepEqual(p.guide(true), full);
+    p.at(750);
+    assert.deepEqual(p.guide(true), half);
+    p.at(1000);
+    assert.deepEqual(p.guide(), []);
+  }
+});
+
+test("a tap or hold never shows a guide, even with slight finger movement", () => {
+  for (const y of [0, 180]) {
+    const p = player();
+    p.pointer("down", 90, y);
+    p.at(800);
+    p.pointer("move", 92, y);
+    assert.deepEqual(p.guide(), []);
+    p.pointer("up", 92, y);
+    assert.deepEqual(p.guide(), []);
+  }
 });

@@ -76,8 +76,39 @@ test("stars move in circles about the dial centre in both hemispheres", () => {
   }
 });
 
+// Zero-based catalogue rows for checking familiar groups in each hemisphere.
+const patterns = {
+  "Southern Cross": [
+    [4650, 4681],
+    [4573, 4770]
+  ],
+  Pointers: [[5174, 5365]],
+  "Big Dipper": [
+    [4221, 4211, 4467, 4576, 4221],
+    [4576, 4809, 4958, 5090]
+  ],
+  Cassiopeia: [[57, 203, 291, 433, 578]],
+  Orion: [
+    [2064, 1810, 1866, 1911, 1954, 2064],
+    [1866, 1723, 2007, 1954]
+  ],
+  Scorpius: [
+    [5880, 5849, 5840],
+    [5849, 5987, 6031, 6062, 6143, 6154, 6282, 6462, 6494, 6518, 6438, 6414]
+  ],
+  "Northern Cross": [
+    [7737, 7606, 7241],
+    [7340, 7606, 7761]
+  ],
+  "Great Square": [[49, 73, 8583, 8577, 49]],
+  Teapot: [
+    [6637, 6738, 6792, 6914, 6989, 7088, 7057, 6914],
+    [6738, 6766, 7057]
+  ],
+  "Summer Triangle": [[6855, 7737, 7378, 6855]]
+};
+
 test("familiar star patterns are above the local horizon", () => {
-  const patterns = vm.runInContext("SKY_PATTERNS", ctx);
   function visible(index, lat, lon, iso) {
     const frame = ctx.polarFrame(new Date(iso), lat, lon);
     const star = stars[index];
@@ -103,7 +134,7 @@ test("familiar star patterns are above the local horizon", () => {
 
 test("Auckland summer Cross is below centre and bright stars respect the night mask", () => {
   const frame = ctx.polarFrame(new Date("2026-12-20T11:03Z"), -36.85, 174.76);
-  for (const i of vm.runInContext('SKY_PATTERNS["Southern Cross"].flat()', ctx)) {
+  for (const i of patterns["Southern Cross"].flat()) {
     const p = ctx.projectStar(stars[i], frame, 400);
     assert.ok(p.y > 0);
     assert.ok(ctx.starOpacity(stars[i], p, 0, Math.PI, 1, 0, 165) > 0);

@@ -5,12 +5,7 @@ function Settings()
   this.timeOfDay;
   this.earthRotate;
   this.year;
-  this.sunBands;
-  this.moon;
   this.midnightTop;
-  this.earthOutline;
-  this.graduationHighlight;
-  this.graduationSunlight;
 
   this.settings = [];
 
@@ -35,16 +30,13 @@ function Settings()
       this.settings.push(box);
     };
     option("constantAnimation", "Constant animation");
+    const labs = new ElementButton();
+    labs.setup(parent, "Labs");
+    labs.button.id = "debugToggle";
+    labs.button.setAttribute("aria-controls", "debugPanel");
+    labs.button.setAttribute("aria-expanded", "false");
+    option("monochrome", "Monochrome", false);
     option("sky", "Weather dial");
-    const examples = document.createElement("label");
-    examples.className = "overview-button";
-    examples.textContent = "Preview";
-    this.sample = document.createElement("select");
-    this.sample.add(new Option("Live clock", ""));
-    SKY_EXAMPLES.forEach((name, i) => this.sample.add(new Option(name, String(i))));
-    examples.append(this.sample);
-    parent.append(examples);
-    this.sample.disabled = !this.sky.value;
     const brightness = document.createElement("label");
     brightness.className = "overview-button";
     const amount = document.createElement("span");
@@ -57,7 +49,6 @@ function Settings()
     this.glow.oninput();
     brightness.append(amount, this.glow);
     parent.append(brightness);
-    option("nearby", "Nearby hour marks only");
     option("temperatureRange", "Show high and low temperatures");
     option("wind", "Wind ribbons");
     option("waves", "Wave height contour");
@@ -65,12 +56,9 @@ function Settings()
     option("uv", "UV index and glow");
     option("weather", "Cloud, rain, fog and snow");
     option("events", "Sky events");
-    option("constellations", "Constellation guides", false);
     option("forecast", "Online forecasts");
     option("shareLocation", "Forecasts for custom coordinates", false);
-    new ElementLabel().setupWithLink(parent, "Weather data by ", "Open-Meteo", "https://open-meteo.com/", ". Sends the default Auckland position or enabled custom coordinates rounded to 0.01°.");
-    new ElementLabel().setupWithLink(parent, "Wave forecasts by ", "Open-Meteo Marine", "https://open-meteo.com/en/docs/marine-weather-api", " (ECMWF, DWD, NOAA and Copernicus Marine). The line rises with the tide. Changes in wave height make small adjustments to the curve.");
-    new ElementLabel().setupWithLink(parent, "Aurora forecast by ", "NOAA SWPC", "https://www.swpc.noaa.gov/products/aurora-30-minute-forecast", ". Location checked on this device.");
+    new ElementLabel().setup(parent, "Forecasts use Auckland or your enabled custom coordinates rounded to 0.01°.");
     this.weatherStatus = document.createElement("div");
     this.weatherStatus.className = "overview-setting-label";
     parent.append(this.weatherStatus);
@@ -78,8 +66,6 @@ function Settings()
     // GEOLOCATION
     let titleGeolocation = new ElementH2();
     titleGeolocation.setup(this.container, "Geolocation");
-    let labelGeolocation1 = new ElementLabel();
-    labelGeolocation1.setup(this.container, "Used for sunlight and tide calculations.");
 
     this.latitude = new ElementText();
     this.latitude.setup(this.container, "Latitude", "settingLatitude", globals.DEFAULT_LATITUDE, {
@@ -137,29 +123,11 @@ function Settings()
     this.midnightTop.setup(this.container, "Midnight Top", "settingMidnightTop", false);
     this.settings.push(this.midnightTop);
 
-    this.sunBands = new ElementCheckbox();
-    this.sunBands.setup(this.container, "Sun Bands", "settingSunBands", false);
-    this.settings.push(this.sunBands);
-
-    this.earthOutline = new ElementCheckbox();
-    this.earthOutline.setup(this.container, "Planet Outline", "settingPlanetOutline", false);
-    this.settings.push(this.earthOutline);
-
-    this.graduationMinimal = new ElementCheckbox();
-    this.graduationMinimal.setup(this.container, "Graduation Minimal", "settingGraduationMinimal", true);
-    this.settings.push(this.graduationMinimal);
-
-    this.graduationHighlight = new ElementCheckbox();
-    this.graduationHighlight.setup(this.container, "Graduation Highlight", "settingGraduationHighlight", true);
-    this.settings.push(this.graduationHighlight);
-
-    this.graduationSunlight = new ElementCheckbox();
-    this.graduationSunlight.setup(this.container, "Graduation Sunlight", "settingGraduationSunlight", true);
-    this.settings.push(this.graduationSunlight);
-
-    this.graduationRiseSetDisplay = new ElementCheckbox();
-    this.graduationRiseSetDisplay.setup(this.container, "Graduation Rise Set Display", "settingGraduationRiseSetDisplay", true);
-    this.settings.push(this.graduationRiseSetDisplay);
+    option("minimalMarks", "Minimal hour marks");
+    // Preserve an existing preference for more detail until the new switch is saved.
+    if (localStorage.getItem("sky-minimalMarks") === null &&
+        ["sky-nearby", "settingGraduationMinimal"].some(key => localStorage.getItem(key) === "false"))
+      this.minimalMarks.setValue(false);
 
     // YEAR
     let titleYear = new ElementH2();
@@ -168,14 +136,6 @@ function Settings()
     this.year = new ElementCheckbox();
     this.year.setup(this.container, "Show Year", "settingShowYear", false);
     this.settings.push(this.year);
-
-    // MOON
-    let titleMoon = new ElementH2();
-    titleMoon.setup(this.container, "Moon");
-
-    this.moon = new ElementCheckbox();
-    this.moon.setup(this.container, "Show Moon", "settingShowMoon", true);
-    this.settings.push(this.moon);
 
     // COLORS
     var cssRoot = document.querySelector(':root');
@@ -190,9 +150,6 @@ function Settings()
     // TIDE
     let titleTide = new ElementH2();
     titleTide.setup(this.container, "Tide");
-
-    let labelTide = new ElementLabel();
-    labelTide.setupWithLink(this.container, "The tide curve uses modelled sea level. Add a ", "Stormglass", "https://stormglass.io/", " key for local tide heights and times.")
 
     this.stormglassKey = new ElementText();
     this.stormglassKey.setup(this.container, "Stormglass API key", "settingStormglassKey", globals.DEFAULT_API_KEY);
@@ -209,6 +166,32 @@ function Settings()
     this.tide.setup(this.container, "Show Tide", "settingShowTide", true);
     this.settings.push(this.tide);
 
+    const sources = document.createElement("div");
+    sources.id = "dataSources";
+    sources.hidden = true;
+    const credits = new ElementButton();
+    credits.setup(parent, "Data sources and licences", () => {
+      sources.hidden = !sources.hidden;
+      credits.button.setAttribute("aria-expanded", String(!sources.hidden));
+    });
+    credits.button.setAttribute("aria-controls", sources.id);
+    credits.button.setAttribute("aria-expanded", "false");
+    parent.append(sources);
+    const source = (...args) => new ElementLabel().setupWithLink(sources, ...args);
+    source("Hourly weather and wind in knots from ", "Open-Meteo", "https://open-meteo.com/", ".");
+    source("Wave forecasts from ", "Open-Meteo Marine", "https://open-meteo.com/en/docs/marine-weather-api",
+      " (ECMWF, DWD, NOAA and Copernicus Marine). The line follows the tide. Wave height makes small adjustments to the curve.");
+    source("Aurora forecasts from ", "NOAA SWPC", "https://www.swpc.noaa.gov/products/aurora-30-minute-forecast",
+      ". The clock checks your location on this device.");
+    source("The tide curve uses modelled sea level. Add a ", "Stormglass", "https://stormglass.io/",
+      " key for local tide heights and times.");
+    source("Sun and Moon positions from ", "SunCalc", "https://github.com/mourner/suncalc", " by Vladimir Agafonkin.");
+    source("Sky and eclipse calculations use ", "Astronomy Engine", "https://github.com/cosinekitty/astronomy",
+      " by Don Cross (MIT licence).");
+    source("Star data adapted from ", "HYG v4.1", "https://github.com/astronexus/HYG-Database/tree/main/hyg/CURRENT",
+      " by David Nash, Astronexus. The clock uses 8,920 stars with rounded coordinates, magnitudes and colour indices.");
+    source("The original and adapted star data use ", "CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/", ".");
+
     // RESET BUTTON
     let titleDanger = new ElementH2();
     titleDanger.setup(this.container, "Reset");
@@ -224,8 +207,6 @@ function Settings()
 
   this.update = function()
   {
-    this.sample.disabled = !this.sky.value;
-    if (!this.sky.value) this.sample.value = "";
     if (this.sky.value || this.stormglassKey.input.value.trim()) this.tide.show();
     else this.tide.hide();
   }
@@ -287,9 +268,7 @@ function Settings()
   {
     this.container.style.display = "flex";
     
-    for (const field of [this.timeHand, this.earthRotate, this.midnightTop, this.sunBands,
-      this.earthOutline, this.graduationMinimal, this.graduationHighlight,
-      this.graduationSunlight, this.graduationRiseSetDisplay]) {
+    for (const field of [this.timeHand, this.earthRotate, this.midnightTop, this.minimalMarks]) {
       if (this.timeOfDay.value && !(this.sky.value && field === this.timeHand)) field.show();
       else field.hide();
     }
@@ -325,7 +304,6 @@ function Settings()
     this.zone.value = "";
     this.glow.value = "150";
     this.glow.oninput();
-    this.sample.value = "";
     this.saveSettings();
   }
 }

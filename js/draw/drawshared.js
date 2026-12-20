@@ -1,3 +1,9 @@
+// Quarter-hour ticks stay visible in the current, sunrise and sunset hours.
+function visibleHourMark(quarter, currentHour, distance, solarHour, minimal) {
+    if (!minimal || solarHour) return true;
+    return quarter % 4 ? Math.floor(quarter / 4) === currentHour : distance <= 2.55;
+}
+
 function DrawShared()
 {
     this.size = null;
@@ -8,6 +14,12 @@ function DrawShared()
         const angle = this.angle(degrees, 0);
         return {x: x + this.size.height * radius * Math.cos(angle),
                 y: y + this.size.height * radius * Math.sin(angle)};
+    };
+
+    this.applyGraduationShadow = function(context)
+    {
+        context.shadowColor = "#152738";
+        context.shadowBlur = 4;
     };
 
     this.drawCircGraduation = function(context, x, y, degrees, radius, lineLength, lineWidth, lineColor)

@@ -59,17 +59,18 @@ test("zone change crosses leap day without changing the instant", () => {
 
 test("daylight graduations stay tied to local hours for every orientation", () => {
   const app = load();
-  app.settings = Object.fromEntries(["sunBands","timeHand","earthOutline","graduationMinimal",
-    "graduationRiseSetDisplay","graduationSunlight","graduationHighlight"].map(k => [k,{value:k==="graduationSunlight"}]));
-  app.settings.colorSecondary = "day";
+  app.settings = {timeHand: {value: false}, minimalMarks: {value: false},
+    colorSecondary: "day", colorPrimary: "current"};
   const shared = new app.DrawShared();
   shared.setSize({height: 500});
-  const earth = new app.DrawEarth(shared, null, .25, 2, .02, .01, .005);
+  const earth = new app.DrawEarth(shared, .25, 2, .02, .01, .005);
   for (const rotation of [0, 180, -71, 109]) {
     const ticks = [];
     shared.drawCircGraduation = (_,x,y,angle,r,l,w,color) => ticks.push({angle,color});
     earth.display({}, 250, 250, {currentDayPercentage:.4}, rotation, [,,, {rise:.25,set:.75}]);
-    assert.equal(ticks.filter(t => t.color === "day").length, 48);
+    assert.equal(ticks.length, 96);
+    assert.equal(ticks[38].color, "current");
+    assert.equal(ticks.filter(t => t.color === "day").length, 47);
     assert.equal(ticks[24].angle, rotation - 90);
     assert.equal(ticks[24].color, "day");
     assert.equal(ticks[72].color, undefined);
@@ -136,4 +137,15 @@ test("failed requests back off and a corrected key can retry immediately", async
   app.fetch = async () => ({ok:true,json:async () => ({data:dataAt(now)})});
   await tide.updateTides(0, 0, "corrected", now);
   assert.ok(tide.result);
+});
+
+test("minimal marks keep nearby hours across midnight and all solar and current quarters", () => {
+  const {visibleHourMark} = load();
+  const visible = (q, minimal = true) => {
+    const d = Math.abs(q / 4 - .25);
+    return visibleHourMark(q, 0, Math.min(d, 24 - d), [6, 17].includes(Math.floor(q / 4)), minimal);
+  };
+  const all = Array.from({length: 96}, (_, i) => i);
+  assert.deepEqual(all.filter(q => visible(q)), [0,1,2,3,4,8,24,25,26,27,68,69,70,71,88,92]);
+  assert.ok(all.every(q => visible(q, false)));
 });

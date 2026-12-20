@@ -45,7 +45,7 @@ function DrawSky(shared) {
     if (weather.target) weather = new WeatherFade();
   };
 
-  this.display = (c, x, y, clock, scene, series, degrees, viewportHeight = y * 2) => {
+  this.display = (c, x, y, clock, scene, series, degrees) => {
     const { band, t, kind, hours, layers, moonPhase } = scene;
     const preview = scene.example && !scene.shadow && (kind === "blood" || kind === "eclipse");
     const now = performance.now();
@@ -68,8 +68,7 @@ function DrawSky(shared) {
     const hour = Math.floor(t / 60);
     const scale = shared.size.height / SKY_SIZE,
       width = (x * 2) / scale,
-      // Extend the centred effects past the lower edge when the dial moves up.
-      height = (2 * (viewportHeight - y)) / scale;
+      height = (y * 2) / scale;
     const rotation = scene.example ? 0 : ((180 - degrees) * pi) / 180;
     const a = (minute) => (minute * pi) / 720 + pi / 2 + rotation;
     const rise = band.rise * 1440,
@@ -160,7 +159,7 @@ function DrawSky(shared) {
         glow(px * 1.33, py * 1.33, 129, "255,104,113", .32 * uvGlow);
         glow(px * 1.17, py * 1.17, 81, "255,147,54", .44 * uvGlow);
       }
-      if (sunWeight < 1 && settings.moon.value) {
+      if (sunWeight < 1) {
         glow(px, py, 370, "84,151,255", (1 - sunWeight) * gain * moonLight * (1 - depth) * (0.14 + 0.34 * night));
         glow(px, py, 109, "176,216,255", (1 - sunWeight) * gain * moonLight * (1 - depth) * (0.23 + 0.29 * night));
       }
@@ -251,29 +250,26 @@ function DrawSky(shared) {
       }
     }
     function ticks() {
-      const near = settings.nearby.value,
-        events = settings.graduationRiseSetDisplay.value;
+      const minimal = settings.minimalMarks.value;
       for (let q = 0; q < 96; q++) {
         let h = Math.floor(q / 4),
           part = q % 4,
           d = Math.abs(q / 4 - t / 60);
         d = Math.min(d, 24 - d);
-        let special = events && (h === Math.floor(rise / 60) || h === Math.ceil(set / 60) - 1);
-        if (settings.graduationMinimal.value && part && h !== hour && !special) continue;
-        if (!part && near && d > 2.55 && !special) continue;
+        const special = !band.missing && (h === Math.floor(rise / 60) || h === Math.ceil(set / 60) - 1);
+        if (!visibleHourMark(q, hour, d, special, minimal)) continue;
         c.save();
         c.rotate(a(q * 15));
-        c.globalAlpha = skyTickOpacity(d, special, part, near);
+        c.globalAlpha = skyTickOpacity(d, special, part, minimal);
         c.fillStyle =
-          settings.graduationHighlight.value && q === Math.floor(t / 15)
+          q === Math.floor(t / 15)
             ? "#fff5db"
             : part
               ? "#e5e6ef"
-              : settings.graduationSunlight.value && !sunlightAt(band, q * 15).day
+              : !sunlightAt(band, q * 15).day
                 ? "#becce0"
                 : "#f9fafb";
-        c.shadowColor = "#152738";
-        c.shadowBlur = 4;
+        shared.applyGraduationShadow(c);
         c.fillRect(179, -0.92, part ? 4.4 : q % 24 ? 9 : 13, 1.84);
         c.restore();
       }
@@ -418,8 +414,7 @@ function DrawSky(shared) {
         }
         if (sunWeight < 1) {
           c.globalAlpha = 1 - sunWeight;
-          if (settings.moon.value) drawMoon();
-          else dot(0, 0, 4, "#e2edff");
+          drawMoon();
         }
       }
       function drawMoon() {
@@ -498,10 +493,6 @@ function DrawSky(shared) {
     const flights = meteors.update(now, kind === "meteors", reduced.matches, moving);
     if (flights.length && !blackout) meteors.draw(c, flights, width, height, rotation, glow, dot);
     if (settings.timeOfDay.value) {
-      if (settings.sunBands.value && !scene.example) {
-        for (const b of scene.bands)
-          if (!b.missing) arc(155, a(b.rise * 1440), a(b.set * 1440), "rgba(255,224,160,.12)", 2);
-      }
       if (!scene.example && (clock.spinBlur || clock.trail)) travelTrail(clock.spinBlur || clock.trail);
       ticks();
       dial();

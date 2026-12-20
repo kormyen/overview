@@ -7,12 +7,18 @@ function Input(view) {
   const weather = document.getElementById("weatherInfo");
   const info = document.getElementById("tideInfo");
   const now = document.getElementById("now");
-  const play = document.getElementById("playTime");
+  const simulated = document.getElementById("simulated");
   const timeline = document.getElementById("timeline");
   const timelineToggle = document.getElementById("timelineToggle");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  let jump, playback, dismissed = false;
-  let drag, turn = 0, speed = 0, swipeDelta = 0, last = 0, revealUntil = 0, fade;
+  let jump, dismissed = false;
+  let releasedGuide;
+  const guideDuration = 500;
+  function guideEase(ms) {
+    const f = Math.max(0, Math.min(1, ms / guideDuration));
+    return f * f * (3 - 2 * f);
+  }
+  let drag, turn = 0, speed = 0, swipeDelta = 0, last = 0;
   const clockTime = document.getElementById("clockTime");
   const clockDate = document.getElementById("clockDate");
   const windSpeed = document.getElementById("windSpeed");
@@ -35,30 +41,12 @@ function Input(view) {
     if (element.textContent !== value) element.textContent = value;
   };
 
-  function reveal() {
-    toggle.classList.remove("idle");
-    clearTimeout(fade);
-    fade = setTimeout(() => {
-      toggle.classList.add("idle");
-    }, 3200);
-  }
-  window.addEventListener("pointermove", reveal);
-  window.addEventListener("pointerdown", reveal);
-  reveal();
-
   function stop() {
+    releasedGuide = undefined;
     drag = undefined;
     turn = speed = 0;
     jump = null;
     now.classList.remove("returning");
-    pause();
-  }
-
-  function pause() {
-    playback = null;
-    play.classList.remove("playing");
-    play.setAttribute("aria-label", "Play");
-    play.title = "Play";
   }
 
   function clampOffset(offset) {
@@ -74,7 +62,6 @@ function Input(view) {
 
   function travelTo(target, duration, destination, contact) {
     stop();
-    dismissed = false;
     const startTime = performance.now();
     if (reduced.matches) timeData.offset = target;
     else {
@@ -82,7 +69,6 @@ function Input(view) {
       const approach = contact - Date.now();
       if (approach > timeData.offset && approach < target) jump.approach = approach;
     }
-    revealUntil = startTime + 4500;
     view.refresh();
   }
 
@@ -143,27 +129,16 @@ function Input(view) {
 
   document.getElementById("previousDay").onclick = () => step(-1);
   document.getElementById("nextDay").onclick = () => step(1);
-  play.onclick = () => {
-    const paused = !playback;
-    stop();
-    dismissed = paused;
-    if (paused) {
-      playback = {startTime: performance.now(), from: timeData.offset};
-      play.classList.add("playing");
-      play.setAttribute("aria-label", "Pause");
-      play.title = "Pause";
-    }
-    revealUntil = performance.now() + 3500;
-    view.refresh();
-  };
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) stop();
   });
 
   if (view.debug) {
-    view.debug.toggle.onclick = () => {
-      stop();
-      view.debug.setOpen(!view.debug.open);
+    view.debug.toggle.onclick = event => {
+      event.stopPropagation();
+      toggleSettings();
+      view.debug.setOpen(true);
+      document.getElementById("closeLabs").focus({preventScroll: true});
     };
   }
 
@@ -178,15 +153,12 @@ function Input(view) {
     settings.update();
     toggle.blur();
     view.refresh();
-    reveal();
   }
 
   function reset() {
-    settings.sample.value = "";
     if (!timeData.offset || reduced.matches) {
       stop();
       timeData.offset = 0;
-      revealUntil = 0;
       view.refresh();
       return;
     }
@@ -195,7 +167,6 @@ function Input(view) {
     const duration = Math.min(3000, Math.max(eventDuration(distance), 1000 * Math.min(1, distance / DAY_MS)));
     travelTo(0, duration);
     now.classList.add("returning");
-    revealUntil = 0;
   }
 
   toggle.addEventListener("click", toggleSettings);
@@ -241,17 +212,22 @@ function Input(view) {
   canvas.addEventListener("pointerdown", event => {
     if (!event.isPrimary || event.button !== 0) return;
     const debug = !!view.debug?.active;
-    if (!view.dial || (!debug && settings.sample.value)) return;
-    if (!playback) stop();
+    if (!view.dial) return;
+    stop();
     canvas.setPointerCapture(event.pointerId);
     // Lock the gesture at touch-down so a full turn can cross the swipe area.
     const swipe = event.clientY > view.dial.swipeTop;
     swipeDelta = 0;
-    drag = {debug, swipe, startX: event.clientX, touchX: event.clientX, touchY: event.clientY, wasVisible: !travel.hidden,
-      id: event.pointerId, point: dialPoint(event), moved: false, angle: 0};
+    drag = {debug, swipe, startX: event.clientX, touchX: event.clientX, touchY: event.clientY,
+      id: event.pointerId, point: dialPoint(event), moved: false, angle: 0, guideFade: 1};
     last = performance.now();
     view.refresh();
   });
+
+  function beginDrag() {
+    if (!drag.moved) drag.started = performance.now();
+    drag.moved = true;
+  }
 
   function move(event) {
     if (drag.swipe) {
@@ -259,26 +235,22 @@ function Input(view) {
       drag.touchY = event.clientY;
       const distance = drag.touchX - drag.startX;
       speed = Math.abs(distance) < 3 ? 0 : distance * Math.abs(distance) * 3.6;
-      if (speed) {
-        if (playback) pause();
-        if (!drag.debug) dismissed = false;
-        drag.moved = true;
-      }
+      if (speed) beginDrag();
       return;
     }
     const prev = drag.point, next = dialPoint(event);
     // Re-anchor after crossing the centre, where the angle is undefined.
     if (prev && next) {
       if (!drag.moved && Math.hypot(next.x - prev.x, next.y - prev.y) < 3) return;
-      if (playback) pause();
-      if (!drag.debug) dismissed = false;
-      drag.moved = true;
+      beginDrag();
       const cross = prev.x * next.y - prev.y * next.x;
       const dot = prev.x * next.x + prev.y * next.y;
       // Ignore a straight swipe that skipped over the centre between samples.
       if (dot >= 0 || Math.abs(cross) > view.dial.deadZone * Math.hypot(next.x - prev.x, next.y - prev.y)) {
         const delta = Math.atan2(cross, dot) / (2 * Math.PI);
         drag.angle += delta * 2 * Math.PI;
+        // Reversing the same gesture must not bring the hint back.
+        drag.guideFade = Math.min(drag.guideFade, Math.max(0, 1 - Math.abs(drag.angle) / Math.PI));
         if (drag.debug) view.debug.rotate(delta);
         else turn += delta;
       } else drag.angle = 0;
@@ -295,12 +267,17 @@ function Input(view) {
     if (event.pointerId !== drag?.id) return;
     if (event.type === "pointerup") {
       move(event);
-      if (!drag.debug) dismissed = !drag.moved && drag.wasVisible;
+      if (!drag.debug && !drag.moved && !view.debug?.open && toggle.getAttribute("aria-expanded") !== "true")
+        dismissed = !dismissed;
     }
+    // Keep the final geometry independent of any subsequent swipe inertia.
+    const released = performance.now();
+    const opacity = drag.moved && guideEase(released - drag.started);
+    if (!reduced.matches && opacity && drag.guideFade)
+      releasedGuide = {...drag, released, opacity, speed};
     const debug = drag.debug;
     if (event.type !== "pointerup" || reduced.matches || debug) speed = 0;
     drag = undefined;
-    if (!debug) revealUntil = performance.now() + 3500;
     view.refresh();
   }
   canvas.addEventListener("pointerup", release);
@@ -322,11 +299,6 @@ function Input(view) {
         jump = null;
         now.classList.remove("returning");
       }
-    } else if (playback) {
-      const elapsed = Math.max(0, timestamp - playback.startTime);
-      const next = Math.round(playback.from + elapsed * (DAY_MS / 12000 - 1));
-      timeData.offset = clampOffset(next);
-      if (next !== timeData.offset) stop();
     } else if (speed) {
       const dt = Math.max(0, Math.min(50, elapsedFrame));
       const delta = speed * dt;
@@ -343,76 +315,81 @@ function Input(view) {
       turn = 0;
     }
     const rate = elapsedFrame > 0 ? (timeData.offset - previous) / elapsedFrame : 0;
-    const fast = !!(jump || playback || drag || speed) && Math.abs(rate) > 12000;
-    travel.classList[fast && !drag ? "add" : "remove"]("fast");
+    timeData.travelRate = rate;
+    const fast = !!(jump || drag || speed) && Math.abs(rate) > 12000;
     // Keep the cloud optimisation independent of the visible trail.
     timeData.fastTravel = fast && !reduced.matches;
     timeData.trail = !timeData.fastTravel || speed ? 0 :
       Math.sign(rate) * Math.min(1, Math.log(Math.abs(rate) / 12000) / 4);
-    return !!jump || !!playback || !!drag || !!speed;
+    if (releasedGuide && timestamp - releasedGuide.released >= guideDuration) releasedGuide = undefined;
+    return !!jump || !!drag || !!speed || !!releasedGuide;
   };
 
   this.drawGuide = c => {
-    if (!drag || (!drag.swipe && !drag.point)) return;
+    const guide = drag || releasedGuide;
+    if (!guide?.moved || (!guide.swipe && (!guide.point || !guide.guideFade))) return;
+    const now = performance.now();
+    const opacity = reduced.matches ? 1 : drag ? guideEase(now - guide.started)
+      : guide.opacity * guideEase(guideDuration - (now - guide.released));
     c.save();
     c.lineCap = "round";
     c.strokeStyle = "#e3faff";
     c.shadowColor = "#063655";
     c.shadowBlur = 3;
-    function line(x1, y1, x2, y2, opacity) {
-      c.globalAlpha = opacity;
+    function line(x1, y1, x2, y2, alpha) {
+      c.globalAlpha = opacity * alpha;
       c.beginPath();
       c.moveTo(x1, y1);
       c.lineTo(x2, y2);
       c.stroke();
     }
-    if (drag.swipe) {
-      drawSwipeGuide(c, line);
+    if (guide.swipe) {
+      drawSwipeGuide(c, line, guide, guide.speed ?? speed, opacity);
       c.restore();
       return;
     }
     const {x, y, deadZone} = view.dial;
-    const r = Math.hypot(drag.point.x, drag.point.y);
-    const angle = Math.atan2(drag.point.y, drag.point.x);
-    const sweep = drag.angle;
-    const fade = Math.max(0, 1 - Math.abs(sweep) / Math.PI);
+    const r = Math.hypot(guide.point.x, guide.point.y);
+    const angle = Math.atan2(guide.point.y, guide.point.x);
+    const sweep = guide.angle;
+    const fade = guide.guideFade;
     const arcRadius = Math.min(r * .54, deadZone * 1.75);
     const gap = Math.min(24, r * .36);
     c.translate(x, y);
     c.rotate(angle);
-    if (fade && Math.abs(sweep) > .01) {
+    if (Math.abs(sweep) > .01) {
       c.lineWidth = 1;
       c.setLineDash([3, 4]);
       line(0, 0, r * Math.cos(sweep), -r * Math.sin(sweep), .45 * fade);
       c.setLineDash([]);
-      c.globalAlpha = .8 * fade;
+      c.globalAlpha = opacity * .8 * fade;
       c.beginPath();
       c.arc(0, 0, arcRadius, -sweep, 0, sweep < 0);
       c.stroke();
     }
     c.lineWidth = 1.2;
-    line(0, 0, r - gap, 0, .76);
-    line(-3, 0, 3, 0, .95);
-    line(0, -3, 0, 3, .95);
-    c.globalAlpha = .85;
+    line(0, 0, r - gap, 0, .76 * fade);
+    line(-3, 0, 3, 0, .95 * fade);
+    line(0, -3, 0, 3, .95 * fade);
+    c.globalAlpha = opacity * .85 * fade;
     c.beginPath();
     c.arc(r, 0, gap, 0, 2 * Math.PI);
     c.stroke();
     c.restore();
   };
 
-  function drawSwipeGuide(c, line) {
-    const {startX, touchX, touchY} = drag;
+  function drawSwipeGuide(c, line, guide, speed, opacity) {
+    const {startX, touchX, touchY} = guide;
     const width = view.dial.x * 2, height = view.dial.height;
-    // Use the playback row so the speed scale stays clear of the readouts.
-    const y = height - Math.min(68, Math.max(26, height * .08));
+    // Keep the speed scale below the time during horizontal drags.
+    const y = height - Math.min(32, height * .035);
     const direction = Math.sign(speed);
     const distance = Math.abs(touchX - startX);
     const intensity = Math.abs(speed) / (Math.abs(speed) + 36000);
     const radius = 24;
     c.lineWidth = 1.2;
     c.lineJoin = "round";
-    c.globalAlpha = .85;
+    c.globalAlpha = opacity * .85;
     c.beginPath();
     c.arc(touchX, touchY, radius, 0, Math.PI * 2);
     c.stroke();
@@ -452,7 +429,7 @@ function Input(view) {
       for (let i = 0; i < count; i++) {
         const x = tip - i * 8;
         if (x < 14) break;
-        c.globalAlpha = .92 - i * .18;
+        c.globalAlpha = opacity * (.92 - i * .18);
         c.beginPath();
         c.moveTo(side * (x - 5), -5);
         c.lineTo(side * x, 0);
@@ -467,24 +444,22 @@ function Input(view) {
     }
   }
 
-  this.readout = (clock, series, active, scene) => {
+  this.readout = (clock, series, scene) => {
     if (timeline.open) updateTimeline();
-    document.body.classList.toggle("dragging", !!(drag?.swipe || drag?.moved));
-    const show = timeline.open || (!dismissed && (active || performance.now() < revealUntil || !!clock.offset));
-    const cleanPlayback = !!playback && dismissed;
-    toggle.hidden = cleanPlayback;
-    if (view.debug && cleanPlayback) view.debug.toggle.hidden = true;
-    travel.hidden = scene?.example || state.mode === globals.MODE_SETTINGS || !show;
-    now.hidden = !clock.offset && !playback && !jump;
+    document.body.classList.toggle("dragging", !!drag?.moved);
+    const editing = state.mode === globals.MODE_SETTINGS;
+    document.body.classList.toggle("controls-hidden", dismissed && !editing && !scene?.example);
+    travel.hidden = scene?.example || editing || dismissed;
+    now.hidden = !clock.offset && !jump;
     if (travel.hidden) return;
     info.hidden = !series;
     const wall = wallTime(clock.currentDate, clock.zone);
     const time = hm(wall);
     if (clockTime.dateTime !== time) clockTime.dateTime = time;
     setText(clockTime, time.replace(":", ""));
-    const date = [wall.getUTCFullYear(), pad(wall.getUTCMonth()+1), pad(wall.getUTCDate())].join("-");
+    const date = [wall.getUTCFullYear(), pad(wall.getUTCMonth()+1), pad(wall.getUTCDate())].join(" ");
     setText(clockDate, date);
-    document.getElementById("simulated").hidden = !scene?.simulated;
+    simulated.hidden = !scene?.simulated;
     const row = scene?.hours[Math.floor(scene.t / 60)];
     const wind = settings.wind.value, uv = settings.uv.value, rain = settings.weather.value, waves = settings.waves.value;
     weather.hidden = !scene || !settings.forecast.value;
@@ -508,8 +483,7 @@ function Input(view) {
     setText(uvHigh, scene?.daily?.uv == null ? "" : String(Math.round(scene.daily.uv)));
     setText(uvIndex, scene?.uv == null ? "—" : String(Math.round(scene.uv)));
     setText(rainRate, row?.rain == null ? "—" : row.rain.toFixed(1));
-    const event = {rainbow: "Possible rainbow", aurora: "Aurora forecast", meteors: "Meteor shower season", eclipse: "Solar eclipse", blood: scene?.shadow?.edge < 1 ? "Partial lunar eclipse" : "Total lunar eclipse"}[scene?.kind];
-    setText(skyInfo, event || (!weather.hidden && !row && (!waves || height == null) ? "No hourly weather data" : ""));
+    setText(skyInfo, !weather.hidden && !row && (!waves || height == null) ? "No hourly weather data" : "");
     conditions.hidden = weather.hidden && !skyInfo.textContent && !series;
     if (!series) return;
     const t = +clock.currentDate;

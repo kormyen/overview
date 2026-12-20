@@ -13,12 +13,10 @@ function DrawSun(drawShared, radius, lineWidth, lineLengthLarge, lineLengthMediu
         this.lineWidth = lineWidth;
     }
 
-    this.display = function(context, cx, cy, timeData, colorPrimary, colorSecondary, colorTertiary)
-	{
-        // colorPrimary used to display today's graduation
-        // colorSecondary used for saturday and sunday graduations
-        // colorTertiary used for all other day's graduations
-
+    this.display = function(context, cx, cy, timeData)
+    {
+        context.save();
+        this.drawShared.applyGraduationShadow(context);
         let currentDayInCurrentMonth = 1;
         let currentMonth = 0;
 
@@ -40,36 +38,17 @@ function DrawSun(drawShared, radius, lineWidth, lineLengthLarge, lineLengthMediu
             }
             let degrees = 360 - ((i / timeData.currentYearsTotalDays) * 360);
 
-            // GRADUATIONS FOR EACH DAY IN THE CURRENT MONTH
-            let anyDayOfThisMonth = timeData.currentMonth == currentMonth;
-            if (anyDayOfThisMonth)
+            const inMonth = timeData.currentMonth === currentMonth;
+            const first = currentDayInCurrentMonth === 1;
+            if (inMonth || first)
             {
-                // Show weekend days with different color.
-                let strokeColor = this.checkIfWeekend(timeData, i+1) ? colorSecondary : colorTertiary;
-                if (timeData.currentDaysIntoYear == i + 1)
-                {
-                    strokeColor = colorPrimary;
-                }
-                
-                this.drawShared.drawCircGraduation(context, cx, cy, degrees, SUN_SIZE, dayLineLength, this.lineWidth, strokeColor);
-            }
-
-            // GRADUATIONS FOR THE FIRST OF EACH MONTH
-            let firstDayOfAnyMonth = currentDayInCurrentMonth == 1;
-            if (firstDayOfAnyMonth)
-            {
-                let strokeColor = colorTertiary;
-                if (anyDayOfThisMonth)
-                {
-                    // If this is the current month, then show weekend days with different color.
-                    strokeColor = this.checkIfWeekend(timeData, i+1) ? colorSecondary : colorTertiary;
-                }
-                if (timeData.currentDaysIntoYear == i+1)
-                {
-                    // If this is the current day, then show the marker with the indicator color.
-                    strokeColor = colorPrimary;
-                }
-                this.drawShared.drawCircGraduation(context, cx, cy, degrees, SUN_SIZE + dayLineLength, dayLineLength, this.lineWidth, strokeColor);
+                const color = timeData.currentDaysIntoYear === i + 1 ? "#fff5db"
+                    : inMonth && this.checkIfWeekend(timeData, i + 1) ? "rgba(249,250,251,.78)"
+                    : "rgba(249,250,251,.38)";
+                if (inMonth)
+                    this.drawShared.drawCircGraduation(context, cx, cy, degrees, SUN_SIZE, dayLineLength, this.lineWidth, color);
+                if (first)
+                    this.drawShared.drawCircGraduation(context, cx, cy, degrees, SUN_SIZE + dayLineLength, dayLineLength, this.lineWidth, color);
             }
 
             currentDayInCurrentMonth++;
@@ -79,6 +58,7 @@ function DrawSun(drawShared, radius, lineWidth, lineLengthLarge, lineLengthMediu
                 currentDayInCurrentMonth = 1;
             }
         }
+        context.restore();
     }
 
     this.checkIfWeekend = function(timeData, dayOfYear)
