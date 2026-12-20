@@ -25,7 +25,7 @@ The clock starts with central Auckland weather and Auckland time. You can explor
 | UV | Current UV index | Daily peak |
 | Temp | Temperature in °C | Daily high and low |
 | Rain | Rain rate in mm/h | |
-| Sea | Tide height or modelled sea level in metres, with ↑ for rising and ↓ for falling | Significant wave height in metres (∼) |
+| Sea | Tide height or modelled sea level in metres | Significant wave height in metres (∼) |
 
 A dash indicates missing data. Turn off **Show high and low temperatures** to keep only the current temperature. Add a [Stormglass](https://stormglass.io/) key in **Weather and location** for local tide heights and the next high and low tide times.
 

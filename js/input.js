@@ -531,20 +531,16 @@ function Input(view) {
 }
 
 // The selected reading must never include tomorrow's values from the blended dial.
-function selectedMarineAt(scene, time, field, minutes = 0) {
+function selectedMarineAt(scene, time, field) {
   return scene.marineRows?.length
-    ? marineAt(scene.marineRows, time + minutes * 60000, field)
-    : scene.waves && waveHeightAt(scene.waves, (scene.t + minutes) / 60, field);
+    ? marineAt(scene.marineRows, time, field)
+    : scene.waves && waveHeightAt(scene.waves, scene.t / 60, field);
 }
 
 function tideReading(scene, series, time) {
-  const at = minutes => series ? series.height(time + minutes * 60000)
-    : selectedMarineAt(scene, time, "seaLevel", minutes);
-  const level = at(0);
+  const level = series ? series.height(time) : selectedMarineAt(scene, time, "seaLevel");
   if (!Number.isFinite(level)) return "";
-  const change = (at(5) ?? level) - (at(-5) ?? level);
-  const arrow = change > .001 ? "↑" : change < -.001 ? "↓" : "";
-  return (series?.estimated(time) ? "≈" : "") + (Math.abs(level) < .05 ? "0.0" : level.toFixed(1)) + arrow;
+  return (series?.estimated(time) ? "≈" : "") + (Math.abs(level) < .05 ? "0.0" : level.toFixed(1));
 }
 
 function eventDuration(delta) {

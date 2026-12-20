@@ -978,14 +978,14 @@ test("local temperature range and UV peak follow the selected day and exclude pa
   assert.equal(ctx.forecastHour([{gust: 5}, {gust: 23}], 0).gust, 23);
 });
 
-test("sea reading preserves negative levels, direction and missing data", () => {
+test("sea reading preserves negative levels without direction arrows and handles missing data", () => {
   const ctx = load();
   for (const file of ["draw/sky", "input"])
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file + ".js"), "utf8"), ctx);
   const scene = {t: 30, waves: [{seaLevel: -1}, {seaLevel: 0}]};
-  assert.equal(ctx.tideReading(scene, null, 0), "-0.5↑");
+  assert.equal(ctx.tideReading(scene, null, 0), "-0.5");
   scene.waves.reverse();
-  assert.equal(ctx.tideReading(scene, null, 0), "-0.5↓");
+  assert.equal(ctx.tideReading(scene, null, 0), "-0.5");
   scene.waves[1] = null;
   assert.equal(ctx.tideReading(scene, null, 0), "");
 });

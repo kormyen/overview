@@ -250,23 +250,35 @@ body.dragging #travel #simulated { opacity: 0; pointer-events: none; }
 }
 #weatherInfo > div {
   flex: 0 0 28%;
+  min-width: 0;
   white-space: nowrap;
   font-size: clamp(16px, min(7.1vw, 3.9vh), 36px);
 }
+/* Centre typical readings under their labels. Extra digits grow to the left. */
 #weatherInfo .reading {
-  display: flex;
+  display: grid;
+  grid-template-columns: 2.5ch;
   justify-content: center;
   align-items: center;
   gap: .18em;
   line-height: 1;
 }
+#weatherInfo .reading > :first-child { justify-self: end; }
+#weatherInfo .reading:has(#windSpeed) { grid-template-columns: 3.5ch .9em; }
+#weatherInfo .reading:has(#uvIndex) { grid-template-columns: 1.35ch .45em; }
+#weatherInfo .reading:has(#temperature) { grid-template-columns: 2ch .5em; }
+#weatherInfo .reading:has(#seaLevel:not(:empty)) { grid-template-columns: 3ch .95em; }
+#weatherInfo #waveHeight { justify-self: end; }
 #weatherInfo .stack {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  text-align: right;
   height: .72em;
   height: 1cap;
 }
+#windFrom { text-align: center; }
+#windGust { padding-right: .45em; }
 #weatherInfo .stack > div, #seaLevel:not(:empty) + #waveHeight { font-size: .41em; line-height: .75; line-height: 1cap; }
 #weatherInfo .stack:has(> :last-child:empty):not(:has(#uvHigh)) { justify-content: center; }
 #weatherInfo .stack:has(> :first-child:empty) { justify-content: center; }
