@@ -78,9 +78,10 @@ function Overview() {
     if (settings.tideStatus.textContent !== status) settings.tideStatus.textContent = status;
     resize();
     ctx.clearRect(0, 0, width, height);
-    const x = available / 2, y = height / 2;
+    const portrait = modern && !sample && width <= height;
+    const x = available / 2, y = height * (portrait ? (width / height < 2 / 3 ? .416 : .44) : .5);
     const size = Math.min(available, height);
-    this.dial = {x, y, deadZone: size * .07, swipeTop: y + size * (modern ? 202 / SKY_SIZE : .46)};
+    this.dial = {x, y, height, deadZone: size * .07, swipeTop: y + size * (modern ? 202 / SKY_SIZE : .46)};
     const orbit = settings.earthRotate.value ?
       -360 * (clock.currentDaysIntoYear - 1 + clock.currentDayPercentage) / clock.currentYearsTotalDays : 0;
     const rotation = orbit + (settings.midnightTop.value ? 0 : 180);
@@ -92,7 +93,7 @@ function Overview() {
       const message = sample ? "Illustration only. Close settings to preview." :
         forecast.status || (!scene.hours.some(Boolean) ? "No forecast for this day." : "Hourly weather model · Wind in knots");
       if (settings.weatherStatus.textContent !== message) settings.weatherStatus.textContent = message;
-      fading = sky.display(ctx, x, y, clock, scene, series, rotation);
+      fading = sky.display(ctx, x, y, clock, scene, series, rotation, height);
     } else {
       sky.hideWeather();
       if (series) water.display(ctx, x, y, clock, series, rotation, .35, .45);

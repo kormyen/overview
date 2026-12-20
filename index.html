@@ -85,10 +85,25 @@
     </div>
     <div id="conditions">
       <div id="weatherInfo">
-        <div><span>Wind <small>(kn)</small></span><div id="windSpeed"></div></div>
-        <div><span>UV</span><div id="uvIndex"></div></div>
-        <div><span>Rain <small>(mm/h)</small></span><div id="rainRate"></div></div>
-        <div><span>Waves <small>(m)</small></span><div id="waveHeight"></div></div>
+        <div><span>Wind <small>(kn)</small></span>
+          <div class="reading"><div id="windSpeed"></div><div class="stack">
+            <div id="windGust" title="Wind gust (kn)"></div><div id="windFrom" title="Wind from"></div>
+          </div></div>
+        </div>
+        <div><span>UV</span>
+          <div class="reading"><div id="uvIndex"></div><div class="stack">
+            <div id="uvHigh" title="Daily UV high"></div>
+          </div></div>
+        </div>
+        <div><span>Temp <small>(°C)</small></span>
+          <div class="reading"><div id="temperature"></div><div class="stack">
+            <div id="tempHigh" title="Daily high"></div><div id="tempLow" title="Daily low"></div>
+          </div></div>
+        </div>
+        <div><span>Rain <small>(mm/h)</small></span><div class="reading"><div id="rainRate"></div></div></div>
+        <div><span>Sea <small>(m)</small></span>
+          <div class="reading"><div id="waveHeight" title="Wave height"></div><div id="seaLevel"></div></div>
+        </div>
       </div>
       <div id="skyInfo"></div>
       <div id="tideInfo"></div>

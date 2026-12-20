@@ -58,6 +58,7 @@ function Settings()
     brightness.append(amount, this.glow);
     parent.append(brightness);
     option("nearby", "Nearby hour marks only");
+    option("temperatureRange", "Show high and low temperatures");
     option("wind", "Wind ribbons");
     option("waves", "Wave height contour");
     option("tideMarks", "Tide metre marks", false);

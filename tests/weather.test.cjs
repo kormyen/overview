@@ -942,3 +942,36 @@ test("cloud masks reuse the same shape samples and resume full detail after trav
   cloud.hide();
   assert.ok(render(false, .9) >= initial);
 });
+
+test("local temperature range and UV peak follow the selected day and exclude partial days", () => {
+  const ctx = load(), hour = 3600000;
+  const start = Date.parse("2026-12-19T11:00Z");
+  const clock = clockAt(ctx, "2026-12-20T03:00Z", "Pacific/Auckland");
+  const rows = Array.from({length: 25}, (_, i) => ({
+    time: start + i * hour, temperature: i === 24 ? 99 : i, uv: i === 0 ? 15 : i === 12 ? 11 : 0
+  }));
+  const {high, low, uv} = ctx.dailyReadings(rows, clock);
+  assert.equal(high.temperature, 23);
+  assert.equal(high.minute, 1380);
+  assert.equal(low.temperature, 0);
+  assert.equal(uv, 11);
+  assert.equal(ctx.temperatureAt(rows, start + 3.5 * hour), 3.5);
+  assert.equal(ctx.dailyReadings(rows.slice(1), clock).high, null);
+  assert.equal(ctx.dailyReadings(rows.slice(0, 24), clock).uv, null);
+  rows[4].temperature = null;
+  assert.equal(ctx.temperatureAt(rows, start + 3.5 * hour), null);
+  assert.equal(ctx.dailyReadings(rows, clock).low, null);
+  assert.equal(ctx.forecastHour([{gust: 5}, {gust: 23}], 0).gust, 23);
+});
+
+test("sea reading preserves negative levels, direction and missing data", () => {
+  const ctx = load();
+  for (const file of ["draw/sky", "input"])
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file + ".js"), "utf8"), ctx);
+  const scene = {t: 30, waves: [{seaLevel: -1}, {seaLevel: 0}]};
+  assert.equal(ctx.tideReading(scene, null, 0), "-0.5↑");
+  scene.waves.reverse();
+  assert.equal(ctx.tideReading(scene, null, 0), "-0.5↓");
+  scene.waves[1] = null;
+  assert.equal(ctx.tideReading(scene, null, 0), "");
+});

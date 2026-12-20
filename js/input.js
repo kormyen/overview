@@ -16,6 +16,13 @@ function Input(view) {
   const clockTime = document.getElementById("clockTime");
   const clockDate = document.getElementById("clockDate");
   const windSpeed = document.getElementById("windSpeed");
+  const windGust = document.getElementById("windGust");
+  const windFrom = document.getElementById("windFrom");
+  const temperature = document.getElementById("temperature");
+  const tempHigh = document.getElementById("tempHigh");
+  const tempLow = document.getElementById("tempLow");
+  const seaLevel = document.getElementById("seaLevel");
+  const uvHigh = document.getElementById("uvHigh");
   const uvIndex = document.getElementById("uvIndex");
   const waveHeight = document.getElementById("waveHeight");
   const rainRate = document.getElementById("rainRate");
@@ -396,7 +403,7 @@ function Input(view) {
 
   function drawSwipeGuide(c, line) {
     const {startX, touchX, touchY} = drag;
-    const width = view.dial.x * 2, height = view.dial.y * 2;
+    const width = view.dial.x * 2, height = view.dial.height;
     // Use the playback row so the speed scale stays clear of the readouts.
     const y = height - Math.min(68, Math.max(26, height * .08));
     const direction = Math.sign(speed);
@@ -479,15 +486,25 @@ function Input(view) {
     setText(clockDate, date);
     const row = scene?.hours[Math.floor(scene.t / 60)];
     const wind = settings.wind.value, uv = settings.uv.value, rain = settings.weather.value, waves = settings.waves.value;
-    weather.hidden = !scene || !settings.forecast.value || !(wind || uv || rain || waves);
-    windSpeed.parentElement.hidden = !wind;
-    uvIndex.parentElement.hidden = !uv;
-    rainRate.parentElement.hidden = !rain;
-    waveHeight.parentElement.hidden = !waves;
+    weather.hidden = !scene || !settings.forecast.value;
+    windSpeed.parentElement.parentElement.hidden = !wind;
+    uvIndex.parentElement.parentElement.hidden = !uv;
+    rainRate.parentElement.parentElement.hidden = !rain;
+    waveHeight.parentElement.parentElement.hidden = !waves;
     const height = scene?.waves ? waveHeightAt(scene.waves, scene.t / 60) : null;
     setText(waveHeight, height == null ? "—" : height.toFixed(1));
-    const direction = row?.from == null || !row.speed ? "" : " " + directions[Math.round(row.from / 22.5) % 16];
-    setText(windSpeed, row?.speed == null ? "—" : row.speed.toFixed(1) + direction);
+    const level = waves && settings.tide.value && scene ? tideReading(scene, series, +clock.currentDate) : "";
+    setText(seaLevel, level);
+    const datum = series ? "Tide height (m)" : "Sea level relative to mean sea level (m)";
+    if (seaLevel.title !== datum) seaLevel.title = datum;
+    setText(windSpeed, row?.speed == null ? "—" : row.speed.toFixed(1));
+    setText(windFrom, row?.from == null || !row.speed ? "" : directions[Math.round(row.from / 22.5) % 16]);
+    setText(windGust, row?.gust == null ? "" : String(Math.round(row.gust)));
+    const range = settings.temperatureRange.value && scene?.daily;
+    setText(temperature, scene?.temperature == null ? "—" : String(Math.round(scene.temperature)));
+    setText(tempHigh, range?.high ? String(Math.round(range.high.temperature)) : "");
+    setText(tempLow, range?.low ? String(Math.round(range.low.temperature)) : "");
+    setText(uvHigh, scene?.daily?.uv == null ? "" : String(Math.round(scene.daily.uv)));
     setText(uvIndex, scene?.uv == null ? "—" : String(Math.round(scene.uv)));
     setText(rainRate, row?.rain == null ? "—" : row.rain.toFixed(1));
     const event = {rainbow: "Possible rainbow", aurora: "Aurora forecast", meteors: "Meteor shower season", eclipse: "Solar eclipse", blood: scene?.shadow?.edge < 1 ? "Partial lunar eclipse" : "Total lunar eclipse"}[scene?.kind];
@@ -507,6 +524,16 @@ function Input(view) {
     }
     setText(info, lines[0] + "\n" + lines.slice(1).join("  \u00b7  "));
   };
+}
+
+function tideReading(scene, series, time) {
+  const at = minutes => series ? series.height(time + minutes * 60000)
+    : scene.waves && waveHeightAt(scene.waves, (scene.t + minutes) / 60, "seaLevel");
+  const level = at(0);
+  if (!Number.isFinite(level)) return "";
+  const change = (at(5) ?? level) - (at(-5) ?? level);
+  const arrow = change > .001 ? "↑" : change < -.001 ? "↓" : "";
+  return (series?.estimated(time) ? "≈" : "") + (Math.abs(level) < .05 ? "0.0" : level.toFixed(1)) + arrow;
 }
 
 function eventDuration(delta) {

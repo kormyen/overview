@@ -75,6 +75,7 @@ class SkyEvents {
     }
     const uv = now < forecast.weather.expires ? uvAt(forecast.weather.data, +clock.currentDate) : null;
     return { band, bands, t, kind, shadow, rainbowStrength, moonPhase, hours, windHours, layers,
+      daily: forecast.daily, temperature: temperatureAt(forecast.rows, +clock.currentDate),
       uv, waves: forecast.waves(clock, now),
       cloudLayers: settings.weather.value ? cloudLayers : layers,
       cloudStart: settings.weather.value ? cloudStart : null, cloudFraction, lat, lon };

@@ -36,7 +36,7 @@ function DrawSky(shared) {
     if (weather.target) weather = new WeatherFade();
   };
 
-  this.display = (c, x, y, clock, scene, series, degrees) => {
+  this.display = (c, x, y, clock, scene, series, degrees, viewportHeight = y * 2) => {
     const { band, t, kind, hours, layers, moonPhase } = scene;
     const preview = scene.example && !scene.shadow && (kind === "blood" || kind === "eclipse");
     const now = performance.now();
@@ -59,7 +59,8 @@ function DrawSky(shared) {
     const hour = Math.floor(t / 60);
     const scale = shared.size.height / SKY_SIZE,
       width = (x * 2) / scale,
-      height = (y * 2) / scale;
+      // Extend the centred effects past the lower edge when the dial moves up.
+      height = (2 * (viewportHeight - y)) / scale;
     const rotation = scene.example ? 0 : ((180 - degrees) * pi) / 180;
     const a = (minute) => (minute * pi) / 720 + pi / 2 + rotation;
     const rise = band.rise * 1440,
@@ -434,7 +435,7 @@ function DrawSky(shared) {
     const sunlight = cloudLight(dist, sunBloom * (1 - (weather.tint[4] || 0)));
     sunlight.uvGlow = uvGlow;
     sunlight.rain = rain;
-    clouds.update(x * 2, y * 2, scene.cloudLayers || layers, rotation, scene.cloudStyle,
+    clouds.update(x * 2, height * scale, scene.cloudLayers || layers, rotation, scene.cloudStyle,
       scene.debug, a(t), sunlight, reduced.matches, scene.cloudStart, scene.cloudFraction, moving, Math.abs(clock.spinBlur) > .2 || clock.fastTravel);
     clouds.draw(c, width, height);
     if (scene.extreme) drawExtreme(c, scene.extreme, width, height, seconds, glow, dot);

@@ -24,6 +24,8 @@ function forecastRows({ hourly }) {
     const at = (key) => (Number.isFinite(hourly[key]?.[i]) ? hourly[key][i] : null);
     return {
       time: seconds * 1000,
+      temperature: at("temperature_2m"),
+      gust: at("wind_gusts_10m"),
       speed: at("wind_speed_10m"),
       from: at("wind_direction_10m"),
       code: at("weather_code"),
@@ -41,10 +43,11 @@ function forecastRows({ hourly }) {
 
 function forecastHour(rows, i) {
   const row = rows[i];
-  // Precipitation totals cover the hour ending at the reported timestamp.
+  // Gust maxima and precipitation totals cover the hour ending at the reported timestamp.
   const end = rows[i + 1];
   return {
     ...row,
+    gust: end?.gust ?? null,
     rain: end?.rain == null && end?.showers == null ? null : (end.rain || 0) + (end.showers || 0),
     snow: end?.snow ?? null
   };
@@ -76,6 +79,42 @@ function uvAt(rows, time) {
   if (a == null || a < 0) return null;
   if (!f) return a;
   return b == null || b < 0 ? null : a + (b - a) * f;
+}
+
+function temperatureAt(rows, time) {
+  if (!rows?.length) return null;
+  const position = (time - rows[0].time) / HOUR_MS;
+  const i = Math.floor(position), f = position - i;
+  const a = rows[i]?.temperature, b = rows[i + 1]?.temperature;
+  if (a == null || !f) return a ?? null;
+  return b == null ? null : a + (b - a) * f;
+}
+
+// Use the selected local day, including both occurrences of a repeated hour.
+// Do not label a partial day at either end of the forecast as a daily range.
+function dailyReadings(rows, clock) {
+  if (!rows?.length) return {};
+  const localDay = time => Math.floor(+wallTime(new Date(time), clock.zone) / DAY_MS);
+  const start = rows[0].time, end = rows[rows.length - 1].time;
+  let missingTemp = localDay(start - HOUR_MS) >= clock.day || localDay(end + HOUR_MS) <= clock.day;
+  let missingUV = localDay(start - 1.5 * HOUR_MS) >= clock.day || localDay(end + .5 * HOUR_MS) <= clock.day;
+  let high, low, uv;
+  for (const row of rows) {
+    if (Math.abs(row.time - clock.noon) > 14 * HOUR_MS) continue;
+    if (localDay(row.time - HOUR_MS / 2) === clock.day) {
+      if (row.uv == null || row.uv < 0) missingUV = true;
+      else uv = Math.max(uv ?? 0, row.uv);
+    }
+    const wall = wallTime(new Date(row.time), clock.zone);
+    if (Math.floor(+wall / DAY_MS) !== clock.day) continue;
+    const minute = wall.getUTCHours() * 60 + wall.getUTCMinutes();
+    if (row.temperature == null) missingTemp = true;
+    else {
+      if (!high || row.temperature > high.temperature) high = {temperature: row.temperature, minute};
+      if (!low || row.temperature < low.temperature) low = {temperature: row.temperature, minute};
+    }
+  }
+  return {high: missingTemp ? null : high, low: missingTemp ? null : low, uv: missingUV ? null : uv};
 }
 
 function forecastDay(rows, clock) {
@@ -152,7 +191,7 @@ class SkyForecast {
     const query = new URLSearchParams({
       latitude: lat.toFixed(2),
       longitude: lon.toFixed(2),
-      hourly: [...WEATHER_FIELDS, ...CLOUD_FIELDS, "uv_index"].join(","),
+      hourly: [...WEATHER_FIELDS, ...CLOUD_FIELDS, "uv_index", "temperature_2m", "wind_gusts_10m"].join(","),
       wind_speed_unit: "kn",
       timeformat: "unixtime",
       past_days: 2,
@@ -252,6 +291,7 @@ class SkyForecast {
       this.key = key;
       this.rows = rows;
       this.hours = forecastDay(rows, clock);
+      this.daily = dailyReadings(rows, clock);
     }
     return this.hours;
   }

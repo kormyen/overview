@@ -275,24 +275,46 @@ body { margin: 0; }
   transform: translate(-50%, -50%);
   width: min(96%, 540px);
 }
-#when { top: 19%; }
+#when { top: 11%; }
 #clockTime { display: block; font-size: clamp(42px, min(15vw, 8vh), 82px); font-weight: 200; line-height: 1.12; }
 #clockDate { margin-top: 7px; white-space: pre; letter-spacing: .035em; }
-#conditions { top: 80%; }
-#weatherInfo:not([hidden]) { display: flex; justify-content: center; }
-#weatherInfo > div { flex: 0 1 25%; white-space: nowrap; font-size: clamp(14px,4.6vw,22px); }
-@media (orientation: portrait) {
-  #weatherInfo > div:first-child { flex-basis: 28%; }
-  #weatherInfo > div:nth-child(2) { flex-basis: 18%; }
-  #weatherInfo > div:nth-child(3) { flex-basis: 29%; }
+#conditions { top: 75.5%; }
+#weatherInfo:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: 2.6vh;
 }
+#weatherInfo > div {
+  flex: 0 0 33.333%;
+  white-space: nowrap;
+  font-size: clamp(17px, min(7.7vw, 4.2vh), 39px);
+}
+#weatherInfo .reading {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: .18em;
+  line-height: 1;
+}
+#weatherInfo .stack {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: .72em;
+  height: 1cap;
+}
+#weatherInfo .stack > div, #seaLevel { font-size: .41em; line-height: .75; line-height: 1cap; }
+#weatherInfo .stack:has(> :last-child:empty):not(:has(#uvHigh)) { justify-content: center; }
+#weatherInfo .stack:has(> :first-child:empty) { justify-content: center; }
+#weatherInfo .stack:not(:has(> :not(:empty))), #seaLevel:empty { display: none; }
 #weatherInfo span {
   display: block;
   text-transform: uppercase;
   letter-spacing: .35em;
   padding-left: .35em;
-  margin-bottom: .7em;
-  font-size: .55em;
+  margin-bottom: .6em;
+  font-size: max(9px, .35em);
   font-weight: 500;
 }
 #weatherInfo small {
@@ -339,7 +361,8 @@ body { margin: 0; }
 }
 @media (max-aspect-ratio: 1/1) and (min-aspect-ratio: 2/3) {
   #when { top: 10%; }
-  #conditions { top: 84%; }
+  #conditions { top: 78.5%; }
+  #weatherInfo:not([hidden]) { row-gap: 1.2vh; }
   #clockTime { font-size: 5vh; }
   #playback { top: calc(100% - 28px); }
 }
@@ -349,8 +372,8 @@ body { margin: 0; }
   #clockTime { font-size: min(7vw, 14vh); }
   #clockDate { white-space: normal; font-size: clamp(12px,1.65vw,18px); }
   #conditions { left: 86%; }
-  #weatherInfo:not([hidden]) { flex-direction: column; gap: 2vh; }
-  #weatherInfo > div { flex: none; font-size: clamp(13px,2.15vw,22px); }
+  #weatherInfo:not([hidden]) { flex-direction: column; gap: 2vh; flex-wrap: nowrap; }
+  #weatherInfo > div { flex: none; font-size: clamp(14px, min(3vw, 6.5vh), 32px); }
   #weatherInfo span { margin-bottom: .25em; }
   #playback { left: max(14%, 96px); top: 76%; width: 192px; gap: 0; }
   #playback #timelineToggle { top: 48px; left: 50%; }
