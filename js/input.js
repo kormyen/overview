@@ -341,6 +341,7 @@ function Input(view) {
     // Read before the frame writes. Mobile viewport changes can settle over
     // multiple frames after rotation or browser toolbar changes.
     if (rulerBox) measureRuler();
+    timeData.jumping = !!jump;
     const previous = timeData.offset;
     const elapsedFrame = timestamp - last;
     last = timestamp;

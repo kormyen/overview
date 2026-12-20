@@ -243,6 +243,23 @@ test("wind advances one notch at a time and retains the others across midnight",
   assert.equal(ctx.upcomingWind(rows.slice(0, 24), start + 1, "Pacific/Auckland")[23], null);
 });
 
+test("wind tracks changing targets every frame during travel and finishes quickly after stopping", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  const ribbons = vm.runInContext("new WindRibbons()", ctx);
+  const update = (from, ms, fast) => ribbons.update([{from, speed: 12}], ms, false, fast)[0].from;
+  update(350, 0, false);
+  const a = update(10, 30, true);
+  const b = update(20, 60, true);
+  assert.ok(a > 350 && a < 360);
+  assert.ok(b > a || b < 20);
+  assert.equal(update(20, 120, false), 20);
+  assert.equal(ribbons.active, false);
+  assert.equal(update(120, 140, false), 20);
+  assert.ok(update(120, 160, true) > 20);
+  assert.equal(update(120, 230, false), 120);
+});
+
 test("wind turns through north, changes strength, and respects reduced motion", () => {
   const ctx = load();
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
