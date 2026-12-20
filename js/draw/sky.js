@@ -316,12 +316,6 @@ function DrawSky(shared) {
           arc(SKY_TRACK_RADIUS, a(start), a(end), "rgba(160,202,255,.13)", 3);
           arc(SKY_TRACK_RADIUS, a(start), a(end), "rgba(221,239,255,.8)", .85);
         }
-        for (const {minute, type} of scene.moon.crossings) {
-          const x = SKY_TRACK_RADIUS * Math.cos(a(minute)), y = SKY_TRACK_RADIUS * Math.sin(a(minute));
-          glow(x, y, 12, "165,215,255", .48);
-          dot(x, y, 2.35, "#e3f4ff");
-          if (type === "set") dot(x, y, 1.45, "#273a60");
-        }
         c.restore();
       }
       if (!band.missing || day)
@@ -374,6 +368,14 @@ function DrawSky(shared) {
             band.full ? 2 * pi : a(rise + ((set - rise + 1440) % 1440)), g, stroke);
           c.restore();
         }
+      // Opaque endpoints cover both tracks, including their rounded caps.
+      if (scene.moon) {
+        for (const {minute} of scene.moon.crossings) {
+          const x = SKY_TRACK_RADIUS * Math.cos(a(minute)), y = SKY_TRACK_RADIUS * Math.sin(a(minute));
+          glow(x, y, 12, "165,215,255", .48 * (.38 + .28 * night));
+          dot(x, y, 2.35, "#e3f4ff");
+        }
+      }
       if (!band.missing)
         for (let m of [rise, set]) {
           let x = SKY_TRACK_RADIUS * Math.cos(a(m)),
