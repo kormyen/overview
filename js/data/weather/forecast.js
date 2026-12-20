@@ -135,6 +135,32 @@ function forecastDay(rows, clock) {
 }
 
 class SkyFeed {
+  constructor(name) {
+    this.cacheKey = name && "overview-feed-v1-" + name;
+  }
+
+  // One validated response per provider. A location change must never reuse
+  // the previous site's forecast. The URL includes the rounded coordinates.
+  restore(url, parse, interval, now) {
+    if (!this.cacheKey || !url) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(this.cacheKey));
+      if (saved?.url !== url || !Number.isFinite(saved.time) || saved.time > now) return;
+      this.data = parse(saved.payload);
+      this.retryAt = saved.time + interval;
+      this.expires = saved.time + 3 * interval;
+      this.restored = true;
+    } catch { /* Corrupt or unavailable storage does not prevent a request. */ }
+  }
+
+  saved(now) {
+    return !!this.data && (this.failed || this.restored || now >= this.expires);
+  }
+
+  usable(now) {
+    return !!this.data && (now < this.expires || this.failed || this.restored);
+  }
+
   update(url, parse, interval, now) {
     if (url !== this.url) {
       this.controller?.abort();
@@ -143,6 +169,9 @@ class SkyFeed {
       this.data = null;
       this.failed = false;
       this.retryAt = 0;
+      this.expires = 0;
+      this.restored = false;
+      this.restore(url, parse, interval, now);
     }
     if (!url || this.controller || now < this.retryAt) return;
     return this.request(url, parse, interval, now);
@@ -158,12 +187,24 @@ class SkyFeed {
         referrerPolicy: "no-referrer"
       });
       if (!response.ok) throw new Error(String(response.status));
-      const result = parse(await response.json());
+      const payload = await response.json();
+      const result = parse(payload);
       if (controller !== this.controller) return;
       this.data = result;
       this.failed = false;
       this.retryAt = now + interval;
       this.expires = now + interval * 3;
+      this.restored = false;
+      if (this.cacheKey) {
+        try {
+          // Zero aurora probabilities are implicit in the empty grid.
+          const stored = payload.coordinates ? {
+            "Forecast Time": payload["Forecast Time"],
+            coordinates: payload.coordinates.filter(point => point[2] > 0)
+          } : payload;
+          localStorage.setItem(this.cacheKey, JSON.stringify({url, time: now, payload: stored}));
+        } catch { /* Keep the successful response in memory if storage is full. */ }
+      }
     } catch {
       if (controller !== this.controller) return;
       this.failed = true;
@@ -176,9 +217,9 @@ class SkyFeed {
 }
 
 class SkyForecast {
-  weather = new SkyFeed();
-  marine = new SkyFeed();
-  aurora = new SkyFeed();
+  weather = new SkyFeed("weather");
+  marine = new SkyFeed("marine");
+  aurora = new SkyFeed("aurora");
 
   update(lat, lon, now, refresh, paused = false) {
     const enabled = settings.sky.value && settings.forecast.value;
@@ -233,6 +274,7 @@ class SkyForecast {
         )
         ?.then(refresh);
     }
+    this.demo = enabled && !allow;
     this.status = !enabled
       ? "Forecast off."
       : !allow
@@ -248,7 +290,7 @@ class SkyForecast {
 
   waves(clock, now) {
     const rows = this.marine.data;
-    if (!rows?.length || !(now < this.marine.expires)) return null;
+    if (!rows?.length || !this.marine.usable(now)) return null;
     // Cache the two occurrences of each notch around the selected time.
     // Blend each passed notch into its next occurrence over one hour.
     const time = +clock.currentDate;
@@ -282,10 +324,31 @@ class SkyForecast {
     });
   }
 
+  // On a first visit without a usable feed, keep the preview local. These
+  // example rows never enter the forecast cache or generate timeline events.
+  sampleWeather(clock, lat, lon) {
+    const key = [clock.day, clock.zone, lat, lon].join("/");
+    if (this.sample?.key === key) return this.sample.rows;
+    const wind = EXAMPLE_WINDS[0];
+    const rows = Array.from({length: 58}, (_, i) => {
+      const time = Math.floor(clock.noon / HOUR_MS + i - 16) * HOUR_MS;
+      const h = wallTime(new Date(time), clock.zone).getUTCHours();
+      const [from, speed] = wind[h];
+      const light = Math.max(0, Math.sin(SunCalc.getPosition(new Date(time), lat, lon).altitude));
+      const rain = [0.3, 1.8, 0.6][h - 15] ?? 0;
+      return {time, from, speed, gust: speed * 1.35, uv: 8 * light ** 2,
+        temperature: 15 + 8 * light, cloud: rain ? 85 : 32, rain, showers: 0,
+        code: rain ? 61 : 2, snow: 0, simulated: true};
+    });
+    this.sample = {key, rows};
+    return rows;
+  }
+
   // Repeat whole days only for the display. The timeline and live feed
   // retain the original timestamps and never receive simulated events.
   displayWeather(clock, now, lat, lon) {
-    const rows = now < this.weather.expires ? this.weather.data : null;
+    const rows = this.weather.data;
+    if (!rows && (this.demo || this.weather.failed)) return this.sampleWeather(clock, lat, lon);
     const time = +clock.currentDate;
     if (!rows?.length || (time >= rows[0].time && time <= rows.at(-1).time)) return rows;
     const cycle = 24 * Math.floor(rows.length / 24);

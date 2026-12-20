@@ -170,6 +170,10 @@ function Input(view) {
   }
 
   toggle.addEventListener("click", toggleSettings);
+  simulated.onclick = () => {
+    toggleSettings();
+    settings.showWeatherPage(true);
+  };
   settings.container.addEventListener("click", () => {
     settings.showSettings();
     settings.update();
@@ -459,7 +463,8 @@ function Input(view) {
     setText(clockTime, time.replace(":", ""));
     const date = [wall.getUTCFullYear(), pad(wall.getUTCMonth()+1), pad(wall.getUTCDate())].join(" ");
     setText(clockDate, date);
-    simulated.hidden = !scene?.simulated;
+    simulated.hidden = !scene?.simulated && !scene?.saved;
+    if (!simulated.hidden) setText(simulated, scene.simulated ? "Simulated" : "Saved forecast");
     const row = scene?.hours[Math.floor(scene.t / 60)];
     const wind = settings.wind.value, uv = settings.uv.value, rain = settings.weather.value, waves = settings.waves.value;
     weather.hidden = !scene || !settings.forecast.value;

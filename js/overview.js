@@ -24,7 +24,7 @@ function Overview() {
   let width, height, ratio, available, input, timer, frame;
 
   function resize() {
-    const panel = state.mode === globals.MODE_SETTINGS ? settings.container.offsetWidth : 0;
+    const panel = state.mode === globals.MODE_SETTINGS && innerWidth > 700 ? innerWidth - settings.container.offsetLeft : 0;
     const space = window.innerWidth - panel || window.innerWidth;
     if (width === innerWidth && height === innerHeight && ratio === devicePixelRatio && available === space) return;
     width = innerWidth;
@@ -82,7 +82,8 @@ function Overview() {
       scene = debug.active ? debug.scene() :
         events.current(clock, lat, lon, sun.result, forecast, now);
       const message = debug.active ? "" :
-        scene.simulated ? "Simulated weather from other forecast days." :
+        scene.simulated ? (forecast.status || "This date is outside the forecast. Weather is simulated.") :
+        scene.saved ? "Showing the last forecast saved on this device." :
         forecast.status || (!scene.hours.some(Boolean) ? "No forecast for this day." : "");
       if (settings.weatherStatus.textContent !== message) settings.weatherStatus.textContent = message;
       fading = sky.display(ctx, x, y, clock, scene, series, rotation);

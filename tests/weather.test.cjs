@@ -1075,3 +1075,55 @@ test("daylight blue follows UV, preserves twilight and falls back to solar noon"
   assert.ok(tint(3, 3, 210, 900) < tint(9, 9, 360, 720));
   assert.ok(tint(null, null, 360, 720) > tint(null, null, 120, 720));
 });
+
+test("saved feeds survive reload and failures, but never cross locations or disabled feeds", async () => {
+  const ctx = load();
+  const store = new Map();
+  ctx.localStorage = {getItem: k => store.get(k), setItem: (k,v) => store.set(k,v)};
+  let calls = 0;
+  const parse = value => {
+    if (!Number.isFinite(value.height)) throw Error("bad feed");
+    return value;
+  };
+  ctx.fetch = async () => { calls++; return {ok:true, json:async () => ({height:1.2})}; };
+  for (const name of ["weather", "marine", "aurora"]) {
+    const original = new ctx.SkyFeed(name);
+    await original.update("here", parse, 100, 0);
+    assert.equal(original.saved(10), false);
+    const restored = new ctx.SkyFeed(name);
+    restored.update("here", parse, 100, 10);
+    assert.equal(restored.data.height, 1.2);
+    assert.equal(restored.saved(10), true);
+  }
+  assert.equal(calls, 3);
+  assert.equal(store.size, 3);
+  ctx.fetch = async () => { throw Error("offline"); };
+  const offline = new ctx.SkyFeed("weather");
+  await offline.update("here", parse, 100, 500);
+  assert.equal(offline.data.height, 1.2);
+  assert.ok(offline.failed && offline.saved(500));
+  await offline.update("elsewhere", parse, 100, 510);
+  assert.equal(offline.data, null);
+  offline.update(null);
+  assert.equal(offline.data, null);
+  assert.equal(offline.saved(510), false);
+  ctx.localStorage = {getItem: () => "{", setItem: () => {throw Error("quota");}};
+  ctx.fetch = async () => ({ok:true, json:async () => ({height:2})});
+  await offline.update("here", parse, 100, 600);
+  assert.equal(offline.data.height, 2);
+  assert.equal(offline.failed, false);
+});
+
+test("a failed first forecast shows sample weather without creating forecast events", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/data/weather/timeline.js"), "utf8"), ctx);
+  const forecast = new ctx.SkyForecast();
+  const clock = clockAt(ctx, "2026-12-20T15:00Z");
+  ctx.settings = {weather:{value:true}, events:{value:false}};
+  forecast.weather.failed = true;
+  const scene = new ctx.SkyEvents().current(clock, 0, 0, [,,, {rise:.25,set:.75}], forecast, 0);
+  assert.ok(scene.simulated);
+  assert.ok(scene.hours.every(row => Number.isFinite(row.temperature)));
+  assert.equal(forecast.weather.data, undefined);
+  assert.equal(ctx.forecastTimeline(forecast, +clock.currentDate, 0, 0, 0).length, 0);
+});

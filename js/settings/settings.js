@@ -17,19 +17,43 @@ function Settings()
   this.colorDark = '#1B2022';
   this.colorAscent = '#EE4B2B';
 
-  this.setup = function(parent)
+  this.setup = function(container)
   {
-    this.container = parent;
+    this.container = container;
+    const parent = document.createElement("div");
+    const weatherPage = document.createElement("section");
+    parent.className = weatherPage.className = "settings-page";
+    weatherPage.id = "weatherLocation";
+    weatherPage.setAttribute("aria-label", "Weather and location");
+    weatherPage.hidden = true;
+    container.append(parent, weatherPage);
 
     let titleSettings = new ElementH1();
-    titleSettings.setup(this.container, "Settings");
+    titleSettings.setup(parent, "Settings");
 
-    const option = (name, label, initial = true) => {
+    const option = (name, label, initial = true, page = parent) => {
       const box = this[name] = new ElementCheckbox();
-      box.setup(parent, label, "sky-" + name, initial);
+      box.setup(page, label, "sky-" + name, initial);
       this.settings.push(box);
     };
     option("constantAnimation", "Constant animation");
+    const weatherButton = new ElementButton();
+    const back = new ElementButton();
+    this.showWeatherPage = open => {
+      parent.hidden = open;
+      weatherPage.hidden = !open;
+      container.scrollTop = 0;
+      if (container.style.display === "flex")
+        (open ? back : weatherButton).button.focus({preventScroll: true});
+    };
+    weatherButton.setup(parent, "Weather and location", () => this.showWeatherPage(true));
+    weatherButton.button.setAttribute("aria-controls", weatherPage.id);
+    back.setup(weatherPage, "Settings", () => this.showWeatherPage(false));
+    back.button.classList.add("settings-back");
+    back.button.setAttribute("aria-label", "Back to Settings");
+    new ElementH1().setup(weatherPage, "Weather and location");
+    new ElementLabel().setup(weatherPage, "For local weather, set your location and time zone. Enable online forecasts and allow custom coordinates if you change the default location. No key required.");
+
     const labs = new ElementButton();
     labs.setup(parent, "Labs");
     labs.button.id = "debugToggle";
@@ -56,32 +80,25 @@ function Settings()
     option("uv", "UV index and glow");
     option("weather", "Cloud, rain, fog and snow");
     option("events", "Sky events");
-    option("forecast", "Online forecasts");
-    option("shareLocation", "Forecasts for custom coordinates", false);
-    new ElementLabel().setup(parent, "Forecasts use Auckland or your enabled custom coordinates rounded to 0.01°.");
-    this.weatherStatus = document.createElement("div");
-    this.weatherStatus.className = "overview-setting-label";
-    parent.append(this.weatherStatus);
-
     // GEOLOCATION
     let titleGeolocation = new ElementH2();
-    titleGeolocation.setup(this.container, "Geolocation");
+    titleGeolocation.setup(weatherPage, "Geolocation");
 
     this.latitude = new ElementText();
-    this.latitude.setup(this.container, "Latitude", "settingLatitude", globals.DEFAULT_LATITUDE, {
+    this.latitude.setup(weatherPage, "Latitude", "settingLatitude", globals.DEFAULT_LATITUDE, {
       min: -90,
       max: 90
     });
     this.settings.push(this.latitude);
     this.longitude = new ElementText();
-    this.longitude.setup(this.container, "Longitude", "settingLongitude", globals.DEFAULT_LONGITUDE, {
+    this.longitude.setup(weatherPage, "Longitude", "settingLongitude", globals.DEFAULT_LONGITUDE, {
       min: -180,
       max: 180
     });
     this.settings.push(this.longitude);
 
     this.geolocation = new ElementCheckbox();
-    this.geolocation.setup(this.container, "Get Browser Geolocation", "settingGeolocation", false, "getBrowserGeolocation");
+    this.geolocation.setup(weatherPage, "Use browser location", "settingGeolocation", false, "getBrowserGeolocation");
     this.geolocation.button.addEventListener("getBrowserGeolocation", this, true);
     this.settings.push(this.geolocation);
 
@@ -95,7 +112,28 @@ function Settings()
     }
     this.zone.value = localStorage.getItem("settingZone") || "";
     zone.append(this.zone);
-    parent.append(zone);
+    weatherPage.append(zone);
+
+    new ElementH2().setup(weatherPage, "Forecasts");
+    option("forecast", "Online forecasts", true, weatherPage);
+    option("shareLocation", "Forecasts for custom coordinates", false, weatherPage);
+    new ElementLabel().setup(weatherPage, "Forecasts use coordinates rounded to 0.01°. This device saves the last forecast. Dates outside its range use simulated weather.");
+    this.weatherStatus = document.createElement("div");
+    this.weatherStatus.className = "overview-setting-label";
+    weatherPage.append(this.weatherStatus);
+
+    new ElementH2().setup(weatherPage, "Local tides");
+    new ElementLabel().setup(weatherPage, "Coastal sea levels use a model. Add a Stormglass key for local high and low tide times and heights.");
+    this.stormglassKey = new ElementText();
+    this.stormglassKey.setup(weatherPage, "Stormglass API key", "settingStormglassKey", globals.DEFAULT_API_KEY);
+    this.stormglassKey.input.type = "password";
+    this.stormglassKey.input.placeholder = "Optional";
+    if (this.stormglassKey.value === globals.DEFAULT_API_KEY) this.stormglassKey.setValue("");
+    this.stormglassKey.defaultValue = "";
+    this.settings.push(this.stormglassKey);
+    this.tideStatus = document.createElement("span");
+    this.tideStatus.className = "overview-setting-label";
+    weatherPage.append(this.tideStatus);
 
     // Auto-request browser geolocation if previously enabled
     if (this.geolocation.value)
@@ -105,22 +143,22 @@ function Settings()
 
     // TIME OF DAY
     let titleTimeOfDay = new ElementH2();
-    titleTimeOfDay.setup(this.container, "Day");
+    titleTimeOfDay.setup(parent, "Day");
 
     this.timeOfDay = new ElementCheckbox();
-    this.timeOfDay.setup(this.container, "Show day", "settingTimeOfDay", true);
+    this.timeOfDay.setup(parent, "Show day", "settingTimeOfDay", true);
     this.settings.push(this.timeOfDay);
 
     this.timeHand = new ElementCheckbox();
-    this.timeHand.setup(this.container, "Time Hand", "settingTimeHand", false);
+    this.timeHand.setup(parent, "Time Hand", "settingTimeHand", false);
     this.settings.push(this.timeHand);
 
     this.earthRotate = new ElementCheckbox();
-    this.earthRotate.setup(this.container, "Rotation", "settingEarthRotate", false);
+    this.earthRotate.setup(parent, "Rotation", "settingEarthRotate", false);
     this.settings.push(this.earthRotate);
 
     this.midnightTop = new ElementCheckbox();
-    this.midnightTop.setup(this.container, "Midnight Top", "settingMidnightTop", false);
+    this.midnightTop.setup(parent, "Midnight Top", "settingMidnightTop", false);
     this.settings.push(this.midnightTop);
 
     option("minimalMarks", "Minimal hour marks");
@@ -131,10 +169,10 @@ function Settings()
 
     // YEAR
     let titleYear = new ElementH2();
-    titleYear.setup(this.container, "Year");
+    titleYear.setup(parent, "Year");
 
     this.year = new ElementCheckbox();
-    this.year.setup(this.container, "Show Year", "settingShowYear", false);
+    this.year.setup(parent, "Show Year", "settingShowYear", false);
     this.settings.push(this.year);
 
     // COLORS
@@ -149,21 +187,10 @@ function Settings()
 
     // TIDE
     let titleTide = new ElementH2();
-    titleTide.setup(this.container, "Tide");
-
-    this.stormglassKey = new ElementText();
-    this.stormglassKey.setup(this.container, "Stormglass API key", "settingStormglassKey", globals.DEFAULT_API_KEY);
-    this.stormglassKey.input.type = "password";
-    this.stormglassKey.input.placeholder = globals.DEFAULT_API_KEY;
-    if (this.stormglassKey.value === globals.DEFAULT_API_KEY) this.stormglassKey.setValue("");
-    this.stormglassKey.defaultValue = "";
-    this.settings.push(this.stormglassKey);
-    this.tideStatus = document.createElement("span");
-    this.tideStatus.className = "overview-setting-label";
-    parent.append(this.tideStatus);
+    titleTide.setup(parent, "Tide");
 
     this.tide = new ElementCheckbox();
-    this.tide.setup(this.container, "Show Tide", "settingShowTide", true);
+    this.tide.setup(parent, "Show Tide", "settingShowTide", true);
     this.settings.push(this.tide);
 
     const sources = document.createElement("div");
@@ -194,12 +221,12 @@ function Settings()
 
     // RESET BUTTON
     let titleDanger = new ElementH2();
-    titleDanger.setup(this.container, "Reset");
+    titleDanger.setup(parent, "Reset");
     let labelDanger1 = new ElementLabel();
-    labelDanger1.setup(this.container, "Immediately reset all settings to default values.");
+    labelDanger1.setup(parent, "Immediately reset all settings to default values.");
 
     let resetButton = new ElementButton();
-    resetButton.setup(this.container, "RESET", ()=>{ this.resetDefaults(); });
+    resetButton.setup(parent, "RESET", ()=>{ this.resetDefaults(); });
 
     // SETUP
     this.hideSettings();
@@ -263,6 +290,7 @@ function Settings()
   this.hideSettings = function()
   {
     this.container.style.display = "none";
+    this.showWeatherPage(false);
   }
   this.showSettings = function()
   {

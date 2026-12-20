@@ -79,7 +79,8 @@ class SkyEvents {
       simulated: !!rows && rows !== forecast.weather.data,
       daily: forecast.daily, temperature: temperatureAt(rows, +clock.currentDate),
       uv, waves: forecast.waves(clock, now),
-      marineRows: now < forecast.marine.expires ? forecast.marine.data : null,
+      saved: forecast.weather.saved(now) || forecast.marine.saved(now),
+      marineRows: forecast.marine.usable(now) ? forecast.marine.data : null,
       cloudLayers: settings.weather.value ? cloudLayers : layers,
       cloudStart: settings.weather.value ? cloudStart : null, cloudFraction, lat, lon };
   }
