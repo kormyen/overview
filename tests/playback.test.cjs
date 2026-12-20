@@ -89,6 +89,28 @@ test("repeated steps retain the destination and Now cancels a jump", () => {
   assert.equal(p.at(3000), 0);
 });
 
+test("Now eases back from either direction and stays on live time", () => {
+  for (const direction of [-1, 1]) {
+    const p = player();
+    p.press(direction < 0 ? "previousDay" : "nextDay");
+    assert.equal(p.at(1000), direction * day);
+    p.press("now");
+    assert.equal(p.at(1250), direction * day * .84375);
+    assert.equal(p.at(1500), direction * day / 2);
+    assert.equal(p.at(2000), 0);
+    assert.equal(p.blur, 0);
+    assert.equal(p.at(3000), 0);
+  }
+});
+
+test("Now respects reduced motion", () => {
+  const p = player(null, true);
+  p.press("nextDay");
+  assert.equal(p.at(0), day);
+  p.press("now");
+  assert.equal(p.at(0), 0);
+});
+
 test("play advances one day per 12 seconds and pause holds the offset", () => {
   const p = player();
   p.press("playTime");

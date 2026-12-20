@@ -323,6 +323,12 @@ body { margin: 0; }
 #playback svg { width: 22px; height: 22px; filter: drop-shadow(0 1px 3px #09193255); }
 #playback button:not(#now):not(#timelineToggle) svg { fill: currentColor; }
 #playback #now { position: absolute; right: calc(50% + 88px); }
+@media (prefers-reduced-motion: no-preference) {
+  #now.returning svg { animation: return-to-now .45s ease-in-out; }
+}
+@keyframes return-to-now {
+  to { transform: rotate(-1turn); }
+}
 #playback #playTime svg { width: 28px; height: 28px; }
 #playTime:not(.playing) .pause, #playTime.playing .play { display: none; }
 #playback #timelineToggle { position: absolute; left: calc(50% + 88px); }

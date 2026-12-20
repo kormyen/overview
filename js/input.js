@@ -43,6 +43,7 @@ function Input(view) {
     drag = undefined;
     turn = speed = 0;
     jump = null;
+    now.classList.remove("returning");
     pause();
   }
 
@@ -174,11 +175,20 @@ function Input(view) {
   }
 
   function reset() {
-    stop();
     settings.sample.value = "";
-    timeData.offset = 0;
+    if (!timeData.offset || reduced.matches) {
+      stop();
+      timeData.offset = 0;
+      revealUntil = 0;
+      view.refresh();
+      return;
+    }
+    // Target the live offset so time spent returning never leaves the clock behind.
+    const distance = Math.abs(timeData.offset);
+    const duration = Math.min(3000, Math.max(eventDuration(distance), 1000 * Math.min(1, distance / DAY_MS)));
+    travelTo(0, duration);
+    now.classList.add("returning");
     revealUntil = 0;
-    view.refresh();
   }
 
   toggle.addEventListener("click", toggleSettings);
@@ -299,10 +309,11 @@ function Input(view) {
     if (jump) {
       const f = Math.min(1, Math.max(0, (timestamp - jump.startTime) / jump.duration));
       timeData.offset = clampOffset(jumpOffset(jump, f));
-      if (!reduced.matches) timeData.spinBlur = jumpBlur(jump, f);
+      if (!reduced.matches && f < 1) timeData.spinBlur = jumpBlur(jump, f);
       if (f === 1) {
         if (jump.destination != null) timeData.offset = clampOffset(jump.destination - Date.now());
         jump = null;
+        now.classList.remove("returning");
       }
     } else if (playback) {
       const elapsed = Math.max(0, timestamp - playback.startTime);
@@ -457,8 +468,8 @@ function Input(view) {
     toggle.hidden = cleanPlayback;
     if (view.debug && cleanPlayback) view.debug.toggle.hidden = true;
     travel.hidden = scene?.example || state.mode === globals.MODE_SETTINGS || !show;
-    if (travel.hidden) return;
     now.hidden = !clock.offset && !playback && !jump;
+    if (travel.hidden) return;
     info.hidden = !series;
     const wall = wallTime(clock.currentDate, clock.zone);
     const time = hm(wall);
