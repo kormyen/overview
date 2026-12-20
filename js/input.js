@@ -11,12 +11,13 @@ function Input(view) {
   const timeline = document.getElementById("timeline");
   const timelineToggle = document.getElementById("timelineToggle");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  let jump, playback;
-  let pointer, start, speed = 0, last = 0, revealUntil = 0, fade;
+  let jump, playback, dismissed = false;
+  let drag, turn = 0, speed = 0, last = 0, revealUntil = 0, fade;
   const clockTime = document.getElementById("clockTime");
   const clockDate = document.getElementById("clockDate");
   const windSpeed = document.getElementById("windSpeed");
-  const windFrom = document.getElementById("windFrom");
+  const uvIndex = document.getElementById("uvIndex");
+  const waveHeight = document.getElementById("waveHeight");
   const rainRate = document.getElementById("rainRate");
   const skyInfo = document.getElementById("skyInfo");
   const conditions = document.getElementById("conditions");
@@ -30,10 +31,8 @@ function Input(view) {
   function reveal() {
     toggle.classList.remove("idle");
     clearTimeout(fade);
-    timelineToggle.classList.remove("idle");
     fade = setTimeout(() => {
       toggle.classList.add("idle");
-      timelineToggle.classList.add("idle");
     }, 3200);
   }
   window.addEventListener("pointermove", reveal);
@@ -41,9 +40,14 @@ function Input(view) {
   reveal();
 
   function stop() {
-    pointer = undefined;
-    speed = 0;
-    jump = playback = null;
+    drag = undefined;
+    turn = speed = 0;
+    jump = null;
+    pause();
+  }
+
+  function pause() {
+    playback = null;
     play.classList.remove("playing");
     play.setAttribute("aria-label", "Play");
     play.title = "Play";
@@ -62,6 +66,7 @@ function Input(view) {
 
   function travelTo(target, duration, destination, contact) {
     stop();
+    dismissed = false;
     const startTime = performance.now();
     if (reduced.matches) timeData.offset = target;
     else {
@@ -133,6 +138,7 @@ function Input(view) {
   play.onclick = () => {
     const paused = !playback;
     stop();
+    dismissed = paused;
     if (paused) {
       playback = {startTime: performance.now(), from: timeData.offset};
       play.classList.add("playing");
@@ -146,7 +152,15 @@ function Input(view) {
     if (document.hidden) stop();
   });
 
+  if (view.debug) {
+    view.debug.toggle.onclick = () => {
+      stop();
+      view.debug.setOpen(!view.debug.open);
+    };
+  }
+
   function toggleSettings() {
+    if (view.debug?.active) view.debug.setOpen(false);
     stop();
     document.activeElement.blur();
     window.dispatchEvent(new CustomEvent("settingsToggled"));
@@ -184,9 +198,15 @@ function Input(view) {
     view.refresh();
   });
   now.addEventListener("click", reset);
-  canvas.addEventListener("dblclick", reset);
+  canvas.addEventListener("dblclick", () => { if (!view.debug?.active) reset(); });
   window.addEventListener("keydown", event => {
     if (event.repeat || timeline.open) return;
+    if (view.debug?.active) {
+      if (event.key === "Escape") view.debug.setOpen(false);
+      if (event.key === "ArrowLeft") view.debug.step(-1);
+      if (event.key === "ArrowRight") view.debug.step(1);
+      return;
+    }
     if (event.key === "Escape") toggleSettings();
     if (event.code === "Space" && state.mode !== globals.MODE_SETTINGS &&
         !event.target.closest("button,input,select")) {
@@ -195,36 +215,82 @@ function Input(view) {
     }
   });
 
+  function dialPoint(event) {
+    const {x, y, deadZone} = view.dial;
+    const dx = event.clientX - x, dy = event.clientY - y;
+    return Math.hypot(dx, dy) < deadZone ? null : {x: dx, y: dy};
+  }
+
   canvas.addEventListener("pointerdown", event => {
-    if (settings.sample.value) return;
     if (!event.isPrimary || event.button !== 0) return;
-    stop();
+    const debug = !!view.debug?.active;
+    if (!view.dial || (!debug && settings.sample.value)) return;
+    if (!playback) stop();
     canvas.setPointerCapture(event.pointerId);
-    pointer = event.pointerId;
-    start = event.clientX;
-    speed = 0;
+    // Lock the gesture at touch-down so a full turn can cross the swipe area.
+    const swipe = event.clientY > view.dial.swipeTop;
+    drag = {debug, swipe, startX: event.clientX, wasVisible: !travel.hidden,
+      id: event.pointerId, point: dialPoint(event), moved: false, angle: 0};
     last = performance.now();
     view.refresh();
   });
-  canvas.addEventListener("pointermove", event => {
-    if (event.pointerId !== pointer) return;
-    const distance = event.clientX - start;
-    speed = Math.abs(distance) < 3 ? 0 : distance * Math.abs(distance) * 3.6;
-  });
-  canvas.addEventListener("pointerup", event => {
-    if (event.pointerId === pointer) {
-      pointer = undefined;
-      revealUntil = performance.now() + 3500;
-      view.refresh();
+
+  function move(event) {
+    if (drag.swipe) {
+      const distance = event.clientX - drag.startX;
+      speed = Math.abs(distance) < 3 ? 0 : distance * Math.abs(distance) * 3.6;
+      if (speed) {
+        if (playback) pause();
+        if (!drag.debug) dismissed = false;
+        drag.moved = true;
+      }
+      return;
     }
+    const prev = drag.point, next = dialPoint(event);
+    // Re-anchor after crossing the centre, where the angle is undefined.
+    if (prev && next) {
+      if (!drag.moved && Math.hypot(next.x - prev.x, next.y - prev.y) < 3) return;
+      if (playback) pause();
+      if (!drag.debug) dismissed = false;
+      drag.moved = true;
+      const cross = prev.x * next.y - prev.y * next.x;
+      const dot = prev.x * next.x + prev.y * next.y;
+      // Ignore a straight swipe that skipped over the centre between samples.
+      if (dot >= 0 || Math.abs(cross) > view.dial.deadZone * Math.hypot(next.x - prev.x, next.y - prev.y)) {
+        const delta = Math.atan2(cross, dot) / (2 * Math.PI);
+        drag.angle += delta * 2 * Math.PI;
+        if (drag.debug) view.debug.rotate(delta);
+        else turn += delta;
+      } else drag.angle = 0;
+    } else drag.angle = 0;
+    drag.point = next;
+  }
+
+  canvas.addEventListener("pointermove", event => {
+    if (event.pointerId !== drag?.id) return;
+    for (const sample of event.getCoalescedEvents?.() || []) move(sample);
+    move(event);
   });
-  canvas.addEventListener("pointercancel", stop);
+  function release(event) {
+    if (event.pointerId !== drag?.id) return;
+    if (event.type === "pointerup") {
+      move(event);
+      if (!drag.debug) dismissed = !drag.moved && drag.wasVisible;
+    }
+    const debug = drag.debug;
+    if (event.type !== "pointerup" || reduced.matches || debug) speed = 0;
+    drag = undefined;
+    if (!debug) revealUntil = performance.now() + 3500;
+    view.refresh();
+  }
+  canvas.addEventListener("pointerup", release);
+  canvas.addEventListener("pointercancel", release);
+  canvas.addEventListener("lostpointercapture", release);
   window.addEventListener("blur", stop);
 
   this.advance = timestamp => {
     const previous = timeData.offset;
     const elapsedFrame = timestamp - last;
-    const delta = Math.max(0, Math.min(50, timestamp - last));
     last = timestamp;
     if (jump) {
       const f = Math.min(1, Math.max(0, (timestamp - jump.startTime) / jump.duration));
@@ -239,48 +305,100 @@ function Input(view) {
       timeData.offset = clampOffset(next);
       if (next !== timeData.offset) stop();
     } else if (speed) {
-      // Keep fast, sustained scrubbing inside the supported calendar.
-      timeData.offset = clampOffset(timeData.offset + speed * delta);
-      revealUntil = timestamp + 3500;
-      if (pointer === undefined) {
-        speed *= Math.exp(-delta / 215);
+      const dt = Math.max(0, Math.min(50, elapsedFrame));
+      const delta = speed * dt;
+      if (drag?.debug) view.debug.rotate(delta / DAY_MS);
+      else timeData.offset = clampOffset(timeData.offset + delta);
+      if (!drag) {
+        speed *= Math.exp(-dt / 215);
         if (Math.abs(speed) < .4) speed = 0;
       }
+    } else if (turn) {
+      timeData.offset = clampOffset(timeData.offset + turn * DAY_MS);
+      turn = 0;
     }
     const rate = elapsedFrame > 0 ? (timeData.offset - previous) / elapsedFrame : 0;
-    const fast = !!(jump || playback || speed) && Math.abs(rate) > 12000;
-    travel.classList[fast ? "add" : "remove"]("fast");
+    const fast = !!(jump || playback || drag || speed) && Math.abs(rate) > 12000;
+    travel.classList[fast && !drag ? "add" : "remove"]("fast");
     timeData.trail = !fast || reduced.matches ? 0 :
       Math.sign(rate) * Math.min(1, Math.log(Math.abs(rate) / 12000) / 4);
-    return !!jump || !!playback || pointer !== undefined || speed !== 0;
+    return !!jump || !!playback || !!drag || !!speed;
+  };
+
+  this.drawGuide = c => {
+    if (!drag?.point || drag.swipe) return;
+    const {x, y, deadZone} = view.dial;
+    const r = Math.hypot(drag.point.x, drag.point.y);
+    const angle = Math.atan2(drag.point.y, drag.point.x);
+    const sweep = drag.angle;
+    const fade = Math.max(0, 1 - Math.abs(sweep) / Math.PI);
+    const arcRadius = Math.min(r * .54, deadZone * 1.75);
+    const gap = Math.min(24, r * .36);
+    c.save();
+    c.translate(x, y);
+    c.rotate(angle);
+    c.lineCap = "round";
+    c.strokeStyle = "#e3faff";
+    c.shadowColor = "#063655";
+    c.shadowBlur = 3;
+    function line(x1, y1, x2, y2, opacity) {
+      c.globalAlpha = opacity;
+      c.beginPath();
+      c.moveTo(x1, y1);
+      c.lineTo(x2, y2);
+      c.stroke();
+    }
+    if (fade && Math.abs(sweep) > .01) {
+      c.lineWidth = 1;
+      c.setLineDash([3, 4]);
+      line(0, 0, r * Math.cos(sweep), -r * Math.sin(sweep), .45 * fade);
+      c.setLineDash([]);
+      c.globalAlpha = .8 * fade;
+      c.beginPath();
+      c.arc(0, 0, arcRadius, -sweep, 0, sweep < 0);
+      c.stroke();
+    }
+    c.lineWidth = 1.2;
+    line(0, 0, r - gap, 0, .76);
+    line(-3, 0, 3, 0, .95);
+    line(0, -3, 0, 3, .95);
+    c.globalAlpha = .85;
+    c.beginPath();
+    c.arc(r, 0, gap, 0, 2 * Math.PI);
+    c.stroke();
+    c.restore();
   };
 
   this.readout = (clock, series, active, scene) => {
-    timelineToggle.hidden = !!scene?.example || state.mode === globals.MODE_SETTINGS;
     if (timeline.open) updateTimeline();
-    const show = active || performance.now() < revealUntil || !!clock.offset;
+    document.body.classList.toggle("dragging", !!drag?.moved);
+    const show = timeline.open || (!dismissed && (active || performance.now() < revealUntil || !!clock.offset));
+    const cleanPlayback = !!playback && dismissed;
+    toggle.hidden = cleanPlayback;
+    if (view.debug && cleanPlayback) view.debug.toggle.hidden = true;
     travel.hidden = scene?.example || state.mode === globals.MODE_SETTINGS || !show;
     if (travel.hidden) return;
     now.hidden = !clock.offset && !playback && !jump;
     info.hidden = !series;
     const wall = wallTime(clock.currentDate, clock.zone);
     setText(clockTime, hm(wall).replace(":", " "));
-    const date = [wall.getUTCFullYear(), pad(wall.getUTCMonth()+1), pad(wall.getUTCDate())].join(" ");
-    const minutes = Math.floor(Math.abs(clock.offset) / 60000);
-    const offset = [Math.floor(minutes / 1440) + "d", Math.floor(minutes / 60) % 24 + "h", minutes % 60 + "m"]
-      .filter(s => !s.startsWith("0")).join(" ") || "<1m";
-    setText(clockDate, date + (clock.offset ? "   ·   " + (clock.offset < 0 ? "−" : "+") + offset : ""));
+    const date = [wall.getUTCFullYear(), pad(wall.getUTCMonth()+1), pad(wall.getUTCDate())].join("-");
+    setText(clockDate, date);
     const row = scene?.hours[Math.floor(scene.t / 60)];
-    const wind = settings.wind.value, rain = settings.weather.value;
-    weather.hidden = !scene || !settings.forecast.value || !(wind || rain);
-    windSpeed.parentElement.hidden = windFrom.parentElement.hidden = !wind;
+    const wind = settings.wind.value, uv = settings.uv.value, rain = settings.weather.value, waves = settings.waves.value;
+    weather.hidden = !scene || !settings.forecast.value || !(wind || uv || rain || waves);
+    windSpeed.parentElement.hidden = !wind;
+    uvIndex.parentElement.hidden = !uv;
     rainRate.parentElement.hidden = !rain;
-    setText(windSpeed, row?.speed == null ? "—" : row.speed.toFixed(1) + " kn");
-    setText(windFrom, row?.from == null || row.speed === 0 ? "—" :
-      Math.round(row.from) + "° " + directions[Math.round(row.from / 22.5) % 16]);
-    setText(rainRate, row?.rain == null ? "—" : row.rain.toFixed(1) + " mm/h");
-    const event = {aurora: "Aurora forecast", meteors: "Meteor shower season", eclipse: "Solar eclipse", blood: scene?.shadow?.edge < 1 ? "Partial lunar eclipse" : "Total lunar eclipse"}[scene?.kind];
-    setText(skyInfo, event || (!weather.hidden && !row ? "No hourly weather data" : ""));
+    waveHeight.parentElement.hidden = !waves;
+    const height = scene?.waves ? waveHeightAt(scene.waves, scene.t / 60) : null;
+    setText(waveHeight, height == null ? "—" : height.toFixed(1));
+    const direction = row?.from == null || !row.speed ? "" : " " + directions[Math.round(row.from / 22.5) % 16];
+    setText(windSpeed, row?.speed == null ? "—" : row.speed.toFixed(1) + direction);
+    setText(uvIndex, scene?.uv == null ? "—" : String(Math.round(scene.uv)));
+    setText(rainRate, row?.rain == null ? "—" : row.rain.toFixed(1));
+    const event = {rainbow: "Possible rainbow", aurora: "Aurora forecast", meteors: "Meteor shower season", eclipse: "Solar eclipse", blood: scene?.shadow?.edge < 1 ? "Partial lunar eclipse" : "Total lunar eclipse"}[scene?.kind];
+    setText(skyInfo, event || (!weather.hidden && !row && (!waves || height == null) ? "No hourly weather data" : ""));
     conditions.hidden = weather.hidden && !skyInfo.textContent && !series;
     if (!series) return;
     const t = +clock.currentDate;

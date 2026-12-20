@@ -5,7 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const day = 86400000;
 
-function player() {
+function player(debug) {
   let t = 0;
   const elements = new Map();
   function getElementById(id) {
@@ -13,6 +13,7 @@ function player() {
       elements.set(id, {
         classList: { add() {}, remove() {} },
         setAttribute() {},
+        setPointerCapture() {},
         addEventListener(name, fn) {
           this["on" + name] = fn;
         }
@@ -31,8 +32,13 @@ function player() {
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8"), ctx);
   const timeData = { offset: 0 };
-  const input = new ctx.Input({ canvas: getElementById("overview"), timeData, refresh() {} });
+  const canvas = getElementById("overview");
+  const input = new ctx.Input({ canvas, timeData, debug, dial: {x: 180, y: 320, deadZone: 24, swipeTop: 452}, refresh() {} });
   return {
+    pointer(type, x, y, id = 1) {
+      canvas["onpointer" + type]({type: "pointer" + type, clientX: 180 + x, clientY: 320 + y,
+        button: 0, isPrimary: id === 1, pointerId: id});
+    },
     press(id) {
       getElementById(id).onclick();
     },
@@ -94,4 +100,77 @@ test("timeline slows down for eclipse ingress and lands at the selected instant"
   assert.equal(ctx.jumpOffset(jump, .4), jump.approach);
   assert.equal(ctx.jumpOffset(jump, .7), jump.target - 1800000);
   assert.equal(ctx.jumpOffset(jump, 1), jump.target);
+});
+
+test("dial tracks multiple turns across the angle boundary and stops on release", () => {
+  const p = player();
+  p.pointer("down", 0, -100);
+  for (let i = 0; i < 2; i++) {
+    p.pointer("move", 100, 0);
+    assert.equal(p.at(10 + 100*i), (i + .25) * day);
+    p.pointer("move", 0, 100);
+    p.pointer("move", -100, 0);
+    p.pointer("move", 0, -100);
+    assert.equal(p.at(80 + 100*i), (i + 1) * day);
+  }
+  assert.equal(p.at(500), 2 * day);
+  p.pointer("up", -100, 0);
+  assert.equal(p.at(520), 1.75 * day);
+  assert.equal(p.at(3000), 1.75 * day);
+});
+
+test("radial motion, crossing the centre and extra fingers do not spin the clock", () => {
+  const p = player();
+  p.pointer("down", 100, 0);
+  p.pointer("move", 100, 2);
+  p.pointer("move", 60, 0);
+  p.pointer("move", -90, 0);
+  p.pointer("move", 0, 0);
+  p.pointer("move", 0, 120);
+  p.pointer("move", -100, 0, 2);
+  assert.equal(p.at(30), 0);
+  p.pointer("move", 100, 0);
+  p.pointer("cancel", 0, 0);
+  p.pointer("move", 0, -100);
+  assert.equal(p.at(60), -day / 4);
+});
+
+test("debug dial turns change preview time only", () => {
+  let turns = 0;
+  const p = player({active: true, toggle: {}, rotate(delta) { turns += delta; }});
+  p.pointer("down", 0, -110);
+  p.pointer("move", 110, 0);
+  assert.equal(turns, .25);
+  assert.equal(p.at(16), 0);
+  p.pointer("up", 0, -110);
+  assert.equal(turns, 0);
+  assert.equal(p.at(32), 0);
+});
+
+test("horizontal drag below the dial accelerates time, coasts and stops on touch", () => {
+  for (const sign of [-1, 1]) {
+    const p = player();
+    p.pointer("down", 0, 180);
+    p.pointer("move", sign * 100, 60);
+    assert.equal(p.at(20), sign * 720000);
+    p.pointer("up", sign * 100, 60);
+    const coast = p.at(40);
+    assert.ok(sign * coast > 720000);
+    const next = p.at(60);
+    assert.ok(Math.abs(next - coast) < 720000);
+    p.pointer("down", 100, 0);
+    assert.equal(p.at(80), next);
+  }
+});
+
+test("a turn stays radial below the dial and a cancelled swipe has no inertia", () => {
+  const p = player();
+  p.pointer("down", 100, 0);
+  p.pointer("up", 0, 180);
+  assert.equal(p.at(16), day / 4);
+  p.pointer("down", 0, 180);
+  p.pointer("move", 110, 180);
+  const paused = p.at(32);
+  p.pointer("cancel", 110, 180);
+  assert.equal(p.at(100), paused);
 });

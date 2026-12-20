@@ -14,8 +14,10 @@ function Overview() {
   const sky = new DrawSky(shared);
   const forecast = this.forecast = new SkyForecast();
   const events = new SkyEvents();
+  const debug = this.debug = new SkyDebug(() => this.refresh());
   const preview = document.getElementById("exitPreview");
   preview.onclick = () => {
+    if (debug.active) return debug.setOpen(false);
     settings.sample.value = "";
     clock.offset = 0;
     this.refresh();
@@ -57,12 +59,14 @@ function Overview() {
     const lat = coordinate(settings.latitude, 90), lon = coordinate(settings.longitude, 180);
     this.location = {lat, lon};
     sun.updateGregorian(clock, lat, lon);
-    const modern = settings.sky.value;
-    const sample = modern && settings.sample.value !== "";
+    const modern = debug.active || settings.sky.value;
+    const sample = debug.active || (modern && settings.sample.value !== "");
     const editing = state.mode === globals.MODE_SETTINGS;
     forecast.update(lat, lon, now, this.refresh, editing || sample);
-    preview.hidden = editing || !sample;
-    if (sample) preview.textContent = "Preview · " + SKY_EXAMPLES[settings.sample.value] + " · Back to live";
+    debug.toggle.hidden = editing;
+    preview.hidden = debug.open || editing || !sample;
+    if (debug.active) preview.textContent = SKY_EXAMPLES[debug.index] + " · Return to clock";
+    else if (sample) preview.textContent = "Preview · " + SKY_EXAMPLES[settings.sample.value] + " · Back to live";
     const key = !sample && settings.tide.value ? settings.stormglassKey.value.trim() : "";
     if (!editing && !sample) {
       tide.updateTides(lat, lon, key, now)?.then(this.refresh);
@@ -74,13 +78,15 @@ function Overview() {
     resize();
     ctx.clearRect(0, 0, width, height);
     const x = available / 2, y = height / 2;
+    const size = Math.min(available, height);
+    this.dial = {x, y, deadZone: size * .07, swipeTop: y + size * (modern ? 202 / SKY_SIZE : .46)};
     const orbit = settings.earthRotate.value ?
       -360 * (clock.currentDaysIntoYear - 1 + clock.currentDayPercentage) / clock.currentYearsTotalDays : 0;
     const rotation = orbit + (settings.midnightTop.value ? 0 : 180);
     let scene, fading = false;
     settings.weatherStatus.hidden = !modern;
     if (modern) {
-      scene = sample ? exampleScene(Number(settings.sample.value)) :
+      scene = debug.active ? debug.scene() : sample ? exampleScene(Number(settings.sample.value)) :
         events.current(clock, lat, lon, sun.result, forecast, now);
       const message = sample ? "Illustration only. Close settings to preview." :
         forecast.status || (!scene.hours.some(Boolean) ? "No forecast for this day." : "Hourly weather model · Wind in knots");
@@ -97,7 +103,21 @@ function Overview() {
           orbit, settings.colorSecondary, settings.colorBackground, settings.colorBackground);
       }
     }
-    if (settings.year.value && !sample) year.display(ctx, x, y, clock, settings.colorPrimary, settings.colorSecondary, settings.colorTertiary);
+    const blackout = modern ? sky.blackout : 0;
+    const uiOpacity = 1 - .5 * blackout;
+    if (settings.year.value && !sample) {
+      ctx.save();
+      ctx.globalAlpha = uiOpacity;
+      year.display(ctx, x, y, clock, settings.colorPrimary, settings.colorSecondary, settings.colorTertiary);
+      ctx.restore();
+    }
+    if (blackout !== this.blackout) {
+      this.blackout = blackout;
+      document.body.style.setProperty("--sky-visibility", 1 - blackout);
+      document.body.classList.toggle("eclipse-fade", blackout > 0);
+      document.body.style.setProperty("--eclipse-ui-opacity", uiOpacity);
+    }
+    input.drawGuide(ctx);
     input.readout(clock, series, active, scene);
     if (active || fading) this.refresh();
     else timer = setTimeout(this.refresh, 1000);
