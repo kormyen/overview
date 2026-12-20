@@ -52,7 +52,7 @@ function Settings()
     back.button.classList.add("settings-back");
     back.button.setAttribute("aria-label", "Back to Settings");
     new ElementH1().setup(weatherPage, "Weather and location");
-    new ElementLabel().setup(weatherPage, "For local weather, set your location and time zone. Enable online forecasts and allow custom coordinates if you change the default location. No key required.");
+    new ElementLabel().setup(weatherPage, "The clock starts in central Auckland with live weather. For another location, set your coordinates and time zone and enable forecasts for custom coordinates. No key required.");
 
     const labs = new ElementButton();
     labs.setup(parent, "Labs");
@@ -110,14 +110,15 @@ function Settings()
     for (const name of ["UTC", ...(Intl.supportedValuesOf?.("timeZone") || ["Pacific/Auckland"])]) {
       this.zone.add(new Option(name.replaceAll("_", " "), name));
     }
-    this.zone.value = localStorage.getItem("settingZone") || "";
+    const defaultCity = Number(this.latitude.value) === AUCKLAND.lat && Number(this.longitude.value) === AUCKLAND.lon;
+    this.zone.value = localStorage.getItem("settingZone") ?? (defaultCity ? AUCKLAND.zone : "");
     zone.append(this.zone);
     weatherPage.append(zone);
 
     new ElementH2().setup(weatherPage, "Forecasts");
     option("forecast", "Online forecasts", true, weatherPage);
     option("shareLocation", "Forecasts for custom coordinates", false, weatherPage);
-    new ElementLabel().setup(weatherPage, "Forecasts use coordinates rounded to 0.01°. This device saves the last forecast. Dates outside its range use simulated weather.");
+    new ElementLabel().setup(weatherPage, "Forecasts use coordinates rounded to 0.01°. This device saves the last forecast. After three hours without an update, the clock shows simulated conditions. Dates outside the forecast also use simulated weather.");
     this.weatherStatus = document.createElement("div");
     this.weatherStatus.className = "overview-setting-label";
     weatherPage.append(this.weatherStatus);
@@ -329,7 +330,7 @@ function Settings()
         }
       }
     }
-    this.zone.value = "";
+    this.zone.value = AUCKLAND.zone;
     this.glow.value = "150";
     this.glow.oninput();
     this.saveSettings();

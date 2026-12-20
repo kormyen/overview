@@ -570,16 +570,16 @@ function marineAt(rows, time, field) {
   return waveHeightAt(rows, (time - rows[0].time) / HOUR_MS, field, false);
 }
 
-// Blend after sampling, so only the hour behind the marker changes days.
+// Spread the join across 30 degrees behind the marker. Keep the reading at the marker exact.
 function rollingHeight(at, time, fraction) {
   const ahead = fraction * DAY_MS;
   const age = (DAY_MS - ahead) / HOUR_MS;
-  if (age >= 1) return at(time + ahead);
+  if (age >= WAVE_BLEND_HOURS) return at(time + ahead);
   const recent = at(time + ahead - DAY_MS);
   if (age <= 0) return recent;
   const next = at(time + ahead);
   if (recent == null || next == null) return recent ?? next;
-  return recent + (next - recent) * skyEase(age);
+  return recent + (next - recent) * skyEase(age / WAVE_BLEND_HOURS);
 }
 
 function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = true, showMarks = false, seconds = null, rows = null) {

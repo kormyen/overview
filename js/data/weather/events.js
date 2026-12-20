@@ -52,7 +52,15 @@ class SkyEvents {
     const { day } = sunlightAt(band, t);
     const moonPhase = SunCalc.getMoonIllumination(clock.currentDate).phase;
     const rows = forecast.displayWeather(clock, now, lat, lon);
-    const hours = forecast.day(clock, now, rows);
+    const simulatedWeather = !!rows && rows !== forecast.weather.data;
+    let hours = forecast.day(clock, now, rows);
+    const bow = simulatedWeather && day && settings.weather.value ? demoRainbowMinute(band, t) : null;
+    if (bow != null) {
+      // Copy only the shower hour. Never write the demo into a saved forecast.
+      const h = Math.floor((bow + 1439) % 1440 / 60);
+      hours = hours.slice();
+      hours[h] = {...hours[h], rain: Math.max(2.5, hours[h]?.rain ?? 0)};
+    }
     const {windHours, cloudLayers, cloudStart, cloudFraction} = forecast.upcoming(clock, now, rows);
     const layers = weatherLayers(settings.weather.value ? hours : []);
     const row = hours[Math.floor(t / 60)];
@@ -62,6 +70,10 @@ class SkyEvents {
       const rainbows = forecast.rainbows(clock, now, lat, lon);
       layers.rainbows = rainbows.map(event => event.minute);
       rainbowStrength = rainbows.map(event => rainbowOpacity((clock.currentDate - event.time) / 60000));
+      if (bow != null) {
+        layers.rainbows = [bow];
+        rainbowStrength = [.9];
+      }
       const eclipse = this.eclipse(clock, lat, lon, moonPhase, day);
       if (eclipse) {
         kind = eclipse;
@@ -70,17 +82,26 @@ class SkyEvents {
       else if (rainbows.some(({time}, i) => clock.currentDate >= time && rainbowStrength[i] > 0))
         kind = "rainbow";
       else if (!day && (row?.cloud ?? 0) < 75) {
-        if (forecast.auroraAt(clock, lat, lon)) kind = "aurora";
+        if (now < forecast.aurora.expires && forecast.auroraAt(clock, lat, lon)) kind = "aurora";
         else if (meteorWindow(clock.currentDate, lat, lon)) kind = "meteors";
       }
     }
     const uv = uvAt(rows, +clock.currentDate);
+    const marine = forecast.marine;
+    const liveSea = marine.usable(now) ? marine.data : null;
+    const time = +clock.currentDate;
+    // A fresh feed can still be out of range when the visitor moves the clock.
+    // Keep an empty inland result distinct from an unavailable forecast.
+    const sampleSea = !!settings.waves?.value && (liveSea?.length
+      ? time < liveSea[0].time || time > liveSea.at(-1).time
+      : !liveSea && (simulatedWeather || (marine.url && (forecast.city || marine.failed || !!marine.data))));
+    const marineRows = sampleSea ? forecast.sampleWeather(clock, lat, lon) : liveSea;
     return { band, bands, t, kind, shadow, rainbowStrength, moonPhase, hours, windHours, layers,
-      simulated: !!rows && rows !== forecast.weather.data,
+      simulated: !!sampleSea || simulatedWeather,
       daily: forecast.daily, temperature: temperatureAt(rows, +clock.currentDate),
-      uv, waves: forecast.waves(clock, now),
+      uv, waves: forecast.waves(clock, now, marineRows),
       saved: forecast.weather.saved(now) || forecast.marine.saved(now),
-      marineRows: forecast.marine.usable(now) ? forecast.marine.data : null,
+      marineRows,
       cloudLayers: settings.weather.value ? cloudLayers : layers,
       cloudStart: settings.weather.value ? cloudStart : null, cloudFraction, lat, lon };
   }
@@ -125,4 +146,15 @@ function shadowGeometry(solar, phase, inner, kind, obscuration) {
   // Keep totality black from second to third contact, with a soft approach.
   const blackout = kind === "total" ? 1 - skyEase((t - inner) / .14) : 0;
   return {phase, amount, x: Math.sign(phase) * x, y: offset, ratio, kind, blackout};
+}
+
+// Keep the shower fixed on the dial until its rainbow passes. Near sunset
+// keep the last rainbow in daylight, including when daylight spans midnight.
+function demoRainbowMinute(band, t) {
+  const rise = band.missing ? 0 : band.rise * 1440;
+  const duration = band.missing ? 1440 : (band.set * 1440 - rise + 1440) % 1440;
+  const elapsed = (t - rise + 1440) % 1440;
+  const first = Math.ceil(rise / 60) * 60 + 120;
+  const next = first + 180 * Math.max(0, Math.floor((rise + elapsed - first) / 180) + 1);
+  return Math.min(next, Math.max(rise, Math.ceil(rise + duration) - 1)) % 1440;
 }

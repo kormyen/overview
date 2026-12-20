@@ -1,6 +1,7 @@
 "use strict";
 
 const HOUR_MS = 3600000;
+const WAVE_BLEND_HOURS = 2;
 const WEATHER_FIELDS = [
   "wind_speed_10m",
   "wind_direction_10m",
@@ -51,6 +52,15 @@ function forecastHour(rows, i) {
     rain: end?.rain == null && end?.showers == null ? null : (end.rain || 0) + (end.showers || 0),
     snow: end?.snow ?? null
   };
+}
+
+// Illustrative Auckland tide, anchored near the sample's first high water.
+// Absolute time keeps the cycle continuous at midnight and across DST.
+function demoSeaLevel(time) {
+  const hours = (time - Date.UTC(2026, 11, 19, 14, 30)) / HOUR_MS;
+  const phase = 2 * Math.PI * hours;
+  return 1.15 * Math.cos(phase / 12.42) - .25 * Math.cos(phase / 12)
+    + .08 * Math.cos(phase / 24);
 }
 
 function marineRows({hourly, latitude, longitude}, lat, lon) {
@@ -154,11 +164,11 @@ class SkyFeed {
   }
 
   saved(now) {
-    return !!this.data && (this.failed || this.restored || now >= this.expires);
+    return this.usable(now) && (this.failed || this.restored);
   }
 
   usable(now) {
-    return !!this.data && (now < this.expires || this.failed || this.restored);
+    return !!this.data && now < this.expires;
   }
 
   update(url, parse, interval, now) {
@@ -275,6 +285,7 @@ class SkyForecast {
         ?.then(refresh);
     }
     this.demo = enabled && !allow;
+    this.city = allow && lat === AUCKLAND.lat && lon === AUCKLAND.lon;
     this.status = !enabled
       ? "Forecast off."
       : !allow
@@ -288,11 +299,10 @@ class SkyForecast {
             : "";
   }
 
-  waves(clock, now) {
-    const rows = this.marine.data;
-    if (!rows?.length || !this.marine.usable(now)) return null;
+  waves(clock, now, rows = this.marine.usable(now) ? this.marine.data : null) {
+    if (!rows?.length) return null;
     // Cache the two occurrences of each notch around the selected time.
-    // Blend each passed notch into its next occurrence over one hour.
+    // Use the same transition width as the continuous tide contour.
     const time = +clock.currentDate;
     const key = [Math.floor(time / HOUR_MS), clock.zone].join("/");
     if (this.waveKey !== key || this.waveRows !== rows) {
@@ -301,7 +311,7 @@ class SkyForecast {
       this.wavePairs = Array.from({length: 24}, () => ({}));
       for (const row of rows) {
         const delta = row.time - time;
-        if (delta < -2 * HOUR_MS || delta > 25 * HOUR_MS) continue;
+        if (delta < -WAVE_BLEND_HOURS * HOUR_MS || delta > 25 * HOUR_MS) continue;
         const h = wallTime(new Date(row.time), clock.zone).getUTCHours();
         if (delta <= 0) this.wavePairs[h].past = row;
         else this.wavePairs[h].future ??= row;
@@ -311,8 +321,8 @@ class SkyForecast {
       if (!past && !future) return null;
       const age = (time - (past?.time ?? future.time - DAY_MS)) / HOUR_MS;
       if (age <= 0) return past ?? null;
-      if (age >= 1) return future ?? null;
-      const f = skyEase(age);
+      if (age >= WAVE_BLEND_HOURS) return future ?? null;
+      const f = skyEase(age / WAVE_BLEND_HOURS);
       if (past?.height == null || future?.height == null) {
         const height = past?.height ?? future?.height;
         if (height == null) return null;
@@ -329,16 +339,13 @@ class SkyForecast {
   sampleWeather(clock, lat, lon) {
     const key = [clock.day, clock.zone, lat, lon].join("/");
     if (this.sample?.key === key) return this.sample.rows;
-    const wind = EXAMPLE_WINDS[0];
+
     const rows = Array.from({length: 58}, (_, i) => {
       const time = Math.floor(clock.noon / HOUR_MS + i - 16) * HOUR_MS;
       const h = wallTime(new Date(time), clock.zone).getUTCHours();
-      const [from, speed] = wind[h];
-      const light = Math.max(0, Math.sin(SunCalc.getPosition(new Date(time), lat, lon).altitude));
-      const rain = [0.3, 1.8, 0.6][h - 15] ?? 0;
-      return {time, from, speed, gust: speed * 1.35, uv: 8 * light ** 2,
-        temperature: 15 + 8 * light, cloud: rain ? 85 : 32, rain, showers: 0,
-        code: rain ? 61 : 2, snow: 0, simulated: true};
+      const sample = AUCKLAND_SAMPLE[h];
+      const daylight = SunCalc.getPosition(new Date(time - HOUR_MS / 2), lat, lon).altitude > 0;
+      return {...sample, time, seaLevel: demoSeaLevel(time), uv: daylight ? sample.uv : 0, simulated: true};
     });
     this.sample = {key, rows};
     return rows;
@@ -348,7 +355,8 @@ class SkyForecast {
   // retain the original timestamps and never receive simulated events.
   displayWeather(clock, now, lat, lon) {
     const rows = this.weather.data;
-    if (!rows && (this.demo || this.weather.failed)) return this.sampleWeather(clock, lat, lon);
+    if (rows ? !this.weather.usable(now) : this.city || this.demo || this.weather.failed)
+      return this.sampleWeather(clock, lat, lon);
     const time = +clock.currentDate;
     if (!rows?.length || (time >= rows[0].time && time <= rows.at(-1).time)) return rows;
     const cycle = 24 * Math.floor(rows.length / 24);

@@ -710,12 +710,12 @@ test("wave contour rolls through local midnight and reverses without a daily res
   const at = ms => forecast.waves(clockAt(ctx, new Date(midnight + ms).toISOString(), "Pacific/Auckland"), 0);
   const before = at(-1), during = at(0), after = at(1);
   assert.equal(during[20].height, 3);
-  assert.equal(during[23].height, 3);
+  assert.equal(during[23].height, 2);
   assert.equal(during[0].height, 3);
-  assert.equal(ctx.waveHeightAt(during, 23.5), 3);
+  assert.equal(ctx.waveHeightAt(during, 23.5), 2.5);
   for (let i = 0; i < 24; i++)
     assert.ok(Math.abs(before[i].height - after[i].height) < .000001);
-  assert.equal(at(-hour / 2)[23].height, 2);
+  assert.equal(at(-hour / 2)[23].height, 1.3125);
   assert.equal(at(-hour)[23].height, 1);
   assert.deepEqual(at(-1), before);
   assert.equal(at(-2 * hour)[20].height, 3);
@@ -1027,8 +1027,9 @@ test("tide rolls forward immediately behind the marker without changing the sele
   const point = age => ctx.rollingHeight(at, hour * (1 + age), 1 - age / 24);
   assert.equal(point(0), -.5);
   assert.ok(point(.1) > -.5);
-  assert.ok(Math.abs(point(.5) - .5) < 1e-9);
-  assert.equal(point(1), 1.5);
+  assert.ok(Math.abs(point(.5) + .1875) < 1e-9);
+  assert.ok(Math.abs(point(1) - .5) < 1e-9);
+  assert.equal(point(2), 1.5);
   const time = hour * 1.5;
   assert.equal(ctx.rollingHeight(at, time, 0), ctx.rollingHeight(at, time, 1));
   const scene = {marineRows: rows, waves: Array(24).fill({height: 2, seaLevel: .5}), t: 90};
@@ -1105,7 +1106,7 @@ test("saved feeds survive reload and failures, but never cross locations or disa
   const offline = new ctx.SkyFeed("weather");
   await offline.update("here", parse, 100, 500);
   assert.equal(offline.data.height, 1.2);
-  assert.ok(offline.failed && offline.saved(500));
+  assert.ok(offline.failed && !offline.saved(500) && !offline.usable(500));
   await offline.update("elsewhere", parse, 100, 510);
   assert.equal(offline.data, null);
   offline.update(null);
@@ -1130,4 +1131,89 @@ test("a failed first forecast shows sample weather without creating forecast eve
   assert.ok(scene.hours.every(row => Number.isFinite(row.temperature)));
   assert.equal(forecast.weather.data, undefined);
   assert.equal(ctx.forecastTimeline(forecast, +clock.currentDate, 0, 0, 0).length, 0);
+});
+
+test("central Auckland uses a labelled weather and sea demo after saved data expires", () => {
+  const ctx = load();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/settings/globals.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/data/weather/timeline.js"), "utf8"), ctx);
+  ctx.globals = new ctx.Globals();
+  ctx.settings = {sky:{value:true}, forecast:{value:true}, weather:{value:true}, waves:{value:true},
+    geolocation:{value:false}, shareLocation:{value:false}, events:{value:false}};
+  const forecast = new ctx.SkyForecast();
+  const clock = clockAt(ctx, "2026-12-20T01:00Z", "Pacific/Auckland");
+  const events = new ctx.SkyEvents();
+  const scene = now => events.current(clock, -36.85, 174.76, [,,, {rise:.25,set:.75}], forecast, now);
+  for (const feed of [forecast.weather, forecast.marine]) feed.update = url => {feed.url = url;};
+  forecast.update(ctx.globals.DEFAULT_LATITUDE, ctx.globals.DEFAULT_LONGITUDE, 0);
+  for (const feed of [forecast.weather, forecast.marine]) {
+    assert.match(feed.url, /latitude=-36\.85&longitude=174\.76/);
+    feed.data = Array.from({length: 49}, (_, i) => ({
+      time: +clock.currentDate + (i - 16) * 3600000, code: 95, temperature: -20, height: 9
+    }));
+    feed.restored = true;
+    feed.expires = 3 * 3600000;
+  }
+  const fresh = scene(forecast.weather.expires - 1);
+  assert.ok(fresh.saved && !fresh.simulated);
+  assert.equal(fresh.temperature, -20);
+  const demo = scene(forecast.weather.expires);
+  assert.ok(!demo.saved && demo.simulated);
+  assert.ok(demo.temperature > 0);
+  assert.ok(demo.waves.every(row => row.height < 9 && Number.isFinite(row.seaLevel)));
+  assert.ok(demo.hours.every(row => row.simulated));
+  assert.equal(ctx.forecastTimeline(forecast, +clock.currentDate, -36.85, 174.76, forecast.weather.expires).length, 0);
+});
+
+test("daytime demo keeps a shower and rainbow on the dial without changing live weather", () => {
+  const ctx = load(), forecast = new ctx.SkyForecast(), events = new ctx.SkyEvents();
+  ctx.settings = {weather:{value:true}, events:{value:true}, waves:{value:true}};
+  events.eclipse = () => null;
+  forecast.weather.failed = true;
+  const band = {rise:.25, set:.75};
+  const scene = minute => events.current(clockAt(ctx, new Date(Date.UTC(2026,11,20,0,minute)).toISOString()),
+    0, 0, [,,,band], forecast, 0);
+  for (let m = 360; m < 1080; m += 7) {
+    const {layers, rainbowStrength} = scene(m);
+    const [bow] = layers.rainbows;
+    assert.ok(bow >= m && bow < 1080 && bow <= m + 180);
+    assert.ok(rainbowStrength[0] > 0);
+    assert.ok(layers.rain.some(([lo, hi, amount]) => lo < bow && hi >= bow && amount >= 2.5));
+  }
+  assert.equal(scene(1080).layers.rainbows.length, 0);
+  assert.equal(ctx.demoRainbowMinute({rise:.875, set:.125}, 1430), 120);
+  ctx.settings.events.value = false;
+  assert.equal(scene(450).layers.rainbows.length, 0);
+  ctx.settings.events.value = true;
+  forecast.weather.failed = false;
+  forecast.weather.expires = 100;
+  forecast.weather.data = Array.from({length:25}, (_, i) => ({time: Date.UTC(2026,11,20,i), rain:0}));
+  forecast.marine.url = "offline";
+  forecast.marine.failed = true;
+  const live = scene(450);
+  assert.ok(live.simulated);
+  assert.equal(live.layers.rain.length, 0);
+  assert.equal(live.layers.rainbows.length, 0);
+});
+
+test("demo tide advances across days and yields to marine coverage", () => {
+  const ctx = load(), forecast = new ctx.SkyForecast(), events = new ctx.SkyEvents();
+  ctx.settings = {weather:{value:true}, events:{value:false}, waves:{value:true}};
+  forecast.demo = true;
+  const start = Date.UTC(2026,11,20,11), hour = 3600000;
+  const scene = h => events.current(clockAt(ctx, new Date(start + h * hour).toISOString(), "Pacific/Auckland"),
+    -36.85, 174.76, [,,, {rise:.25,set:.75}], forecast, 0);
+  const before = scene(-1), after = scene(0);
+  const level = (s, h) => s.marineRows.find(row => row.time === start + h * hour).seaLevel;
+  assert.ok(after.simulated && after.waves.every(row => Number.isFinite(row.seaLevel)));
+  assert.equal(level(before, 0), level(after, 0));
+  assert.notEqual(level(after, 0), level(after, 24));
+  assert.ok(level(after, 4) - level(after, 10) > 1);
+  forecast.marine.expires = 100;
+  forecast.marine.data = Array.from({length:48}, (_, i) => ({time:start + i * hour, height:1, seaLevel:2}));
+  assert.equal(scene(3).marineRows, forecast.marine.data);
+  assert.equal(level(scene(72), 72), ctx.demoSeaLevel(start + 72 * hour));
+  assert.equal(scene(3).marineRows, forecast.marine.data);
+  forecast.marine.data = [];
+  assert.equal(scene(3).waves, null);
 });
