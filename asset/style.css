@@ -44,24 +44,13 @@ input[type="text"], input[type="password"], textarea {
 #overview { touch-action: none; cursor: grab; }
 #overview:active { cursor: grabbing; }
 .overview-settings-container {
-  position: fixed;
-  z-index: 2;
-  box-sizing: border-box;
-  right: 10px;
-  top: calc(var(--settings-top) + 52px);
-  bottom: var(--footer-bottom);
-  width: min(400px, 100% - 20px);
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
-  flex-direction: column;
-  padding: 8px;
   gap: 6px;
-  background: #07172ad9;
-  border: 1px solid #ffffff30;
-  border-radius: 20px;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  color: white;
+  margin-top: 10px;
+  background: transparent;
   color-scheme: dark;
 }
 .overview-settings-container * {
@@ -172,8 +161,7 @@ input:focus-visible + .overview-slider { outline: 2px solid white; outline-offse
 #settingsToggle { opacity: calc(.6 * var(--controls-opacity, 1)); }
 #weatherInfo small { opacity: .6; }
 #settingsToggle svg, #settingsToggle svg *, #travel > div { background: transparent; }
-#settingsToggle[aria-expanded=true] svg { display: none; }
-#settingsToggle[aria-expanded=true]::before { content: "\00d7"; font-size: 26px; }
+#settingsToggle[aria-expanded=true] { visibility: hidden; }
 #travel, #travel * {
   background: transparent;
   font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", system-ui, sans-serif;
@@ -181,6 +169,7 @@ input:focus-visible + .overview-slider { outline: 2px solid white; outline-offse
   font-variant-numeric: tabular-nums;
   overflow: visible;
 }
+#travel.concealed { visibility: hidden; }
 #travel {
   opacity: var(--controls-opacity, 1);
   position: fixed;
@@ -202,7 +191,7 @@ input:focus-visible + .overview-slider { outline: 2px solid white; outline-offse
   --time-size: clamp(35px, min(13.8vw, 7.4vh), 76px);
   --date-size: calc(var(--time-size) * .36);
   top: auto;
-  bottom: calc(var(--footer-bottom) + clamp(2px, 8vh - 12vw, 5vh));
+  bottom: calc(var(--footer-bottom) + clamp(min(2.5vh, 32px), 8vh - 12vw, 5vh));
   transform: translateX(-50%);
   width: min(94%, 390px);
 }
@@ -408,9 +397,6 @@ body:is(.dragging, .ruler-fading) #playback > button { opacity: 0; pointer-event
   #simulated::after { display: none; }
 }
 :focus-visible { outline: 2px solid var(--color-primary); outline-offset: -3px; }
-@media (max-width: 700px) {
-  .overview-settings-container { width: calc(100% - 20px); }
-}
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
@@ -435,9 +421,9 @@ body:is(.dragging, .ruler-fading) #playback > button { opacity: 0; pointer-event
 .overview-button input[type=range] { max-width: 50%; accent-color: #9ed8cb; }
 .overview-button option { color: var(--color-highlight); }
 
-#timeline * { background: transparent; }
-#timeline::backdrop { background: #03142666; backdrop-filter: blur(9px); }
-#timeline {
+#timeline *, .clock-card header, .clock-card header * { background: transparent; }
+.clock-card::backdrop { background: #03142666; backdrop-filter: blur(9px); }
+.clock-card {
   box-sizing: border-box;
   width: min(440px, 92vw);
   max-height: 84dvh;
@@ -448,18 +434,18 @@ body:is(.dragging, .ruler-fading) #playback > button { opacity: 0; pointer-event
   border-radius: 24px;
   box-shadow: 0 16px 60px #03132642;
 }
-#timeline[open] { display: flex; flex-direction: column; }
-#timeline * { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
-#timeline header, #timelineRows button {
+.clock-card[open] { display: flex; flex-direction: column; }
+.clock-card * { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+.clock-card header, #timelineRows button {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 6px;
 }
-#timeline header, #timeline p, #timeline footer { flex-shrink: 0; }
-#timeline h2 { margin: 0; font-weight: 300; font-size: 26px; }
-#timeline button { border: 0; color: inherit; cursor: pointer; }
-#closeTimeline { width: 44px; height: 44px; font-size: 26px; border-radius: 50%; }
+.clock-card header, #timeline p, #timeline footer { flex-shrink: 0; }
+.clock-card h2 { margin: 0; font-weight: 300; font-size: 26px; }
+.clock-card header button, #timeline button { border: 0; color: inherit; cursor: pointer; }
+.clock-card header button { width: 44px; height: 44px; font-size: 26px; border-radius: 50%; }
 #timeline p, #timeline small, #timeline footer { color: #bbd0e3; font-size: 11px; }
 #timeline p { margin: 2px 0 15px; }
 #timelineRows { overflow-y: auto; overscroll-behavior: contain; }
@@ -472,8 +458,8 @@ body:is(.dragging, .ruler-fading) #playback > button { opacity: 0; pointer-event
 }
 #timeline time { flex-shrink: 0; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
 #timeline small { display: block; margin-top: 4px; }
-#timeline button:hover { background: #ffffff0a; }
-#timeline button:focus-visible, #timelineToggle:focus-visible { outline: 2px solid #ffc779; outline-offset: -2px; }
+.clock-card header button:hover, #timeline button:hover { background: #ffffff0a; }
+.clock-card button:focus-visible, #timelineToggle:focus-visible { outline: 2px solid #ffc779; outline-offset: -2px; }
 #timeline footer { border-top: 1px solid #ffffff1c; padding-top: 14px; line-height: 1.5; }
 
 body:is(.dragging, .ruler-fading) #settingsToggle { display: none; }

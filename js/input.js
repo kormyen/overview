@@ -173,13 +173,11 @@ function Input(view) {
   function toggleSettings() {
     if (view.debug?.active) view.debug.setOpen(false);
     stop();
-    document.activeElement.blur();
     window.dispatchEvent(new CustomEvent("settingsToggled"));
     const open = state.mode === globals.MODE_SETTINGS;
     toggle.setAttribute("aria-expanded", open);
     toggle.setAttribute("aria-label", open ? "Close settings" : "Settings");
     settings.update();
-    toggle.blur();
     view.refresh();
   }
 
@@ -198,6 +196,11 @@ function Input(view) {
   }
 
   toggle.addEventListener("click", toggleSettings);
+  document.getElementById("closeSettings").onclick = toggleSettings;
+  document.getElementById("settingsDialog").addEventListener("cancel", event => {
+    event.preventDefault();
+    toggleSettings();
+  });
   let pillDragged = false;
   simulated.onclick = event => {
     if (pillDragged && event.detail) return;
@@ -222,7 +225,7 @@ function Input(view) {
   now.addEventListener("click", reset);
   canvas.addEventListener("dblclick", () => { if (!view.debug?.active) reset(); });
   window.addEventListener("keydown", event => {
-    if (event.repeat || timeline.open) return;
+    if (event.repeat || timeline.open || settings.dialog?.open) return;
     if (view.debug?.active) {
       if (event.key === "Escape") view.debug.setOpen(false);
       if (event.key === "ArrowLeft") view.debug.step(-1);
@@ -527,9 +530,11 @@ function Input(view) {
     }
     const inactive = dismissed && !showSettings;
     if (travel.inert !== inactive) toggle.inert = travel.inert = inactive;
-    travel.hidden = showSettings || (dismissed && !controlsFade);
+    // Keep both readouts in layout so rotation can fit the dial while they are invisible.
+    const concealed = showSettings || (dismissed && !controlsFade);
+    travel.classList.toggle("concealed", concealed);
     now.disabled = !clock.offset && !jump;
-    if (travel.hidden) {
+    if (concealed) {
       rulerBox = null;
       return;
     }

@@ -21,10 +21,9 @@ function Overview() {
   const earth = new DrawEarth(shared, .25, 2, .02, .01, .005);
   const lunar = new DrawMoon(shared);
   const water = new DrawTide(shared);
-  let width, height, ratio, available, input, timer, frame;
+  let width, height, ratio, input, timer, frame;
 
   // Measure only on layout changes. Keep the dial steady while the UI fades.
-  const travel = document.getElementById("travel");
   const when = document.getElementById("when");
   const conditions = document.getElementById("conditions");
   let layoutDirty = true, dialLimit = Infinity, rulerCenter;
@@ -36,7 +35,7 @@ function Overview() {
   observer.observe(conditions);
 
   function fitDial(showControls) {
-    if (layoutDirty && !travel.hidden) {
+    if (layoutDirty) {
       const time = when.getBoundingClientRect();
       const weather = conditions.getBoundingClientRect();
       rulerCenter = time.left + time.width / 2;
@@ -47,7 +46,7 @@ function Overview() {
       dialLimit = Math.max(1, (clearance - Math.min(24, height * .025)) / .46);
       layoutDirty = false;
     }
-    const size = Math.min(available, height, showControls ? dialLimit : Infinity);
+    const size = Math.min(width, height, showControls ? dialLimit : Infinity);
     if (shared.size?.height !== size) {
       shared.setSize({height: size});
       earth.lineWidth = Math.max(1, size / 512);
@@ -62,13 +61,9 @@ function Overview() {
     // the canvas on brief pauses between pointer samples or direction changes.
     if (devicePixelRatio > 2 && Math.abs(clock.travelRate) > 3600) restoreAt = timestamp + 180;
     const scale = timestamp < restoreAt ? Math.min(2, devicePixelRatio) : devicePixelRatio;
-    const panel = state.mode === globals.MODE_SETTINGS && innerWidth > 700 ? innerWidth - settings.container.offsetLeft : 0;
-    const space = window.innerWidth - panel || window.innerWidth;
-    if (width === innerWidth && height === innerHeight && ratio === scale && available === space) return;
-    if (width !== innerWidth || height !== innerHeight) rulerCenter = undefined;
+    if (width === innerWidth && height === innerHeight && ratio === scale) return;
     width = innerWidth;
     height = innerHeight;
-    available = space;
     ratio = scale;
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
@@ -106,7 +101,7 @@ function Overview() {
     if (settings.tideStatus.textContent !== status) settings.tideStatus.textContent = status;
     resize(timestamp);
     ctx.clearRect(0, 0, width, height);
-    const x = available / 2, y = height / 2;
+    const x = width / 2, y = height / 2;
     const orbit = settings.earthRotate.value ?
       -360 * (clock.currentDaysIntoYear - 1 + clock.currentDayPercentage) / clock.currentYearsTotalDays : 0;
     const rotation = orbit + (settings.midnightTop.value ? 0 : 180);
@@ -122,7 +117,7 @@ function Overview() {
       if (settings.weatherStatus.textContent !== message) settings.weatherStatus.textContent = message;
     }
     input.readout(clock, series, scene);
-    const size = fitDial(!editing && !debug.active);
+    const size = fitDial(!debug.active);
     this.dial = {x, y, height, rulerCenter: width > height && !debug.active ? rulerCenter : x,
       deadZone: size * .07,
       swipeTop: y + size * (modern ? 202 / SKY_SIZE : .46)};

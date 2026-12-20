@@ -20,6 +20,8 @@ function Settings()
   this.setup = function(container)
   {
     this.container = container;
+    this.dialog = document.getElementById("settingsDialog");
+    const title = document.getElementById("settingsTitle");
     const parent = document.createElement("div");
     const weatherPage = document.createElement("section");
     parent.className = weatherPage.className = "settings-page";
@@ -27,9 +29,6 @@ function Settings()
     weatherPage.setAttribute("aria-label", "Weather and location");
     weatherPage.hidden = true;
     container.append(parent, weatherPage);
-
-    let titleSettings = new ElementH1();
-    titleSettings.setup(parent, "Settings");
 
     const option = (name, label, initial = true, page = parent) => {
       const box = this[name] = new ElementCheckbox();
@@ -43,7 +42,8 @@ function Settings()
       parent.hidden = open;
       weatherPage.hidden = !open;
       container.scrollTop = 0;
-      if (container.style.display === "flex")
+      title.textContent = open ? "Weather and location" : "Settings";
+      if (this.dialog.open)
         (open ? back : weatherButton).button.focus({preventScroll: true});
     };
     weatherButton.setup(parent, "Weather and location", () => this.showWeatherPage(true));
@@ -51,7 +51,6 @@ function Settings()
     back.setup(weatherPage, "Settings", () => this.showWeatherPage(false));
     back.button.classList.add("settings-back");
     back.button.setAttribute("aria-label", "Back to Settings");
-    new ElementH1().setup(weatherPage, "Weather and location");
     new ElementLabel().setup(weatherPage, "The clock starts in central Auckland with live weather. For another location, set your coordinates and time zone and enable forecasts for custom coordinates. No key required.");
 
     const labs = new ElementButton();
@@ -290,12 +289,12 @@ function Settings()
 
   this.hideSettings = function()
   {
-    this.container.style.display = "none";
+    this.dialog.close();
     this.showWeatherPage(false);
   }
   this.showSettings = function()
   {
-    this.container.style.display = "flex";
+    if (!this.dialog.open) this.dialog.showModal();
     
     for (const field of [this.timeHand, this.earthRotate, this.midnightTop, this.minimalMarks]) {
       if (this.timeOfDay.value && !(this.sky.value && field === this.timeHand)) field.show();

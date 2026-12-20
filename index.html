@@ -64,10 +64,12 @@
   <script src="js/overview.js"></script>
 </head>
 <body>  
-  <div class="overview-settings-container" id="settingsContainer">
-  </div>
+  <dialog class="clock-card" id="settingsDialog" aria-labelledby="settingsTitle">
+    <header><h2 id="settingsTitle">Settings</h2><button id="closeSettings" aria-label="Close settings" autofocus>×</button></header>
+    <div class="overview-settings-container" id="settingsContainer"></div>
+  </dialog>
 
-  <button id="settingsToggle" aria-label="Settings" aria-controls="settingsContainer" aria-expanded="false">
+  <button id="settingsToggle" aria-label="Settings" aria-controls="settingsDialog" aria-haspopup="dialog" aria-expanded="false">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
       <path d="M3 7h5m4 0h9M3 17h9m4 0h5"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="17" r="2"/>
     </svg>
@@ -89,14 +91,14 @@
     </div>
     <button id="extremePreview" hidden>Full preview</button>
   </section>
-  <dialog id="timeline" aria-labelledby="timelineTitle">
+  <dialog class="clock-card" id="timeline" aria-labelledby="timelineTitle">
     <header><h2 id="timelineTitle">Timeline</h2><button id="closeTimeline" aria-label="Close timeline" autofocus>×</button></header>
     <p id="timelineLocation"></p>
     <div id="timelineRows"></div>
     <footer>Next 5 years · Weather events depend on forecast coverage.</footer>
   </dialog>
   <button id="exitPreview" hidden></button>
-  <div id="travel" hidden>
+  <div id="travel" class="concealed">
     <div id="when">
       <time id="clockTime"></time>
       <div id="clockDate"></div>
