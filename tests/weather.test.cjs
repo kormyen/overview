@@ -1229,3 +1229,14 @@ test("the glow starts at sunrise and fades last at sunset", () => {
   assert.deepEqual(at(1068), [1, 1, 1]);
   assert.deepEqual(at(1092), [0, 0, 0]);
 });
+
+test("rainbow windows select the brightest rainy hour and allow a weaker clearing", () => {
+  const {rainbowWindows} = load();
+  const row = (hour, directSun, rain = 1, cloud = 90) =>
+    ({time: Date.UTC(2026, 2, 20, hour), directSun, rain, cloud});
+  const peaks = rainbowWindows([row(7, 120), row(8, 190), row(12, 700)], 0, 0);
+  assert.equal(peaks.length, 1);
+  assert.equal(peaks[0].directSun, 190);
+  assert.equal(rainbowWindows([row(7, 60, 1, 50), row(8, 300, 0)], 0, 0).length, 1);
+  assert.equal(rainbowWindows([row(7, 20, 1, 50), row(8, 300, 0)], 0, 0).length, 0);
+});

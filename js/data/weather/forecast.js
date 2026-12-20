@@ -402,8 +402,8 @@ class SkyForecast {
       this.rainbowKey = key;
       this.rainbowRows = rows;
       this.rainbowTimes = [];
-      for (const [i, row] of rows.entries()) {
-        if (Math.abs(row.time - clock.noon) > 14 * HOUR_MS || !possibleRainbow(row, rows[i + 1], lat, lon)) continue;
+      for (const row of rainbowWindows(rows, lat, lon)) {
+        if (Math.abs(row.time - clock.noon) > 14 * HOUR_MS) continue;
         const wall = wallTime(new Date(row.time), clock.zone);
         if (Math.floor(+wall / DAY_MS) === clock.day)
           this.rainbowTimes.push({time: row.time, minute: wall.getUTCHours() * 60 + wall.getUTCMinutes()});
@@ -458,12 +458,27 @@ function upcomingWind(rows, time, zone) {
   return wind;
 }
 
-// A short opportunity after rain, not an observation. Rain totals end at row.time.
-function possibleRainbow(row, next, lat, lon) {
-  if (!row || !next || row.cloud == null || row.cloud > 65 || row.code >= 95 ||
-      !((row.rain || 0) + (row.showers || 0) > 0) ||
-      (next.rain == null && next.showers == null) || next.rain > 0 || next.showers > 0 ||
-      next.snow > 0 || next.time - row.time !== HOUR_MS) return false;
-  const elevation = SunCalc.getPosition(new Date(row.time), lat, lon).altitude * 180 / Math.PI;
-  return elevation > 0 && elevation < 42;
+// Rain and direct normal irradiance cover the hour ending at row.time.
+// These thresholds are display estimates, not observations of a rainbow.
+function rainbowWindows(rows, lat, lon) {
+  const peaks = [];
+  let last;
+  for (const [i, row] of rows.entries()) {
+    if (!(hourlyRain(row) > 0) || row.code >= 95 || row.snow > 0) continue;
+    const elevation = SunCalc.getPosition(new Date(row.time), lat, lon).altitude * 180 / Math.PI;
+    if (elevation <= 0 || elevation >= 42) continue;
+    const clears = [1, 2].some(hours => {
+      const next = rows[i + hours];
+      return next?.time === row.time + hours * HOUR_MS && hourlyRain(next) === 0 &&
+        !(next.snow > 0) && !(next.code >= 95);
+    });
+    // Strong direct sunlight can reach a shower even under extensive cloud.
+    // Accept weaker sunlight for a clearing, or use cloud cover if the feed lacks irradiance.
+    const clearing = clears && row.cloud != null && row.cloud <= 65;
+    if (row.directSun == null ? !clearing : row.directSun < (clearing ? 50 : 100)) continue;
+    if (row.time - last !== HOUR_MS) peaks.push(row);
+    else if (row.directSun > (peaks.at(-1).directSun ?? 0)) peaks[peaks.length - 1] = row;
+    last = row.time;
+  }
+  return peaks;
 }

@@ -2,7 +2,7 @@
 
 // Leave room outside the hour marks for the wave contour.
 const SKY_SIZE = 550;
-const SKY_TRACK_RADIUS = 151;
+const SKY_TRACK_RADIUS = 145;
 
 // Reuse a soft streak instead of blurring every drop on every frame.
 let glintTexture;
@@ -366,20 +366,29 @@ class RainbowFold {
 
 // Draw separately so the time marker can fade each rainbow independently
 // without invalidating the cached forecast or waiting for a weather crossfade.
-function drawRainbow(c, width, height, angle, opacity, seconds, glow, dot, opening = 1) {
+let rainbowLayer;
+function drawRainbow(target, width, height, angle, opacity, seconds, glow, dot, opening = 1) {
   if (opacity <= 0) return;
-  c.save();
-  const pi = Math.PI;
-  c.rotate(angle);
-  c.translate(SKY_TRACK_RADIUS, 0);
-  // Fold every band and its glints together around the fixed event ray.
-  c.scale(1, .015 + .985 * skyEase(opening));
   const reach = Math.min(width / Math.abs(Math.cos(angle)), height / Math.abs(Math.sin(angle))) / 2 - SKY_TRACK_RADIUS;
+  if (reach <= 0) return;
+  // Apply one fade to the combined bands, bloom and sparkles. Keep the
+  // mask off the main canvas so it cannot erase the sky or tide.
+  rainbowLayer ??= document.createElement("canvas");
+  const c = rainbowLayer.getContext("2d");
+  const scale = Math.min(2, 1536 / (reach + 42));
+  const w = Math.ceil((reach + 42) * scale / 64) * 64;
+  if (rainbowLayer.width !== w) rainbowLayer.width = w;
+  if (rainbowLayer.height !== 960) rainbowLayer.height = 960;
+  c.clearRect(0, 0, w, 960);
+  c.save();
+  c.translate(42 * scale, 480);
+  c.scale(scale, scale);
+  const pi = Math.PI;
   // Start the spectrum just behind the rim. Its axis stays on the event minute.
   const colors = ["174,103,255", "52,126,255", "25,246,255", "84,255,172", "255,249,94", "255,171,64", "255,80,126"];
   const spread = Math.min(1, 190 / reach);
   const core = .25;
-  const length = Math.hypot(width, height);
+  const length = 480;
   // Shift the inner colour bands while keeping the rainbow centred on its time.
   const shimmer = seconds != null ? .28 * Math.sin(seconds * .83 + angle) : 0;
   const bandAngle = (i, half) => (i - 3 + shimmer) * half / 4.6;
@@ -391,7 +400,7 @@ function drawRainbow(c, width, height, angle, opacity, seconds, glow, dot, openi
     spectrum.addColorStop(.5 + half, `rgba(${colors.at(-1)},0)`);
     c.fillStyle = spectrum;
     c.globalAlpha = opacity * alpha * (1 - Math.abs(shimmer) * .32);
-    c.fillRect(0, -length / 2, length, length);
+    c.fillRect(0, -length / 2, reach, length);
   }
   c.globalAlpha = opacity;
   c.globalCompositeOperation = "screen";
@@ -399,11 +408,11 @@ function drawRainbow(c, width, height, angle, opacity, seconds, glow, dot, openi
   const halo = Math.min(190, reach);
   for (const f of [.3, .56, .82, 1]) {
     const radius = halo * f;
-    glow(reach * f, -radius * .26, radius * .9, "38,97,255", .58);
-    glow(reach * f, -radius * .095, radius * .45, "66,228,255", .52);
-    glow(reach * f, radius * .14, radius * .52, "255,159,104", .29);
+    glow(reach * f, -radius * .26, radius * .9, "38,97,255", .58, c);
+    glow(reach * f, -radius * .095, radius * .45, "66,228,255", .52, c);
+    glow(reach * f, radius * .14, radius * .52, "255,159,104", .29, c);
   }
-  glow(reach * .8, halo * .21, halo * .56, "255,114,69", .52);
+  glow(reach * .8, halo * .21, halo * .56, "255,114,69", .52, c);
   // Stable positions with independent pulses keep the facets from flickering.
   const time = seconds ?? 0;
   // Add a narrow luminous centre and a wider halo, both tapered at the dial.
@@ -414,10 +423,10 @@ function drawRainbow(c, width, height, angle, opacity, seconds, glow, dot, openi
   ]) bloom.addColorStop(.5 + Math.atan(offset * spread) / (2 * pi), color);
   c.globalAlpha = opacity * (.94 + .06 * Math.sin(time * .89));
   c.fillStyle = bloom;
-  c.fillRect(0, -length / 2, length, length);
+  c.fillRect(0, -length / 2, reach, length);
   c.globalAlpha = opacity;
   const sweep = .53 + .32 * Math.sin(time * .89);
-  glow(reach * sweep, 0, Math.min(70, reach * .36), "122,255,248", .38);
+  glow(reach * sweep, 0, Math.min(70, reach * .36), "122,255,248", .38, c);
   // Keep each facet on a moving stop of the core gradient.
   const facets = [2, 6, 1, 4, 0, 5];
   for (let i = 0; i < facets.length; i++) {
@@ -428,9 +437,9 @@ function drawRainbow(c, width, height, angle, opacity, seconds, glow, dot, openi
     const pulse = (.5 + .5 * Math.cos(time * (1.6 + .24 * (i % 6)) + i * 2.41)) ** 6;
     const brilliance = (.14 + .86 * pulse) * skyEase(f * 5);
     c.globalAlpha = opacity * brilliance;
-    dot(x, y, .45 + pulse * .86, `rgb(${color})`);
+    dot(x, y, .45 + pulse * .86, `rgb(${color})`, c);
     if (pulse < .08) continue;
-    glow(x, y, 13 + 10 * pulse, color, .86);
+    glow(x, y, 13 + 10 * pulse, color, .86, c);
     const r = (3 + i % 7) * pulse;
     c.beginPath();
     for (let k = 0; k < 8; k++) {
@@ -442,10 +451,27 @@ function drawRainbow(c, width, height, angle, opacity, seconds, glow, dot, openi
     c.fill();
   }
   c.globalAlpha = opacity;
-  glow(0, 0, 42, "255,241,203", .65);
-  glow(0, 0, 14, "255,254,236", 1);
-  dot(0, 0, 2.2, "#fffef2");
+  glow(0, 0, 42, "255,241,203", .65, c);
+  glow(0, 0, 14, "255,254,236", 1, c);
+  dot(0, 0, 2.2, "#fffef2", c);
+  const fade = c.createLinearGradient(0, 0, reach, 0);
+  fade.addColorStop(0, "#fff");
+  fade.addColorStop(.45, "rgba(255,255,255,.58)");
+  fade.addColorStop(.85, "rgba(255,255,255,.08)");
+  fade.addColorStop(1, "transparent");
+  c.globalCompositeOperation = "destination-in";
+  c.globalAlpha = 1;
+  c.fillStyle = fade;
+  c.fillRect(-42, -480 / scale, w / scale, 960 / scale);
   c.restore();
+
+  target.save();
+  target.rotate(angle);
+  target.translate(SKY_TRACK_RADIUS, 0);
+  target.scale(1, .015 + .985 * skyEase(opening));
+  target.globalAlpha *= .72;
+  target.drawImage(rainbowLayer, -42, -480 / scale, w / scale, 960 / scale);
+  target.restore();
 }
 
 // Sample each curtain across the screen. The soft field needs much less
