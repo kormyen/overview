@@ -1280,3 +1280,20 @@ test("rainbow windows select the brightest rainy hour and allow a weaker clearin
   assert.equal(rainbowWindows([row(7, 60, 1, 50), row(8, 300, 0)], 0, 0).length, 1);
   assert.equal(rainbowWindows([row(7, 20, 1, 50), row(8, 300, 0)], 0, 0).length, 0);
 });
+
+test("Auckland lunar arc crosses midnight and uses the local calendar date", () => {
+  const ctx = load();
+  const clock = clockAt(ctx, "2026-12-24T13:00Z", "Pacific/Auckland");
+  const {crossings, spans} = ctx.moonWindow(clock, -36.85, 174.76);
+  assert.equal(crossings[0].type, "set");
+  assert.equal(crossings[1].type, "rise");
+  assert.equal(spans.length, 2);
+  assert.equal(spans[0][0], 0);
+  assert.equal(spans[1][1], 1440);
+  for (const {minute, type} of crossings) {
+    const midnight = Date.parse("2026-12-25T00:00:00+13:00");
+    const altitude = delta => ctx.SunCalc.getMoonPosition(new Date(midnight + (minute + delta) * 60000), -36.85, 174.76).altitude;
+    assert.equal(altitude(-10) > 0, type === "set");
+    assert.equal(altitude(10) > 0, type === "rise");
+  }
+});

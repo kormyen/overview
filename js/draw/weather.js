@@ -1010,14 +1010,14 @@ function CloudLayer() {
   }
 
   // Reuse the unlit texture during playback. Source-atop keeps the gaps clear.
-  function illuminate(angle, {intensity, rose, uvGlow = 0}, style) {
+  function illuminate(angle, {intensity, rose, uvGlow = 0, moon = 0}, style) {
     const strength = {gold: .32, silver: .38, broken: .85, veil: .72, cells: .94, mist: .65,
       sunset: .95, front: 0}[style] ?? .72;
     const alpha = intensity * (strength + (1 - strength) * rose);
     const size = Math.min(current.width, current.height) / SKY_SIZE;
     const x = current.width / 2 + SKY_TRACK_RADIUS * size * Math.cos(angle);
     const y = current.height / 2 + SKY_TRACK_RADIUS * size * Math.sin(angle);
-    const next = alpha ? [Math.round(x), Math.round(y), Math.round(alpha * 255), Math.round(rose * 255), Math.round(uvGlow * 255)].join("/") : "off";
+    const next = alpha || moon ? [Math.round(moon * 255), Math.round(x), Math.round(y), Math.round(alpha * 255), Math.round(rose * 255), Math.round(uvGlow * 255)].join("/") : "off";
     if (next === lightKey && fade.progress === 1) return;
     lightKey = fade.progress === 1 ? next : null;
     const ctx = current.getContext("2d");
@@ -1042,6 +1042,20 @@ function CloudLayer() {
     glow.addColorStop(.8, `rgba(235,${mix(237,65)},${mix(224,152)},${rose * .58})`);
     glow.addColorStop(1, "rgba(235,65,152,0)");
     ctx.save();
+    if (moon) {
+      // Tint only the existing cloud texture. Keep the far side in blue shadow.
+      const light = ctx.createRadialGradient(x, y, 0, x, y, 360 * size);
+      light.addColorStop(0, "#ffffff");
+      light.addColorStop(.25, "#e5f3ff");
+      light.addColorStop(.55, "#91b9ed");
+      light.addColorStop(1, "#394e81");
+      ctx.save();
+      ctx.globalCompositeOperation = "source-atop";
+      ctx.globalAlpha = .94 * moon;
+      ctx.fillStyle = light;
+      ctx.fillRect(0, 0, current.width, current.height);
+      ctx.restore();
+    }
     ctx.globalCompositeOperation = "source-atop";
     ctx.globalAlpha = alpha;
     ctx.fillStyle = glow;

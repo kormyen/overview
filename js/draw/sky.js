@@ -308,6 +308,22 @@ function DrawSky(shared) {
       const peak = a(sunlightPeak(band, settings.uv.value && !scene.example ? hours : null));
       const x0 = SKY_TRACK_RADIUS * Math.cos(peak), y0 = SKY_TRACK_RADIUS * Math.sin(peak);
       c.lineCap = "round";
+      // Paint the quieter lunar track first so daylight stays on top.
+      if (scene.moon) {
+        c.save();
+        c.globalAlpha = .38 + .28 * night;
+        for (const [start, end] of scene.moon.spans) {
+          arc(SKY_TRACK_RADIUS, a(start), a(end), "rgba(160,202,255,.13)", 3);
+          arc(SKY_TRACK_RADIUS, a(start), a(end), "rgba(221,239,255,.8)", .85);
+        }
+        for (const {minute, type} of scene.moon.crossings) {
+          const x = SKY_TRACK_RADIUS * Math.cos(a(minute)), y = SKY_TRACK_RADIUS * Math.sin(a(minute));
+          glow(x, y, 12, "165,215,255", .48);
+          dot(x, y, 2.35, "#e3f4ff");
+          if (type === "set") dot(x, y, 1.45, "#273a60");
+        }
+        c.restore();
+      }
       if (!band.missing || day)
         for (const [stroke, blur, opacity, color] of [
           [20, 29, .48, "#ffab40"],
@@ -483,6 +499,10 @@ function DrawSky(shared) {
     background();
     const sunlight = cloudLight(dist, sunBloom * (1 - (weather.tint[4] || 0)));
     sunlight.uvGlow = uvGlow;
+    if (night && scene.moon && depth < 1) {
+      const altitude = SunCalc.getMoonPosition(clock.currentDate, scene.lat, scene.lon).altitude;
+      sunlight.moon = night * illuminated * (1 - depth) * skyEase(altitude / .35);
+    }
     sunlight.rain = rain;
     clouds.update(x * 2, y * 2, scene.cloudLayers || layers, rotation, scene.cloudStyle,
       scene.debug, a(t), sunlight, reduced.matches, scene.cloudStart, scene.cloudFraction, moving,

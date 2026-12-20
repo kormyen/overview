@@ -14,6 +14,35 @@ function meteorWindow(date, latitude, longitude) {
   return Astronomy.Horizon(date, observer, shower.ra, shower.dec).altitude > 0;
 }
 
+// SunCalc returns crossings for a UTC day. Keep only those on the dial's
+// local date, including days with just one crossing or continuous daylight.
+function moonWindow(clock, lat, lon) {
+  const crossings = [];
+  for (const delta of [-1, 0, 1]) {
+    const times = SunCalc.getMoonTimes(new Date((clock.day + delta) * DAY_MS), lat, lon, true);
+    for (const type of ["rise", "set"]) {
+      if (!times[type]) continue;
+      const wall = wallTime(times[type], clock.zone);
+      if (Math.floor(+wall / DAY_MS) === clock.day)
+        crossings.push({type, minute: dayFraction(wall) * 1440});
+    }
+  }
+  crossings.sort((a, b) => a.minute - b.minute);
+  const spans = [];
+  let start = crossings.length
+    ? (crossings[0].type === "set" ? 0 : null)
+    : (SunCalc.getMoonPosition(clock.noon, lat, lon).altitude > .133 * Math.PI / 180 ? 0 : null);
+  for (const {type, minute} of crossings) {
+    if (type === "rise") start = minute;
+    else {
+      if (start != null) spans.push([start, minute]);
+      start = null;
+    }
+  }
+  if (start != null) spans.push([start, 1440]);
+  return {crossings, spans};
+}
+
 class SkyEvents {
   eclipse(clock, lat, lon, phase, day) {
     const date = clock.currentDate;
@@ -51,6 +80,11 @@ class SkyEvents {
       t = clock.currentDayPercentage * 1440;
     const { day } = sunlightAt(band, t);
     const moonPhase = SunCalc.getMoonIllumination(clock.currentDate).phase;
+    const moonKey = [clock.day, clock.zone, lat, lon].join("/");
+    if (this.moonKey !== moonKey) {
+      this.moon = moonWindow(clock, lat, lon);
+      this.moonKey = moonKey;
+    }
     const rows = forecast.displayWeather(clock, now, lat, lon);
     const simulatedWeather = !!rows && rows !== forecast.weather.data;
     let hours = forecast.day(clock, now, rows);
@@ -98,7 +132,7 @@ class SkyEvents {
       ? time < liveSea[0].time || time > liveSea.at(-1).time
       : !liveSea && (simulatedWeather || (marine.url && (forecast.city || marine.failed || !!marine.data))));
     const marineRows = sampleSea ? forecast.sampleWeather(clock, lat, lon) : liveSea;
-    return { band, bands, t, kind, shadow, rainbowStrength, moonPhase, hours, windHours, layers,
+    return { band, bands, t, kind, shadow, rainbowStrength, moonPhase, moon: this.moon, hours, windHours, layers,
       simulated: !!sampleSea || simulatedWeather,
       daily, temperature: instantAt(rows, time, "temperature"),
       visibility: instantAt(rows, time, "visibility"),
