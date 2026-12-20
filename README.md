@@ -1,26 +1,42 @@
 # Overview
 
-A digital [tellurion](https://en.wikipedia.org/wiki/Tellurion).
+A 24-hour weather clock and digital [tellurion](https://en.wikipedia.org/wiki/Tellurion). Follow the Sun and Moon, wind, rain and tides on one dial.
 
-<img src='https://raw.githubusercontent.com/kormyen/overview/master/2026-01-23_23-34.jpg'/>
+[![Overview with a golden Sun, white clouds, light rain and a rainbow](asset/share/overview.jpg)](https://overview-psi.vercel.app/)
 
-## Demo
+[**Open the clock**](https://overview-psi.vercel.app/)
 
-[**Live web version here**](https://overview-psi.vercel.app/)
+## Get started
 
-- Drag around the dial clockwise to move forward or counterclockwise to move back. One full turn moves 24 hours. The starting line and angle arc fade from the start of the drag until they disappear at a half turn. Release to stop.
-- Below the dial, drag right to move forward quickly or left to go back. Drag farther to increase speed. The arrows show direction and the illuminated marks show speed. Return to the starting cross to stop. Release to slow down or touch again to stop.
-- Tap or click for the date, time and upcoming tides. Tap the back or forward control to move 24 hours in one second. With reduced motion, the step is immediate. Play hides the controls and advances one day every 12 seconds. Tap the dial to show the controls during playback. Pause stops accelerated playback. Double-click, press Space or use the **Return to now** arrow on the left to reset.
-- Tap the dial and use **Timeline** to the right of the forward button to see events for the next five years from the displayed time. Select an event to move to its local time. Short jumps take 0.5 to 1 second. Longer jumps take about one second per year.
-- Press Escape or use the top-right button for settings. Choose a time zone to match remote coordinates. The default follows your device.
-- Open **Debug** with the flask at the top left. Select an event for a full-screen preview or compare cloud styles with the arrows. In **Extreme**, select a scene and use the arrows to compare styles. Cyclone has ten eye wall variations. Tornado has five white funnels. Hail has six impact styles. Dust storm uses Amber front. Blizzard uses Blowing snow. Select **Full preview** to hide the menu. The app keeps each selection until you reload. These simulations are not hazard alerts. Turn the dial to change the preview time. One turn is 24 hours. These previews do not change the live forecast.
-- Open **Settings → Weather and location** for coordinates, browser location, time zone, forecasts and the optional Stormglass API key.
-- Open **Settings → Labs** to try events, extreme weather and clouds. Select **Return to clock** to exit a preview.
-- **Minimal hour marks** shows nearby hours and quarter hours for the current hour, sunrise and sunset. Turn it off to show all 96 marks.
-- Open **Settings → Data sources and licences** for forecast providers, sky data and technical notes.
-- Turn on **Monochrome** to show either clock in shades of grey. It is off by default.
+The clock starts in Auckland. You can explore it without an API key. Open **Settings → Weather and location** to use your location or enter coordinates. Select the matching time zone and enable **Forecasts for custom coordinates** for local forecasts. The time zone follows your device by default.
+
+- **Tap the dial** to hide or show the time, date, readings and controls. The time uses four digits, so 1430 means 14:30. The date uses YYYY MM DD. Readings stay visible during a drag if you had them open.
+- **Turn the dial** clockwise to move forward or anticlockwise to go back. One turn moves 24 hours. Release to stop.
+- **Drag below the dial** to move faster. Drag right to advance or left to rewind. Drag farther to increase speed. Release to slow down or touch again to stop.
+- **Back and Forward** move 24 hours in one second. With reduced motion, the change is immediate. Use **Return to now**, double-click the dial or press Space to reset.
+- **Timeline** shows sky events for the next five years from the displayed time. Weather events appear within the forecast period. Select an event to move the clock to its local time.
+- **Settings** opens from the lower right or with Escape. Open **Labs** to try cloud styles, sky events and extreme weather. Turn the preview dial without changing the live clock. Select **Return to clock** to exit. These examples are illustrations only.
+
+## Read the forecast
+
+| Reading | Main value | Small values |
+| --- | --- | --- |
+| Wind | Speed in knots | Gust speed and direction the wind comes from |
+| UV | Current UV index | Daily peak |
+| Temp | Temperature in °C | Daily high and low |
+| Rain | Rain rate in mm/h | |
+| Sea | Significant wave height in metres | Tide height or modelled sea level in metres |
+
+A dash indicates missing data. Turn off **Show high and low temperatures** to keep only the current temperature. Add a [Stormglass](https://stormglass.io/) key in **Weather and location** for local tide heights and the next high and low tide times.
+
+**Saved forecast** means the clock is using data saved on this device. **Simulated** means it is showing example weather or extending an earlier forecast. Select either label to open **Weather and location**. Simulated weather never creates timeline events.
+
+## Display settings
+
+- **Minimal hour marks** shows nearby hours and quarter hours around the current time, sunrise and sunset. Turn it off to show all 96 marks.
+- **Monochrome** shows either clock in shades of grey.
 - Turn off **Weather dial** to use the original clock and its optional **Time Hand**.
-- Add a (free) [Stormglass](https://stormglass.io/) API key for tide heights and times.
+- Open **Data sources and licences** for providers, credits and technical notes.
 
 ## Weather dial
 
@@ -28,21 +44,21 @@ A digital [tellurion](https://en.wikipedia.org/wiki/Tellurion).
 
 The Sun or the phase of the Moon marks the time on a fixed 24-hour dial. Noon is at the top by default. The gold arc runs from sunrise to sunset. The nearest marks show hours and the smaller marks show quarters of an hour. The default glow is 150%.
 
-Each inner ribbon points downwind. As the clock passes an hour, that ribbon turns and changes length to show the next forecast for that hour. Missing forecasts leave a gap. Longer ribbons indicate stronger winds. Weak winds fade out. All hours use the same wind colour. Tap the dial for wind speed in knots with the compass direction it comes from, UV index, hourly rain and wave height in metres. Heavier rain produces more radial glints with longer trails. Most lightning strikes occur near the start and end of a forecast storm. Some strikes occur between them. With animation off, two fixed bolts mark the start and end.
+Each inner ribbon points downwind. As the clock passes an hour, that ribbon turns and changes length to show the next forecast for that hour. Missing forecasts leave a gap. Longer ribbons indicate stronger winds. Weak winds fade out. All hours use the same wind colour. Heavier rain produces more radial glints with longer trails. Most lightning strikes occur near the start and end of a forecast storm. Some strikes occur between them. With animation off, two fixed bolts mark the start and end.
 
 **Wave height contour** draws an aqua line outside the hour marks. The line moves out and brightens as the tide rises. Changes in forecast wave height adjust the curve at up to 10% of the tide scale. Constant waves leave the underlying tide curve unchanged. Tap the dial for wave height in metres. Without wave data, the tide curve stays smooth. Without tide data, distance from the dial shows wave height alone. Each hour blends into its next forecast from two to six hours after the marker passes it. [Open-Meteo Marine](https://open-meteo.com/en/docs/marine-weather-api) supplies hourly significant wave heights. If Stormglass data is unavailable, the line uses modelled sea level for the tide curve and brightness. This includes tides and other changes in sea level. It is unsuitable for navigation. The clock omits missing intervals and sea grid points more than 50 km from the selected position. Local conditions can differ from the offshore forecast.
 
 **UV index and glow** adds peach and violet light around the sun. Higher UV values increase the glow. The clock interpolates between hourly means. Both options are on by default. Previews use sample values.
 
-[Open-Meteo](https://open-meteo.com/en/docs) supplies hourly forecasts. The clock uses total, low, middle and high cloud cover to estimate an hourly cloud shape. As the marker moves through an hour, that sector gradually blends into its next forecast. The blend follows the dial in both directions. The clock blends adjacent hours and lights the clouds from the Sun’s position. Clouds darken gradually with the rain rate. Heavy rain and thunderstorms use storm fronts. Above 1 cm/h of snowfall, flakes gradually change to blowing snow. The effect reaches full strength at 3.5 cm/h. These values control the illustration only. When height data is missing, the clock uses total cover. These shapes are illustrations. The app requests the default Auckland position. For other locations, enable **Forecasts for custom coordinates**. The app rounds coordinates to 0.01° before transmission to Open-Meteo. Turn off **Online forecasts** to stop both weather and aurora requests. This device saves the last successful weather, marine and aurora responses. The clock only restores matching requests. If a refresh fails, it can still show the saved forecast. Dates beyond weather coverage use a repeated weather profile. When local weather is unavailable on the first visit, the clock can show example weather. Select **Simulated** or **Saved forecast** to open **Weather and location**. Simulated rows never create timeline events.
+[Open-Meteo](https://open-meteo.com/en/docs) supplies hourly forecasts. The clock uses total, low, middle and high cloud cover to estimate an hourly cloud shape. As the marker moves through an hour, that sector gradually blends into its next forecast. The blend follows the dial in both directions. The clock blends adjacent hours and lights the clouds from the Sun’s position. Clouds darken gradually with the rain rate. Heavy rain and thunderstorms use storm fronts. Above 1 cm/h of snowfall, flakes gradually change to blowing snow. The effect reaches full strength at 3.5 cm/h. These values control the illustration only. When height data is missing, the clock uses total cover. These shapes are illustrations.
+
+The app requests the default Auckland position. For other locations, enable **Forecasts for custom coordinates**. The app rounds coordinates to 0.01° before transmission to Open-Meteo. Turn off **Online forecasts** to stop both weather and aurora requests. This device saves the last successful weather, marine and aurora responses. The clock only restores matching requests. If a refresh fails, it can still show the saved forecast. Dates beyond weather coverage use a repeated weather profile. When local weather is unavailable on the first visit, the clock can show example weather.
 
 The app checks the global [NOAA aurora forecast](https://www.swpc.noaa.gov/products/aurora-30-minute-forecast) locally. The timeline estimates possible rainbows when rain stops, cloud cover is at most 65% and the Sun is between 0° and 42° above the horizon. The rainbow opens when it appears, brightens during the hour before its forecast time, then folds inward and fades over the next five minutes. Aurora and the Perseid and Geminid peak periods are indications only. [Astronomy Engine](https://github.com/cosinekitty/astronomy) calculates local solar eclipse contacts and total lunar eclipse times. Samples use illustrative conditions and tides with Auckland Airport wind data from the [IEM archive](https://mesonet.agron.iastate.edu/request/download.phtml).
 
 ## Night sky
 
-The clock uses 24-hour time and dates in YYYY MM DD format. Tap to show details. They stay visible during time travel.
-
-The stars and Milky Way stay fixed during playback and time travel. The clock uses the nearest local midnight when the page opens. Changing the location or time zone updates the view. The centre represents the south celestial pole in the southern hemisphere and the north celestial pole elsewhere. Astronomy Engine rotates J2000 star positions into the local sky at that midnight. The faint background continues past the horizon to fill the night side of the display. Only stars above the local horizon have full brightness and halos. The stars and Milky Way fade towards sunrise, sunset and the centre of the dial. The southern view places the zenith towards the top of the screen. Visibility depends on location, time and screen size. Star sizes and colours represent apparent magnitude and colour index. The Milky Way is an illustration along the galactic plane. The map omits individual stellar motion, atmospheric refraction and local light pollution.
+The stars and Milky Way stay fixed during time travel. The clock uses the nearest local midnight when the page opens. Changing the location or time zone updates the view. The centre represents the south celestial pole in the southern hemisphere and the north celestial pole elsewhere. Astronomy Engine rotates J2000 star positions into the local sky at that midnight. The faint background continues past the horizon to fill the night side of the display. Only stars above the local horizon have full brightness and halos. The stars and Milky Way fade towards sunrise, sunset and the centre of the dial. The southern view places the zenith towards the top of the screen. Visibility depends on location, time and screen size. Star sizes and colours represent apparent magnitude and colour index. The Milky Way is an illustration along the galactic plane. The map omits individual stellar motion, atmospheric refraction and local light pollution.
 
 The [star data](js/data/stars/catalog.js) are adapted from [HYG v4.1 by David Nash, Astronexus](https://github.com/astronexus/HYG-Database/tree/main/hyg/CURRENT) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The adapted data use the same licence. The catalogue contains 8,920 stars down to magnitude 6.5. Coordinates, magnitudes and colour indices are rounded.
 
@@ -56,7 +72,7 @@ Run `node --test tests/*.cjs` with Node.js 22 or newer. Tests use simulated tide
 
 ## Abstract
 
-The goal of this project is to simply, visually and intuitively show cestial movements and how they affect our day to day experience on Earth.
+The goal of this project is to simply, visually and intuitively show celestial movements and how they affect our day to day experience on Earth.
 
 > "My desire is to bring astronomical events and objects down into your personal, lived-in space." - [James Turrell](https://www.youtube.com/watch?v=g0g6JFYRKxQ)
 
@@ -84,6 +100,16 @@ This is a 24h clock face design that more literally references the origins of ho
 > Source: [Wikipedia: Overview Effect](https://en.wikipedia.org/wiki/Overview_effect)
 
 ## Changelog
+
+#### 3.4 &mdash; Weather dial 2026-12-20
+
+- Add a 24-hour dial with a daylight arc, Moon phases, local stars and a sky that changes with sunlight and moonlight.
+- Show hourly wind ribbons, clouds, rain, snow and lightning. Combine waves and tides on the outer curve.
+- Add temperature, wind, UV, rain and sea readings. Save forecasts on the device and label simulated weather.
+- Turn the dial to change time, swipe below it to move faster or select an eclipse, meteor shower or weather event from the timeline.
+- Add Labs previews, monochrome mode and a separate Weather and location page.
+- Reuse rain and snow particles and adjust rendering detail during fast movement.
+- Update the README cover and add social sharing previews.
 
 #### 3.3 &mdash; Interaction
 
