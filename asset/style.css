@@ -234,6 +234,24 @@ input:focus-visible + .overview-slider { outline: 2px solid white; outline-offse
 #travel #simulated { transition: opacity .16s; }
 body:is(.dragging, .ruler-fading) #travel #simulated { opacity: 0; pointer-events: none; }
 #clockTime { display: block; font-size: var(--time-size); font-weight: 200; line-height: 1.04; }
+#travel .clockDigit, #travel .clockDigit span {
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+#travel .clockDigit {
+  display: inline-block;
+  vertical-align: top;
+  overflow: hidden;
+  width: calc(1ch + .025em);
+}
+#travel #clockTime .clockDigit { width: 1ch; }
+#travel .clockDigit span { display: block; position: relative; }
+.clockDigit span[data-next]::after {
+  content: attr(data-next);
+  position: absolute;
+  inset: var(--incoming) 0 auto;
+}
+#clockDate a { color: inherit !important; text-decoration: none !important; pointer-events: none; }
 #clockDate { font-size: var(--date-size); font-weight: 500; line-height: 1.2; white-space: pre; letter-spacing: .025em; }
 #conditions { top: 16%; }
 @media (orientation: portrait) {

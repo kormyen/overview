@@ -539,3 +539,66 @@ test("repeated lower drags resume the ruler fade and marker without a reset", ()
   p.at(1330);
   assert.deepEqual(state(), [.85, 30]);
 });
+
+test("clock digits roll independently, reverse, blur with speed and settle on the latest reading", () => {
+  let frame, now = 0;
+  const reduced = {matches: false};
+  function node() {
+    return {
+      children: [], dataset: {}, style: {setProperty(key, value) { this[key] = value; }},
+      append(child) { this.children.push(child); },
+      replaceChildren() { this.children = []; },
+      setAttribute(name, value) { this[name] = value; },
+      removeAttribute() { delete this.dataset.next; }
+    };
+  }
+  const ctx = vm.createContext({
+    document: {createElement: node}, performance: {now: () => now},
+    requestAnimationFrame(fn) { frame = fn; return 1; }
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8"), ctx);
+  function advance(ms) {
+    const run = frame;
+    frame = null;
+    run(now += ms);
+  }
+  const time = node(), update = ctx.rollingReadout(time, reduced);
+  update("2358", 0);
+  assert.ok(!frame);
+  update("2359", 1, "23:59");
+  advance(180);
+  const strip = i => time.children[i].children[0];
+  assert.equal(time["aria-label"], "23:59");
+  assert.equal(strip(0).style.transform, undefined);
+  assert.equal(strip(3).style.transform, "translateY(-50%)");
+  assert.equal(time.children[3].style.filter, "");
+  advance(180);
+  assert.equal(strip(3).textContent, "9");
+  update("0000", 3000);
+  advance(35);
+  const medium = time.children[0].style.filter;
+  assert.match(medium, /^blur/);
+  advance(400);
+  update("2359", -2592000);
+  advance(35);
+  assert.match(strip(0).style.transform, /^translateY\([1-9]/);
+  const amount = css => parseFloat(css.slice(5));
+  assert.ok(amount(time.children[0].style.filter) > amount(medium));
+  update("1624", -2592000);
+  advance(40);
+  advance(80);
+  assert.equal(time.children.map((_, i) => strip(i).textContent).join(""), "1624");
+  assert.equal(time.children[0].style.filter, "");
+  assert.ok(!frame);
+  const date = node(), setDate = ctx.rollingReadout(date, reduced);
+  setDate("2026 12 31", 0);
+  setDate("2027 01 01", 86400);
+  advance(30);
+  assert.equal(date.children[4], " ");
+  assert.equal(date.children[3].children[0].dataset.next, "7");
+  reduced.matches = true;
+  advance(16);
+  setDate("2026 12 31", -86400);
+  assert.equal(date.children[3].children[0].textContent, "6");
+  assert.ok(!frame);
+});
