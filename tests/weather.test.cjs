@@ -11,7 +11,7 @@ function loadWeatherScripts(ctx) {
 }
 
 function loadSkyScripts(ctx) {
-  for (const file of ["draw/blur", "draw/sea", "draw/wind", "draw/graduations", "draw/sky"]) {
+  for (const file of ["draw/blur", "draw/sea", "draw/wind", "draw/graduations", "draw/arcs", "draw/sky"]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file + ".js"), "utf8"), ctx, {filename: file});
   }
 }
@@ -1342,4 +1342,59 @@ test("fast travel clears precipitation and meteor trails within 90 ms even when 
   shower.update(0, true, false, true);
   assert.ok(shower.update(600, false, false, true, true).length);
   assert.equal(shower.update(690, false, false, true).length, 0);
+});
+
+test("lunar track joins midnight spans and fades only missing endpoints", () => {
+  const ctx = load();
+  loadSkyScripts(ctx);
+  const arc = vm.runInContext("new ArcMotion()", ctx);
+  const moon = ctx.lunarTrack({spans:[[0, 300], [1200, 1440]], crossings:[
+    {type:"set", minute:300}, {type:"rise", minute:1200}
+  ]});
+  assert.equal(moon.length, 540);
+  assert.equal(moon.centre, 1470);
+  arc.update(moon, 0, false, false);
+  const next = () => ctx.lunarTrack({spans:[[0, 360]], crossings:[{type:"set", minute:360}]});
+  const frame = arc.update(next(), 16, false, false);
+  assert.ok(frame.centre > 1470 && frame.centre < 1620);
+  assert.ok(frame.riseDot > 0 && frame.riseDot < 1);
+  assert.equal(frame.setDot, 1);
+  for (let t = 32; t < 1200; t += 16) arc.update(next(), t, false, false);
+  assert.equal(arc.active, false);
+  assert.equal(frame.length, 360);
+  assert.equal(frame.riseDot, 0);
+  assert.equal(frame.centre, 180);
+});
+
+test("solar arc and UV peak take the short path and reverse from the displayed position", () => {
+  const ctx = load();
+  loadSkyScripts(ctx);
+  const arc = vm.runInContext("new ArcMotion()", ctx);
+  const before = () => ctx.solarTrack({rise:.75, set:.25}, 1430);
+  const after = () => ctx.solarTrack({rise:.8, set:.4}, 10);
+  arc.update(before(), 0, false, false);
+  const frame = arc.update(after(), 16, false, true);
+  assert.ok(frame.peak > 1430 && frame.peak < 1450);
+  assert.ok(frame.length > 720 && frame.length < 864);
+  const centre = frame.centre;
+  arc.update(before(), 32, false, true);
+  assert.ok(frame.centre < centre && frame.centre > 1440);
+  const polar = full => ctx.solarTrack({missing:true, full}, 720);
+  arc.update(polar(true), 48, false, false);
+  assert.ok(frame.length > 720 && frame.length < 1440);
+  assert.equal(arc.update(polar(true), 64, true, false).length, 1440);
+  assert.equal(arc.update(polar(false), 80, true, false).length, 0);
+  assert.equal(arc.active, false);
+});
+
+test("separate lunar intervals stay separate on a day with three crossings", () => {
+  const ctx = load();
+  loadSkyScripts(ctx);
+  const moon = {spans:[[0, 10], [700, 1420]], crossings:[
+    {type:"set", minute:10}, {type:"rise", minute:700}, {type:"set", minute:1420}
+  ]};
+  assert.equal(ctx.lunarTrack(moon).length, 10);
+  assert.equal(ctx.lunarTrack(moon).riseDot, 0);
+  assert.equal(ctx.lunarTrack(moon, 1).length, 720);
+  assert.equal(ctx.lunarTrack(moon, 1).riseDot, 1);
 });

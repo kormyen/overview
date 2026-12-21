@@ -35,6 +35,9 @@ function DrawSky(shared) {
   let weather = new WeatherFade();
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const clouds = new CloudLayer();
+  const solar = new ArcMotion();
+  // A long local day can have an extra rise or set.
+  const lunar = [new ArcMotion(), new ArcMotion()];
   const ribbons = new WindRibbons();
   const meteors = new MeteorShower();
   const folds = new Map();
@@ -271,20 +274,24 @@ function DrawSky(shared) {
       c.restore();
     }
     function dial() {
-      const peak = a(sunlightPeak(band, settings.uv.value && !scene.example ? hours : null));
+      const brightest = sunlightPeak(band, settings.uv.value && !scene.example ? hours : null);
+      const sun = solar.update(solarTrack(band, brightest), now, reduced.matches, travelling);
+      const moons = lunar.map((motion, i) => motion.update(lunarTrack(scene.moon, i), now, reduced.matches, travelling));
+      const start = sun.centre - sun.length / 2;
+      const peak = a(sun.peak);
       const x0 = SKY_TRACK_RADIUS * Math.cos(peak), y0 = SKY_TRACK_RADIUS * Math.sin(peak);
       c.lineCap = "round";
       // Paint the quieter lunar track first so daylight stays on top.
-      if (scene.moon) {
+      for (const moon of moons) {
+        if (!moon.length) continue;
         c.save();
         c.globalAlpha = .38 + .28 * night;
-        for (const [start, end] of scene.moon.spans) {
-          arc(SKY_TRACK_RADIUS, a(start), a(end), "rgba(160,202,255,.13)", 3);
-          arc(SKY_TRACK_RADIUS, a(start), a(end), "rgba(221,239,255,.8)", .85);
-        }
+        const from = a(moon.centre - moon.length / 2), to = a(moon.centre + moon.length / 2);
+        arc(SKY_TRACK_RADIUS, from, to, "rgba(160,202,255,.13)", 3);
+        arc(SKY_TRACK_RADIUS, from, to, "rgba(221,239,255,.8)", .85);
         c.restore();
       }
-      if (!band.missing || day)
+      if (sun.length)
         for (const [stroke, blur, opacity, color] of [
           [20, 29, .48, "#ffab40"],
           [8, 12, .69, "#ffc04c"],
@@ -306,10 +313,10 @@ function DrawSky(shared) {
           }
           const falloff = [[0, 1], [.16, .88], [.33, .57], [.53, .21], [.8, .04], [1, 0]];
           const sweeping = !reduced.matches && sunWeight > 0 && sunWeight < 1;
-          const span = (set - rise + 1440) % 1440 / 1440;
+          const span = sun.length / 1440;
           // Keep the conic seam in the night portion, away from the rounded caps.
           const margin = (1 - span) / 2;
-          const g = sweeping ? c.createConicGradient(a(rise) - 2 * pi * margin, 0, 0)
+          const g = sweeping ? c.createConicGradient(a(start) - 2 * pi * margin, 0, 0)
             : c.createRadialGradient(x0, y0, 0, x0, y0, 296);
           function stop(offset, v, illumination) {
             const b = illumination * v;
@@ -319,7 +326,7 @@ function DrawSky(shared) {
           if (sweeping) {
             for (let i = 0; i <= 64; i++) {
               const f = i / 64;
-              const angle = a(rise) + f * span * 2 * pi;
+              const angle = a(start) + f * span * 2 * pi;
               const distance = Math.min(1, 2 * SKY_TRACK_RADIUS * Math.abs(Math.sin((angle - peak) / 2)) / 296);
               let j = 1;
               while (falloff[j][0] < distance) j++;
@@ -330,25 +337,24 @@ function DrawSky(shared) {
           } else {
             for (const [s, v] of falloff) stop(s, v, light);
           }
-          arc(SKY_TRACK_RADIUS, band.full ? 0 : a(rise),
-            band.full ? 2 * pi : a(rise + ((set - rise + 1440) % 1440)), g, stroke);
+          arc(SKY_TRACK_RADIUS, a(start), a(start + sun.length), g, stroke);
           c.restore();
         }
-      // Opaque endpoints cover both tracks, including their rounded caps.
-      if (scene.moon) {
-        for (const {minute} of scene.moon.crossings) {
-          const x = SKY_TRACK_RADIUS * Math.cos(a(minute)), y = SKY_TRACK_RADIUS * Math.sin(a(minute));
-          glow(x, y, 12, "165,215,255", .48 * (.38 + .28 * night));
-          dot(x, y, 2.35, "#e3f4ff");
+      function endpoints(track, color, halo, rgb, strength) {
+        for (const side of [-1, 1]) {
+          const alpha = side < 0 ? track.riseDot : track.setDot;
+          if (!alpha) continue;
+          const angle = a(track.centre + side * track.length / 2);
+          const x = SKY_TRACK_RADIUS * Math.cos(angle), y = SKY_TRACK_RADIUS * Math.sin(angle);
+          c.save();
+          c.globalAlpha *= alpha;
+          glow(x, y, halo, rgb, strength);
+          dot(x, y, 1.6, color);
+          c.restore();
         }
       }
-      if (!band.missing)
-        for (let m of [rise, set]) {
-          let x = SKY_TRACK_RADIUS * Math.cos(a(m)),
-            y = SKY_TRACK_RADIUS * Math.sin(a(m));
-          glow(x, y, 8, "255,166,82", 0.23);
-          dot(x, y, 1.6, "#edbd81");
-        }
+      for (const moon of moons) endpoints(moon, "#e3f4ff", 12, "165,215,255", .48 * (.38 + .28 * night));
+      endpoints(sun, "#edbd81", 8, "255,166,82", .23);
       // Dim the dial by up to half, keeping the eclipse ring at full brightness.
       if (blackout) {
         c.fillStyle = "rgba(0,0,0," + .5 * blackout + ")";
@@ -526,6 +532,7 @@ function DrawSky(shared) {
       spin.draw(c, clock.spinBlur);
     }
     c.restore();
-    return moving || meteors.active || clouds.active || weather.progress < 1 || (settings.wind.value && ribbons.active);
+    return moving || (settings.timeOfDay.value && (solar.active || lunar.some(motion => motion.active))) ||
+      meteors.active || clouds.active || weather.progress < 1 || (settings.wind.value && ribbons.active);
   };
 }
