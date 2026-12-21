@@ -456,7 +456,7 @@ body:is(.dragging, .ruler-fading) #playback > button { opacity: 0; pointer-event
   gap: 6px;
 }
 .clock-card header, #timeline p, #timeline footer { flex-shrink: 0; }
-.clock-card h2 { margin: 0; font-weight: 300; font-size: 26px; }
+.clock-card header h2 { margin: 0; font-weight: 300; font-size: 26px; }
 .clock-card header button, #timeline button { border: 0; color: inherit; cursor: pointer; }
 .clock-card header button { width: 44px; height: 44px; font-size: 26px; border-radius: 50%; }
 #timeline p, #timeline small, #timeline footer { color: #bbd0e3; font-size: 11px; }
