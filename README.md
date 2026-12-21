@@ -81,7 +81,9 @@ Star data adapted from [HYG v4.1 by David Nash, Astronexus](https://github.com/a
 
 ## Changelog
 
-#### 4.0 &mdash; Weather
+#### 4.0 &mdash; Weather &mdash; 2026-12-21
+
+[![Overview at 1409 in Auckland, with a shower and a rainbow ahead of the Sun](docs/images/2026-12-20-1409-day.jpg)](https://overview.kor.nz/)
 
 - Show hourly wind, rain, clouds and tides on the clock.
 - Add moonrise, moonset, local stars and moonlit clouds.
@@ -102,7 +104,7 @@ Star data adapted from [HYG v4.1 by David Nash, Astronexus](https://github.com/a
 
 - Correct daylight saving, sunlight orientation, tide timestamps, forecast expiry and location changes.
 
-#### 3.0 &mdash; Tide 2026-01-23
+#### 3.0 &mdash; Tide &mdash; 2026-01-23
 
 ![Tide, January 2026](docs/images/2026-01-23-2334.jpg)
 
@@ -111,12 +113,12 @@ Star data adapted from [HYG v4.1 by David Nash, Astronexus](https://github.com/a
 - Add: improved moon rendering.
 - Add: settings (press ESC).
 
-#### 2.1 &mdash; Fixes 2023-07-28
+#### 2.1 &mdash; Fixes &mdash; 2023-07-28
 
 - Fix: visual glitch in middle of moon due to scaling half, seen when moon halves align horizontally or vertically to screen - fixed by overdrawing arc on specific layers.
 - Fix: distracting glitchy dithery look on moon when close to zero/new moon - fixed by introducing epsilon threshold.
 
-#### 2.0 &mdash; Intent 2023-07-26
+#### 2.0 &mdash; Intent &mdash; 2023-07-26
 
 ![Intent, July 2023](docs/images/2023-07-26-1750.jpg)
 
@@ -129,13 +131,13 @@ Originally intended basic display achieved.
 - Fix: first day of month extended line section on sat/sun is not highlighted for weekend day - fixed calc sat sun for month line.
 - Fix: line thickness should not appear thicker on smaller resolutions - fixed by scaling line thickness to intended screen size.
 
-#### 1.1 &mdash; Fixes 2023-07-08
+#### 1.1 &mdash; Fixes &mdash; 2023-07-08
 
 - Add: mobile input handling.
 - Add: responsive width/height handling.
 - Fix: on a high dpi laptop's low dpi external monitor the high dpi scale was used.
 
-#### 1.0 &mdash; MVP 2023-07-06
+#### 1.0 &mdash; MVP &mdash; 2023-07-06
 
 ![The first clock, July 2023](docs/images/2023-07-06-0042.jpg)
 
