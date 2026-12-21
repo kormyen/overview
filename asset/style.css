@@ -43,15 +43,19 @@ input[type="text"], input[type="password"], textarea {
 }
 #overview { touch-action: none; cursor: grab; }
 #overview:active { cursor: grabbing; }
+.overview-settings-container, #timelineRows {
+  margin-right: calc(4px - var(--card-inset));
+  padding-right: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color-scheme: dark;
+}
 .overview-settings-container {
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   gap: 6px;
   margin-top: 10px;
   background: transparent;
-  color-scheme: dark;
 }
 .overview-settings-container * {
   font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", system-ui, sans-serif;
@@ -437,10 +441,11 @@ body:is(.dragging, .ruler-fading) #playback > button { opacity: 0; pointer-event
 #timeline *, .clock-card header, .clock-card header * { background: transparent; }
 .clock-card::backdrop { background: #03142666; backdrop-filter: blur(9px); }
 .clock-card {
+  --card-inset: 20px;
   box-sizing: border-box;
   width: min(440px, 92vw);
   max-height: 84dvh;
-  padding: 16px 20px;
+  padding: 16px var(--card-inset);
   color: white;
   background: #0c2036ed;
   border: 1px solid #ffffff26;
@@ -461,10 +466,10 @@ body:is(.dragging, .ruler-fading) #playback > button { opacity: 0; pointer-event
 .clock-card header button { width: 44px; height: 44px; font-size: 26px; border-radius: 50%; }
 #timeline p, #timeline time span { color: #bbd0e3; }
 #timeline p { margin: 2px 0 15px; font-size: 11px; }
-#timeline { padding-inline: clamp(10px, 10vw - 22px, 20px); }
+#timeline { --card-inset: clamp(10px, 10vw - 22px, 20px); }
 #timelineRows {
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  min-height: 0;
+  max-height: 60dvh;
 }
 #timelineRows button {
   width: 100%;

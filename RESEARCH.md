@@ -10,7 +10,7 @@ These are the bits behind the [live clock](https://overview.kor.nz/).
 
 The sky uses the nearest local midnight when you open the clock. It stays still while you time travel. Change location or time zone and the clock draws it again.
 
-The timeline looks five years ahead for eclipses and meteor showers. For the Perseids and Geminids we start with their usual peak dates and look for a dark hour when the point they appear to come from is high in your sky.
+The timeline looks 20 years ahead for eclipses and meteor showers. For the Perseids and Geminids we start with their usual peak dates and look for a dark hour when the point they appear to come from is high in your sky.
 
 ## Weather
 

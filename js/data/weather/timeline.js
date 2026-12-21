@@ -2,7 +2,8 @@
 
 function skyTimeline(start, lat, lon) {
   const end = new Date(start);
-  end.setUTCFullYear(end.getUTCFullYear() + 5);
+  end.setUTCFullYear(end.getUTCFullYear() + 20);
+  if (end.getUTCFullYear() >= 9999) end.setTime(Date.UTC(9999, 0));
   const observer = new Astronomy.Observer(lat, lon, 0);
   const entries = [];
   for (let year = new Date(start).getUTCFullYear(); year <= end.getUTCFullYear(); year++) {

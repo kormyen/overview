@@ -308,9 +308,9 @@ test("Auckland timeline targets match the clock's eclipse and shower effects", (
   assert(list.some(e => e.label === "Solar eclipse"));
   assert(list.some(e => e.label === "Blood moon"));
   const meteors = list.filter(e => e.label === "Meteor Shower");
-  assert.equal(meteors.length, 5);
-  assert(list.some(e => e.time >= Date.UTC(2031, 0)));
-  assert(list.every(e => e.time < Date.UTC(2031, 11, 20)));
+  assert.equal(meteors.length, 20);
+  assert(list.some(e => e.time >= Date.UTC(2046, 0)));
+  assert(list.every(e => e.time < Date.UTC(2046, 11, 20)));
   assert(meteors.every(e => new Date(e.time).getUTCMonth() === 11));
   for (const {time, label} of list) {
     const clock = clockAt(ctx, new Date(time).toISOString(), "Pacific/Auckland");
