@@ -307,13 +307,16 @@ test("Auckland timeline targets match the clock's eclipse and shower effects", (
   const list = ctx.skyTimeline(Date.UTC(2026, 11, 20), lat, lon);
   assert(list.some(e => e.label === "Solar eclipse"));
   assert(list.some(e => e.label === "Blood moon"));
-  assert(list.some(e => e.label === "Geminids"));
-  assert(!list.some(e => e.label === "Perseids"));
+  const meteors = list.filter(e => e.label === "Meteor Shower");
+  assert.equal(meteors.length, 5);
+  assert(list.some(e => e.time >= Date.UTC(2031, 0)));
+  assert(list.every(e => e.time < Date.UTC(2031, 11, 20)));
+  assert(meteors.every(e => new Date(e.time).getUTCMonth() === 11));
   for (const {time, label} of list) {
     const clock = clockAt(ctx, new Date(time).toISOString(), "Pacific/Auckland");
     const date = clock.currentDate;
     const day = ctx.SunCalc.getPosition(date, lat, lon).altitude > 0;
-    if (label === "Geminids") {
+    if (label === "Meteor Shower") {
       assert(!day && ctx.meteorWindow(date, lat, lon));
     } else {
       const phase = ctx.SunCalc.getMoonIllumination(date).phase;

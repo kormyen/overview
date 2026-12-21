@@ -22,7 +22,7 @@ function skyTimeline(start, lat, lon) {
           time = t;
         }
       }
-      if (time) entries.push({time, label: shower.name, detail: "Meteor shower · estimated"});
+      if (time) entries.push({time, label: "Meteor Shower"});
     }
   }
 
@@ -47,8 +47,7 @@ function skyTimeline(start, lat, lon) {
         });
         if (time) {
           const contact = solar ? begin : peak - e.sd_partial * 60000;
-          entries.push({time, contact, label: solar ? "Solar eclipse" : "Blood moon",
-            detail: solar ? e.kind[0].toUpperCase() + e.kind.slice(1) + " · local view" : "Total lunar eclipse"});
+          entries.push({time, contact, label: solar ? "Solar eclipse" : "Blood moon"});
           break;
         }
       }
@@ -65,12 +64,12 @@ function forecastTimeline(forecast, start, lat, lon, now) {
     const rows = forecast.weather.data || [];
     for (const row of rainbowWindows(rows, lat, lon)) {
       if (row.time >= start)
-        entries.push({time: row.time, label: "Possible rainbow", detail: "Low Sun and showers · estimate"});
+        entries.push({time: row.time, label: "Possible rainbow"});
     }
     for (const row of rows) {
       if (row.time + HOUR_MS <= start || weatherKind(row) !== "storm") continue;
       if (row.time - lastStorm !== HOUR_MS)
-        entries.push({time: Math.max(row.time, start), label: "Thunderstorm", detail: "Hourly forecast"});
+        entries.push({time: Math.max(row.time, start), label: "Thunderstorm"});
       lastStorm = row.time;
     }
   }
@@ -78,6 +77,6 @@ function forecastTimeline(forecast, start, lat, lon, now) {
   if (time >= start && now < forecast.aurora.expires &&
       forecast.auroraAt({currentDate: new Date(time)}, lat, lon) &&
       SunCalc.getPosition(new Date(time), lat, lon).altitude < -0.016)
-    entries.push({time, label: "Aurora", detail: "Local forecast"});
+    entries.push({time, label: "Aurora"});
   return entries;
 }

@@ -455,25 +455,28 @@ body:is(.dragging, .ruler-fading) #playback > button { opacity: 0; pointer-event
   align-items: center;
   gap: 6px;
 }
-.clock-card header, #timeline p, #timeline footer { flex-shrink: 0; }
+.clock-card header, #timeline p { flex-shrink: 0; }
 .clock-card header h2 { margin: 0; font-weight: 300; font-size: 26px; }
 .clock-card header button, #timeline button { border: 0; color: inherit; cursor: pointer; }
 .clock-card header button { width: 44px; height: 44px; font-size: 26px; border-radius: 50%; }
-#timeline p, #timeline small, #timeline footer { color: #bbd0e3; font-size: 11px; }
-#timeline p { margin: 2px 0 15px; }
-#timelineRows { overflow-y: auto; overscroll-behavior: contain; }
+#timeline p, #timeline time span { color: #bbd0e3; }
+#timeline p { margin: 2px 0 15px; font-size: 11px; }
+#timeline { padding-inline: clamp(10px, 10vw - 22px, 20px); }
+#timelineRows {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 #timelineRows button {
   width: 100%;
   padding: 13px 2px;
+  white-space: nowrap;
   border-top: 1px solid #ffffff1c;
-  font-size: 15px;
+  font-size: clamp(11px, 3.4vw, 15px);
   text-align: left;
 }
-#timeline time { flex-shrink: 0; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
-#timeline small { display: block; margin-top: 4px; }
+#timeline time { flex-shrink: 0; text-align: right; font-size: clamp(10px, 3vw, 13px); font-variant-numeric: tabular-nums; }
 .clock-card header button:hover, #timeline button:hover { background: #ffffff0a; }
 .clock-card button:focus-visible, #timelineToggle:focus-visible { outline: 2px solid #ffc779; outline-offset: -2px; }
-#timeline footer { border-top: 1px solid #ffffff1c; padding-top: 14px; line-height: 1.5; }
 
 body:is(.dragging, .ruler-fading) #settingsToggle { display: none; }
 

@@ -145,21 +145,17 @@ function Input(view) {
     const focused = document.activeElement?.dataset?.time;
     rows.replaceChildren();
     if (!events.length) rows.textContent = "No events found for this location.";
-    for (const {time, label, detail, contact} of events.sort((a, b) => a.time - b.time)) {
+    for (const {time, label, contact} of events.sort((a, b) => a.time - b.time)) {
       const button = document.createElement("button");
       button.dataset.time = time;
       const name = document.createElement("span");
       name.textContent = label;
-      const subtitle = document.createElement("small");
-      subtitle.textContent = detail;
-      name.append(subtitle);
       const date = document.createElement("time");
       const wall = wallTime(new Date(time), zone);
       date.dateTime = new Date(time).toISOString();
-      date.textContent = wall.toISOString().slice(0, 10).replaceAll("-", " ");
-      const hour = document.createElement("small");
-      hour.textContent = hm(wall);
-      date.append(hour);
+      const hour = document.createElement("span");
+      hour.textContent = hm(wall).replace(":", "");
+      date.append(wall.toISOString().slice(0, 10).replaceAll("-", " "), " ", hour);
       button.append(name, date);
       button.onclick = () => {
         timeline.close();
