@@ -14,41 +14,61 @@ function lunarTrack(moon, index = 0) {
   };
 }
 
-function solarTrack(band, peak) {
+function solarTrack(band) {
   const length = band.missing ? (band.full ? 1440 : 0) : ((band.set - band.rise + 1) % 1) * 1440;
   return {
-    centre: band.missing ? 720 : band.rise * 1440 + length / 2, length, peak,
+    centre: band.missing ? 720 : band.rise * 1440 + length / 2, length,
     riseDot: Number(!band.missing), setDot: Number(!band.missing)
   };
 }
 
-// Animate only the drawing. Forecasts and events still use exact local times.
-class ArcMotion {
-  update(target, now, instant, travelling) {
-    const elapsed = Math.max(0, now - (this.last ?? now));
-    this.last = now;
-    if (!this.value || instant) {
-      this.active = false;
-      return this.value = target;
-    }
-    const current = this.value;
-    // A full or empty track has no visible centre. Grow or shrink in place.
-    if (target.length === 0 || target.length === 1440) target.centre = current.centre;
-    else if (current.length === 0 || current.length === 1440) current.centre = target.centre;
+function arcDelta(from, to) {
+  const delta = to - from;
+  return delta - 1440 * Math.round(delta / 1440);
+}
 
-    // Follow changing targets from the last displayed frame, even when a
-    // fast jump skips several dates. Limit the step after an idle pause.
-    const blend = 1 - Math.exp(-Math.min(40, elapsed) / (travelling ? 55 : 92));
-    this.active = false;
-    for (const key of Object.keys(target)) {
-      let delta = target[key] - current[key];
-      if (key === "centre" || key === "peak") delta -= 1440 * Math.round(delta / 1440);
-      if (Math.abs(delta) < (key.endsWith("Dot") ? .005 : .08)) current[key] = target[key];
-      else {
-        current[key] += delta * blend;
-        this.active = true;
-      }
+function interpolateTrack(from, to, f) {
+  // A full or empty track has no visible centre. Grow or shrink in place.
+  const fixed = track => track.length === 0 || track.length === 1440;
+  const centre = fixed(from) ? to.centre : fixed(to) ? from.centre :
+    from.centre + arcDelta(from.centre, to.centre) * f;
+  return {
+    centre,
+    length: from.length + (to.length - from.length) * f,
+    riseDot: from.riseDot + (to.riseDot - from.riseDot) * f,
+    setDot: from.setDot + (to.setDot - from.setDot) * f
+  };
+}
+
+function dailyTracks(band, moon) {
+  // A long local day can have an extra rise or set.
+  return {sun: solarTrack(band), moons: [lunarTrack(moon), lunarTrack(moon, 1)]};
+}
+
+// Sample the selected instant between local noons, including 23/25-hour days.
+// Cache the astronomical calculations, never the interpolated positions.
+class DialTracks {
+  at(clock, scene) {
+    if (scene.example) return dailyTracks(scene.band, scene.moon);
+    const direction = clock.currentDate < clock.noon ? -1 : 1;
+    const {lat, lon} = scene;
+    const key = [clock.day, clock.zone, lat, lon, direction].join("/");
+    if (this.key !== key) {
+      const guess = new Date(+clock.noon + direction * DAY_MS);
+      const day = clock.day + direction;
+      const noon = new Date(+guess + ((day + .5) * DAY_MS - wallTime(guess, clock.zone)));
+      const adjacent = {day, noon, zone: clock.zone};
+      const sun = new SunCalcWrapper();
+      sun.updateGregorian(adjacent, lat, lon);
+      this.today = dailyTracks(scene.band, scene.moon);
+      this.other = dailyTracks(sun.result[3], moonWindow(adjacent, lat, lon));
+      this.interval = noon - clock.noon;
+      this.key = key;
     }
-    return current;
+    const f = (clock.currentDate - clock.noon) / this.interval;
+    return {
+      sun: interpolateTrack(this.today.sun, this.other.sun, f),
+      moons: this.today.moons.map((track, i) => interpolateTrack(track, this.other.moons[i], f))
+    };
   }
 }

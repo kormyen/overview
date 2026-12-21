@@ -35,9 +35,7 @@ function DrawSky(shared) {
   let weather = new WeatherFade();
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const clouds = new CloudLayer();
-  const solar = new ArcMotion();
-  // A long local day can have an extra rise or set.
-  const lunar = [new ArcMotion(), new ArcMotion()];
+  const tracks = new DialTracks();
   const ribbons = new WindRibbons();
   const meteors = new MeteorShower();
   const folds = new Map();
@@ -274,11 +272,13 @@ function DrawSky(shared) {
       c.restore();
     }
     function dial() {
-      const brightest = sunlightPeak(band, settings.uv.value && !scene.example ? hours : null);
-      const sun = solar.update(solarTrack(band, brightest), now, reduced.matches, travelling);
-      const moons = lunar.map((motion, i) => motion.update(lunarTrack(scene.moon, i), now, reduced.matches, travelling));
+      const {sun, moons} = tracks.at(clock, scene);
       const start = sun.centre - sun.length / 2;
-      const peak = a(sun.peak);
+      // Keep the forecast peak during the day. Ease its offset to zero
+      // near midnight so switching forecasts cannot move the glow abruptly.
+      const uvHours = settings.uv.value && !scene.example ? hours : null;
+      const offset = uvHours ? arcDelta(sunlightPeak(band), sunlightPeak(band, uvHours)) : 0;
+      const peak = a(sun.centre + offset * skyEase(Math.min(t, 1440 - t) / 180));
       const x0 = SKY_TRACK_RADIUS * Math.cos(peak), y0 = SKY_TRACK_RADIUS * Math.sin(peak);
       c.lineCap = "round";
       // Paint the quieter lunar track first so daylight stays on top.
@@ -532,7 +532,6 @@ function DrawSky(shared) {
       spin.draw(c, clock.spinBlur);
     }
     c.restore();
-    return moving || (settings.timeOfDay.value && (solar.active || lunar.some(motion => motion.active))) ||
-      meteors.active || clouds.active || weather.progress < 1 || (settings.wind.value && ribbons.active);
+    return moving || meteors.active || clouds.active || weather.progress < 1 || (settings.wind.value && ribbons.active);
   };
 }

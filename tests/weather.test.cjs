@@ -26,7 +26,7 @@ function load() {
     SunCalc: require("../js/lib/suncalc.js"),
     Astronomy: require("../js/lib/astronomy.browser.min.js")
   });
-  for (const file of ["time/timegregorian", "weather/forecast", "weather/scenes", "weather/events"]) {
+  for (const file of ["time/timegregorian", "sun/suncalcwrapper", "weather/forecast", "weather/scenes", "weather/events"]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/data", file + ".js"), "utf8"), ctx);
   }
   vm.runInContext("Object.assign(this,{SkyFeed,SkyForecast,SkyEvents,SKY_EXAMPLES})", ctx);
@@ -1347,44 +1347,54 @@ test("fast travel clears precipitation and meteor trails within 90 ms even when 
 test("lunar track joins midnight spans and fades only missing endpoints", () => {
   const ctx = load();
   loadSkyScripts(ctx);
-  const arc = vm.runInContext("new ArcMotion()", ctx);
   const moon = ctx.lunarTrack({spans:[[0, 300], [1200, 1440]], crossings:[
     {type:"set", minute:300}, {type:"rise", minute:1200}
   ]});
   assert.equal(moon.length, 540);
   assert.equal(moon.centre, 1470);
-  arc.update(moon, 0, false, false);
-  const next = () => ctx.lunarTrack({spans:[[0, 360]], crossings:[{type:"set", minute:360}]});
-  const frame = arc.update(next(), 16, false, false);
-  assert.ok(frame.centre > 1470 && frame.centre < 1620);
-  assert.ok(frame.riseDot > 0 && frame.riseDot < 1);
+  const next = ctx.lunarTrack({spans:[[0, 360]], crossings:[{type:"set", minute:360}]});
+  const frame = ctx.interpolateTrack(moon, next, .5);
+  assert.equal(frame.centre, 1545);
+  assert.equal(frame.riseDot, .5);
   assert.equal(frame.setDot, 1);
-  for (let t = 32; t < 1200; t += 16) arc.update(next(), t, false, false);
-  assert.equal(arc.active, false);
-  assert.equal(frame.length, 360);
-  assert.equal(frame.riseDot, 0);
-  assert.equal(frame.centre, 180);
+  assert.equal(frame.length, 450);
 });
 
-test("solar arc and UV peak take the short path and reverse from the displayed position", () => {
+test("solar tracks cross midnight by the short path and handle polar days", () => {
   const ctx = load();
   loadSkyScripts(ctx);
-  const arc = vm.runInContext("new ArcMotion()", ctx);
-  const before = () => ctx.solarTrack({rise:.75, set:.25}, 1430);
-  const after = () => ctx.solarTrack({rise:.8, set:.4}, 10);
-  arc.update(before(), 0, false, false);
-  const frame = arc.update(after(), 16, false, true);
-  assert.ok(frame.peak > 1430 && frame.peak < 1450);
-  assert.ok(frame.length > 720 && frame.length < 864);
-  const centre = frame.centre;
-  arc.update(before(), 32, false, true);
-  assert.ok(frame.centre < centre && frame.centre > 1440);
-  const polar = full => ctx.solarTrack({missing:true, full}, 720);
-  arc.update(polar(true), 48, false, false);
-  assert.ok(frame.length > 720 && frame.length < 1440);
-  assert.equal(arc.update(polar(true), 64, true, false).length, 1440);
-  assert.equal(arc.update(polar(false), 80, true, false).length, 0);
-  assert.equal(arc.active, false);
+  const before = ctx.solarTrack({rise:.75, set:.25});
+  const after = ctx.solarTrack({rise:.8, set:.4});
+  const frame = ctx.interpolateTrack(before, after, .25);
+  assert.ok(Math.abs(frame.centre - 1476) < 1e-6);
+  assert.ok(Math.abs(frame.length - 756) < 1e-6);
+  const polar = full => ctx.solarTrack({missing:true, full});
+  assert.equal(ctx.interpolateTrack(before, polar(true), .5).length, 1080);
+  assert.equal(ctx.interpolateTrack(before, polar(false), .5).length, 360);
+});
+
+test("arcs follow the selected instant continuously in either direction across midnight and DST", () => {
+  const ctx = load();
+  loadSkyScripts(ctx);
+  const tracks = vm.runInContext("new DialTracks()", ctx);
+  const sun = new ctx.SunCalcWrapper();
+  const lat = -36.85, lon = 174.76;
+  function at(time) {
+    const clock = clockAt(ctx, new Date(time).toISOString(), "Pacific/Auckland");
+    sun.updateGregorian(clock, lat, lon);
+    return tracks.at(clock, {lat, lon, band:sun.result[3], moon:ctx.moonWindow(clock, lat, lon)});
+  }
+  for (const iso of ["2026-12-24T11:00Z", "2026-04-04T14:00Z", "2026-09-26T14:00Z"]) {
+    const time = Date.parse(iso);
+    const left = at(time - 1000), right = at(time + 1000);
+    const later = at(time + 3600000);
+    for (const track of [v => v.sun, v => v.moons[0]]) {
+      assert.ok(Math.abs(ctx.arcDelta(track(left).centre, track(right).centre)) < .01);
+      assert.ok(Math.abs(track(left).length - track(right).length) < .01);
+      assert.notEqual(track(right).length, track(later).length);
+    }
+    assert.deepEqual(at(time - 1000), left);
+  }
 });
 
 test("separate lunar intervals stay separate on a day with three crossings", () => {
