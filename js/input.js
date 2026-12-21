@@ -494,7 +494,7 @@ function Input(view) {
     const r = Math.hypot(radial.point.x, radial.point.y);
     const angle = Math.atan2(radial.point.y, radial.point.x);
     const fade = radial.guideFade;
-    const arcRadius = deadZone;
+    const arcRadius = deadZone / 2;
     const gap = Math.min(24, r * .36);
     // Use the shortest angle so alignment also works across midnight.
     const delta = marker ? marker.angle - angle : 0;

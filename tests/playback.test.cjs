@@ -412,7 +412,7 @@ test("the time marker gets a dashed spoke without a second angle arc", () => {
   p.at(500);
   const [spoke, ...rest] = p.guide(false, marker);
   assert.deepEqual(spoke, [[0, 0], [103, 0]]);
-  assert.deepEqual(rest[0], [[0, 0, 24]]);
+  assert.deepEqual(rest[0], [[0, 0, 12]]);
   assert.deepEqual(rest.slice(1), p.guide());
   assert.equal(p.guide(true, marker)[0], .225);
   p.pointer("move", -100, 0);
@@ -437,7 +437,7 @@ test("the angle arc keeps its radius as the finger moves in and out", () => {
   p.pointer("down", 100, 0);
   for (const radius of [80, 35, 25, 120]) {
     p.pointer("move", radius, 0);
-    assert.deepEqual(p.guide(false, marker)[1], [[0, 0, 24]]);
+    assert.deepEqual(p.guide(false, marker)[1], [[0, 0, 12]]);
   }
 });
 
