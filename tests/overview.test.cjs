@@ -13,7 +13,7 @@ function load() {
     localStorage: {getItem: k => cache.get(k) ?? null, setItem: (k,v) => cache.set(k,v)}
   });
   for (const file of ["data/time/timegregorian", "data/sun/suncalcwrapper",
-    "data/tide/stormglasswrapper", "draw/drawshared", "draw/drawearth"]) {
+    "data/tide/stormglasswrapper", "draw/drawshared", "data/weather/scenes", "draw/graduations"]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file + ".js"), "utf8"), context);
   }
   vm.runInContext("Object.assign(this, {TideSeries, StormglassWrapper})", context);
@@ -59,21 +59,21 @@ test("zone change crosses leap day without changing the instant", () => {
 
 test("daylight graduations stay tied to local hours for every orientation", () => {
   const app = load();
-  app.settings = {timeHand: {value: false}, minimalMarks: {value: false},
-    colorSecondary: "day", colorPrimary: "current"};
   const shared = new app.DrawShared();
-  shared.setSize({height: 500});
-  const earth = new app.DrawEarth(shared, .25, 2, .02, .01, .005);
   for (const rotation of [0, 180, -71, 109]) {
     const ticks = [];
-    shared.drawCircGraduation = (_,x,y,angle,r,l,w,color) => ticks.push({angle,color});
-    earth.display({}, 250, 250, {currentDayPercentage:.4}, rotation, [,,, {rise:.25,set:.75}]);
+    const context = {
+      save() {}, restore() {},
+      rotate(angle) { this.angle = angle; },
+      fillRect() { ticks.push({angle: this.angle, color: this.fillStyle}); }
+    };
+    app.drawHourMarks(context, shared, minute => rotation + minute / 4, 576, {rise:.25, set:.75}, false);
     assert.equal(ticks.length, 96);
-    assert.equal(ticks[38].color, "current");
-    assert.equal(ticks.filter(t => t.color === "day").length, 47);
-    assert.equal(ticks[24].angle, rotation - 90);
-    assert.equal(ticks[24].color, "day");
-    assert.equal(ticks[72].color, undefined);
+    assert.equal(ticks[38].color, "#fff5db");
+    assert.equal(ticks.filter(t => t.color === "#f9fafb").length, 12);
+    assert.equal(ticks[24].angle, rotation + 90);
+    assert.equal(ticks[24].color, "#f9fafb");
+    assert.equal(ticks[72].color, "#becce0");
   }
 });
 

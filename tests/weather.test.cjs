@@ -4,6 +4,18 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
 
+function loadWeatherScripts(ctx) {
+  for (const file of ["draw/weather", "draw/rainbow", "draw/night", "draw/clouds"]) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file + ".js"), "utf8"), ctx, {filename: file});
+  }
+}
+
+function loadSkyScripts(ctx) {
+  for (const file of ["draw/blur", "draw/sea", "draw/wind", "draw/graduations", "draw/sky"]) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file + ".js"), "utf8"), ctx, {filename: file});
+  }
+}
+
 function load() {
   const ctx = vm.createContext({
     Date,
@@ -201,7 +213,7 @@ test("sky tint fades across an hourly weather change without a step", () => {
 
 test("clouds join across adjacent hours, including midnight", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  loadWeatherScripts(ctx);
   const { cover } = ctx.cloudCoverage({
     clouds: [
       [1380, 1440, 1],
@@ -217,7 +229,7 @@ test("clouds join across adjacent hours, including midnight", () => {
 
 test("weather and tint fade in and out together and honour reduced motion", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  loadWeatherScripts(ctx);
   const fade = vm.runInContext("new WeatherFade()", ctx);
   const fog = [109, 130, 152, 0.56],
     clear = [0, 0, 0, 0];
@@ -258,7 +270,7 @@ test("wind advances one notch at a time and retains the others across midnight",
 
 test("wind tracks changing targets every frame during travel and finishes quickly after stopping", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  loadSkyScripts(ctx);
   const ribbons = vm.runInContext("new WindRibbons()", ctx);
   const update = (from, ms, fast) => ribbons.update([{from, speed: 12}], ms, false, fast)[0].from;
   update(350, 0, false);
@@ -275,7 +287,7 @@ test("wind tracks changing targets every frame during travel and finishes quickl
 
 test("wind turns through north, changes strength, and respects reduced motion", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  loadSkyScripts(ctx);
   const ribbons = vm.runInContext("new WindRibbons()", ctx);
   const a = [{from: 350, speed: 10}], b = [{from: 10, speed: 20}];
   ribbons.update(a, 0);
@@ -361,7 +373,7 @@ test("storm glow builds smoothly from heavy rain and fades during a day change",
   assert.equal(tint(30)[4], 0);
   assert.equal(tint(60)[4], 0.5);
   assert.equal(tint(90)[4], 1);
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  loadWeatherScripts(ctx);
   const fade = vm.runInContext("new WeatherFade()", ctx);
   fade.update(null, () => null, tint(90), 0, true);
   fade.update(null, () => null, tint(30), 100, false);
@@ -388,7 +400,7 @@ test("cloud light peaks pink at both horizons and stays golden at midday", () =>
 
 test("tide height controls brightness on a fixed circle with optional metre marks", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  loadSkyScripts(ctx);
   const gradients = [], radii = [];
   const c = {
     save() {}, restore() {}, beginPath() {}, stroke() {},
@@ -462,7 +474,7 @@ test("hourly cloud shapes use altitude when available and total cover otherwise"
 
 test("per-shape cloud weights blend across midnight without changing forecast cover", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  loadWeatherScripts(ctx);
   const hours = [];
   hours[23] = {cloud: 55, low: 55};
   hours[0] = {cloud: 55, high: 55};
@@ -541,7 +553,7 @@ test("possible rainbow timeline entry opens a short daylight effect after rain",
 
 test("meteors move through both fades, with less travel at greater distance", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  loadWeatherScripts(ctx);
   const near = t => ctx.meteorFlight(1.5, t);
   const far = t => ctx.meteorFlight(.35, t);
   assert.equal(near(0).opacity, 0);
@@ -555,7 +567,7 @@ test("meteors move through both fades, with less travel at greater distance", ()
 
 test("meteor exits finish active flights and reduced motion holds a static shower", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  loadWeatherScripts(ctx);
   const shower = vm.runInContext("new MeteorShower()", ctx);
   shower.update(0, true, false);
   const first = shower.update(150, true, false);
@@ -587,7 +599,7 @@ test("UV uses the centre of each preceding hour and respects missing readings", 
 
 test("wave contour follows local hours and never crosses missing data or distant sea cells", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  loadSkyScripts(ctx);
   const payload = {latitude: -36.71, longitude: 174.79,
     hourly: {time: [0, 3600, 7200, 10800], wave_height: [0, 1.6, null, 2],
       sea_surface_temperature: [20.6, 21, null, -1], sea_level_height_msl: [-1, 1, null, 0]}};
@@ -635,7 +647,7 @@ test("marine feed shares location consent and can be disabled separately", () =>
 
 test("with constant animation off, meteors hold their position until the shower ends", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  loadWeatherScripts(ctx);
   const shower = vm.runInContext("new MeteorShower()", ctx);
   shower.update(0, true, false);
   const held = shower.update(4000, true, false);
@@ -650,7 +662,7 @@ test("with constant animation off, meteors hold their position until the shower 
 
 test("water stays circular with changing waves, missing hours and low tide", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  loadSkyScripts(ctx);
   let radii, stops;
   const c = {
     save() {}, restore() {}, beginPath() { radii = []; }, stroke() {},
@@ -700,7 +712,7 @@ test("water stays circular with changing waves, missing hours and low tide", () 
 
 test("wave contour rolls through local midnight and reverses without a daily reset", () => {
   const ctx = load(), forecast = new ctx.SkyForecast();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  loadSkyScripts(ctx);
   const midnight = Date.UTC(2026, 11, 20, 11), hour = 3600000;
   forecast.marine.expires = 100;
   forecast.marine.data = Array.from({length: 72}, (_, i) => ({
@@ -722,7 +734,7 @@ test("wave contour rolls through local midnight and reverses without a daily res
 
 test("sunlight peaks at the strongest daylight UV interval, with a daylight midpoint fallback", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  loadSkyScripts(ctx);
   const hours = Array(24).fill(null);
   const band = {rise: 6/24, set: 20/24};
   assert.equal(ctx.sunlightPeak(band, hours), 13 * 60);
@@ -737,7 +749,7 @@ test("sunlight peaks at the strongest daylight UV interval, with a daylight midp
 
 test("continuous meteor flights restart, leave smoothly and respect reduced motion", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  loadWeatherScripts(ctx);
   const shower = vm.runInContext("new MeteorShower()", ctx);
   const pass = t => shower.update(t, true, false, true);
   assert.ok(pass(0).every(f => f.opacity === 0));
@@ -758,7 +770,7 @@ test("continuous meteor flights restart, leave smoothly and respect reduced moti
 
 test("particles fade before recycling and lightning fades between strikes", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  loadWeatherScripts(ctx);
   const fall = (t, speed) => ctx.fallPhase(0, t, speed, 100);
   assert.equal(fall(0, 50).opacity, 0);
   assert.equal(fall(1, 50).opacity, 1);
@@ -776,7 +788,7 @@ test("particles fade before recycling and lightning fades between strikes", () =
 
 test("each cloud style evolves in real time without moving the forecast mask", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  loadWeatherScripts(ctx);
   const styles = ["gold", "silver", "broken", "veil", "front", "cells", "mist", "sunset"];
   const motions = new Set();
   for (const style of styles) {
@@ -803,7 +815,7 @@ test("each cloud style evolves in real time without moving the forecast mask", (
 
 test("cloud shading follows rain intensity and blends across midnight", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  loadWeatherScripts(ctx);
   const shade = ctx.rainShade([[1380, 1440, 12], [0, 60, 3], [60, 120, .5]]);
   assert.ok(shade[1410] > shade[30] && shade[30] > shade[90] && shade[90] > 0);
   assert.equal(shade[720], 0);
@@ -814,7 +826,7 @@ test("cloud shading follows rain intensity and blends across midnight", () => {
 
 test("blowing snow increases gradually and has an upper bound", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  loadWeatherScripts(ctx);
   assert.equal(ctx.blowingSnow(1), 0);
   assert.ok(ctx.blowingSnow(1.1) < .01);
   assert.equal(ctx.blowingSnow(2.25), .5);
@@ -849,7 +861,7 @@ test("extreme weather styles stay separate from forecast scenes", () => {
 
 test("the closing hour notch stays bright throughout sunset and across midnight", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  loadSkyScripts(ctx);
   const band = {rise: .25, set: (20 * 60 + 40) / 1440};
   for (const minute of [1200, 1241, 1259.99]) {
     assert.equal(ctx.skyTickColor(84, minute, band), "#f9fafb");
@@ -861,7 +873,7 @@ test("the closing hour notch stays bright throughout sunset and across midnight"
 
 test("sunrise and sunset ticks brighten as the time marker approaches", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  loadSkyScripts(ctx);
   const opacity = ctx.skyTickOpacity;
   for (const quarter of [false, true]) {
     for (const nearby of [false, true]) {
@@ -878,7 +890,7 @@ test("sunrise and sunset ticks brighten as the time marker approaches", () => {
 
 test("lightning changes its path and connects each strike to its selected time", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  loadWeatherScripts(ctx);
   const edge = u => Math.min(275 / Math.abs(Math.cos(u)), 525 / Math.abs(Math.sin(u)));
   for (const minute of [960, 1170, 0, 720]) {
     const u = minute * Math.PI / 720 + Math.PI / 2;
@@ -898,7 +910,7 @@ test("lightning changes its path and connects each strike to its selected time",
 
 test("lightning favours both storm edges and varies inside the forecast interval", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  loadWeatherScripts(ctx);
   for (const [start, end] of [[0, 60], [960, 1170], [1380, 1440]]) {
     const span = end - start;
     for (const side of [0, 1]) {
@@ -915,7 +927,7 @@ test("lightning favours both storm edges and varies inside the forecast interval
 
 test("rainbow opens and closes symmetrically, including a mid-fold reversal", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  loadWeatherScripts(ctx);
   const fold = vm.runInContext("new RainbowFold()", ctx);
   assert.equal(fold.update(1, 0, true), 0);
   assert.equal(fold.update(1, 210, true), .5);
@@ -935,7 +947,7 @@ test("cloud masks reuse the same shape samples and resume full detail after trav
     save() {}, restore() {}, clearRect() {}, putImageData() {}, drawImage() {}
   };
   ctx.document = {createElement: () => ({getContext: () => paint})};
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  loadWeatherScripts(ctx);
   ctx.cloudPixel = (pixels, i) => {
     samples++;
     pixels[i+3] = 255;
@@ -1014,7 +1026,7 @@ test("local temperature range and UV peak follow the selected day and exclude pa
 
 test("sea reading preserves negative levels without direction arrows and handles missing data", () => {
   const ctx = load();
-  for (const file of ["draw/sky", "input"])
+  for (const file of ["draw/sea", "readout"])
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file + ".js"), "utf8"), ctx);
   const scene = {t: 30, waves: [{seaLevel: -1}, {seaLevel: 0}]};
   assert.equal(ctx.tideReading(scene, null, 0), "-0.5");
@@ -1033,7 +1045,7 @@ test("sea reading preserves negative levels without direction arrows and handles
 
 test("cloud motion speeds up with playback, reverses and eases back to live speed", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  loadWeatherScripts(ctx);
   const motion = new ctx.CloudMotion();
   let now = 0;
   motion.advance(now);
@@ -1058,7 +1070,7 @@ test("cloud motion speeds up with playback, reverses and eases back to live spee
 
 test("tide rolls forward immediately behind the marker without changing the selected sea reading", () => {
   const ctx = load();
-  for (const file of ["draw/sky", "input"])
+  for (const file of ["draw/sea", "readout"])
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file + ".js"), "utf8"), ctx);
   const hour = 3600000;
   const rows = Array.from({length: 28}, (_, i) => ({
@@ -1112,7 +1124,7 @@ test("weather repeats outside forecast coverage without changing live data or ti
 
 test("daylight blue follows UV, preserves twilight and falls back to solar noon", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  loadSkyScripts(ctx);
   const tint = ctx.daylightTint;
   assert.equal(tint(8, 8, -120, 720), 0);
   assert.equal(tint(0, 8, 0, 720), 0);
@@ -1271,7 +1283,7 @@ test("demo tide advances across days and yields to marine coverage", () => {
 
 test("the glow starts at sunrise and fades last at sunset", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8"), ctx);
+  loadSkyScripts(ctx);
   const band = {rise: .25, set: .75};
   const at = minute => {
     const {distance, edge} = ctx.sunlightAt(band, minute);
@@ -1317,7 +1329,7 @@ test("Auckland lunar arc crosses midnight and uses the local calendar date", () 
 
 test("fast travel clears precipitation and meteor trails within 90 ms even when the jump ends", () => {
   const ctx = load();
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8"), ctx);
+  loadWeatherScripts(ctx);
   const fade = vm.runInContext("new WeatherFade()", ctx);
   const tint = [0, 0, 0, 0];
   fade.update("rain", () => ({}), tint, 0, true);

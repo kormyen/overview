@@ -5,6 +5,12 @@ const path = require("node:path");
 const vm = require("node:vm");
 const day = 86400000;
 
+function loadInputScripts(ctx) {
+  for (const file of ["playback", "rolling", "readout", "input"]) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file + ".js"), "utf8"), ctx, {filename: file});
+  }
+}
+
 function player(debug, reduced = false, halfWidth = 180, rulerCenter = halfWidth) {
   let t = 0;
   const elements = new Map();
@@ -32,7 +38,7 @@ function player(debug, reduced = false, halfWidth = 180, rulerCenter = halfWidth
     setTimeout() {},
     clearTimeout() {}
   });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8"), ctx);
+  loadInputScripts(ctx);
   const timeData = { offset: 0 };
   const canvas = getElementById("overview");
   const input = new ctx.Input({ canvas, timeData, debug, dial: {rulerCenter, x: halfWidth, y: 320, height: 640, deadZone: 24, radius: 150, swipeTop: 452}, refresh() {} });
@@ -120,14 +126,14 @@ test("Now respects reduced motion", () => {
 
 test("timeline durations have a half-second floor and scale after a year", () => {
   const ctx = vm.createContext({DAY_MS: day});
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8"), ctx);
+  loadInputScripts(ctx);
   for (const [days, ms] of [[0.1,500], [7,1000], [365,1000], [730.5,2000], [1095.75,3000]])
     assert.equal(ctx.eventDuration(days * day), ms);
 });
 
 test("timeline slows down for eclipse ingress and lands at the selected instant", () => {
   const ctx = vm.createContext({DAY_MS: day});
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8"), ctx);
+  loadInputScripts(ctx);
   const jump = {from: 0, target: 730 * day, approach: 730 * day - 3600000};
   assert.equal(ctx.jumpOffset(jump, 0), 0);
   assert.equal(ctx.jumpOffset(jump, .4), jump.approach);
@@ -308,7 +314,7 @@ test("fast dial turns stay clear while day jumps retain the blue trail", () => {
 
 test("jump blur follows speed and direction and clears at both ends", () => {
   const ctx = vm.createContext({DAY_MS: day});
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8"), ctx);
+  loadInputScripts(ctx);
   const jump = {from: 0, target: day, duration: 1000};
   const blur = (f, target = day) => ctx.jumpBlur({...jump, target}, f);
   assert.equal(blur(0), 0);
@@ -576,7 +582,7 @@ test("clock digits roll independently, reverse, blur with speed and settle on th
     document: {createElement: node}, performance: {now: () => now},
     requestAnimationFrame(fn) { frame = fn; return 1; }
   });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8"), ctx);
+  loadInputScripts(ctx);
   function advance(ms) {
     const run = frame;
     frame = null;
