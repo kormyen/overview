@@ -1,5 +1,6 @@
 {
   "name": "overview-kor-nz",
+  "account_id": "af31699b3d9729551ab49169cebb322b",
   "compatibility_date": "2026-01-01",
   "assets": { "directory": "./site" },
   "workers_dev": false,
