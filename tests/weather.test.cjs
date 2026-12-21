@@ -533,17 +533,23 @@ test("possible rainbow timeline entry opens a short daylight effect after rain",
     0, 0, [null,null,null,{rise:.25,set:.75}], forecast, 0);
   assert.equal(scene(0).kind, "rainbow");
   const strength = m => scene(m).rainbowStrength[0];
+  // The next morning enters the dial exactly 24 hours before the event.
+  assert.equal(scene(-1441).layers.rainbows.length, 0);
+  for (const minutes of [-1440, -1439, -481, -480, -360]) {
+    assert.deepEqual(Array.from(scene(minutes).layers.rainbows), [480]);
+    assert.equal(scene(minutes).rainbowTimes[0], time);
+    assert.equal(strength(minutes), .32);
+    assert.notEqual(scene(minutes).kind, "rainbow");
+  }
+  assert.equal(scene(-1441).layers.rainbows.length, 0);
   assert.ok(strength(-120) > 0 && strength(-120) < strength(-30));
   assert.equal(strength(0), 1);
   assert.equal(strength(2.5), .5);
-  assert.equal(strength(5), 0);
-  assert.equal(strength(80), 0);
+  for (const minutes of [5, 10, 15, 80, 840, 960]) {
+    assert.notEqual(scene(minutes).kind, "rainbow");
+    assert.equal(scene(minutes).layers.rainbows.length, 0);
+  }
   assert.equal(strength(0), 1);
-  assert.notEqual(scene(5).kind, "rainbow");
-  assert.equal(scene(10).layers.rainbows[0], 480);
-  assert.notEqual(scene(15).kind, "rainbow");
-  for (const minutes of [-360, 15, 840]) assert.deepEqual(Array.from(scene(minutes).layers.rainbows), [480]);
-  assert.equal(scene(960).layers.rainbows.length, 0);
   rows[1].rain = 1;
   assert.equal(entries().length, 0);
   rows[1].rain = 0;
@@ -925,17 +931,33 @@ test("lightning favours both storm edges and varies inside the forecast interval
   }
 });
 
-test("rainbow opens and closes symmetrically, including a mid-fold reversal", () => {
+test("rainbow follows the displayed time during fast jumps and reversals", () => {
   const ctx = load();
   loadWeatherScripts(ctx);
-  const fold = vm.runInContext("new RainbowFold()", ctx);
-  assert.equal(fold.update(1, 0, true), 0);
-  assert.equal(fold.update(1, 210, true), .5);
-  assert.equal(fold.update(1, 420, true), 1);
-  assert.equal(fold.update(0, 630, true), .5);
-  assert.equal(fold.update(1, 735, true), .75);
-  assert.equal(fold.update(0, 1050, true), 0);
-  assert.equal(fold.update(1, 1051, false), 1);
+  const forecast = new ctx.SkyForecast();
+  const time = Date.UTC(2026, 2, 20, 9);
+  forecast.weather.data = [{time, rain: 1, cloud: 40}, {time: time + 3600000, rain: 0}];
+  forecast.weather.expires = 3600000;
+  ctx.settings = {weather: {value: true}};
+  const events = new ctx.SkyEvents();
+  events.eclipse = () => null;
+  const draws = [];
+  ctx.drawRainbow = (c, w, h, angle, opacity, seconds, glow, dot, opening) =>
+    draws.push([angle, opacity, opening]);
+  function frame(minutes) {
+    const clock = clockAt(ctx, new Date(time + minutes * 60000).toISOString());
+    const scene = events.current(clock, -36, 0, [null,null,null,{rise:.25,set:.75}], forecast, 0);
+    draws.length = 0;
+    ctx.drawRainbows(null, 800, 600, m => m, scene, clock.currentDate, 0, 1);
+    return draws.slice();
+  }
+  assert.equal(frame(-21)[0][2], 1);
+  assert.deepEqual(frame(31), []);
+  assert.deepEqual(frame(2.5), [[540, .5, .5]]);
+  assert.deepEqual(frame(0), [[540, 1, 1]]);
+  assert.deepEqual(frame(5), []);
+  assert.deepEqual(frame(-1440), [[540, .32, 1]]);
+  assert.deepEqual(frame(-1441), []);
 });
 
 test("cloud masks reuse the same shape samples and resume full detail after travel", () => {

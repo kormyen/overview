@@ -113,9 +113,10 @@ class SkyEvents {
     const layers = weatherLayers(settings.weather.value ? hours : []);
     const row = hours[Math.floor(t / 60)];
     let kind = settings.weather.value ? weatherKind(row) : "clear";
-    let shadow, rainbowStrength;
+    let shadow, rainbowStrength, rainbowTimes;
     if (settings.weather.value) {
       const rainbows = forecast.rainbows(clock, now, lat, lon);
+      if (bow == null) rainbowTimes = rainbows.map(event => event.time);
       layers.rainbows = rainbows.map(event => event.minute);
       rainbowStrength = rainbows.map(event => rainbowOpacity((clock.currentDate - event.time) / 60000));
       if (bow != null) {
@@ -144,7 +145,7 @@ class SkyEvents {
       ? time < liveSea[0].time || time > liveSea.at(-1).time
       : !liveSea && (simulatedWeather || (marine.url && (forecast.city || marine.failed || !!marine.data))));
     const marineRows = sampleSea ? forecast.sampleWeather(clock, lat, lon) : liveSea;
-    return { band, bands, t, kind, shadow, rainbowStrength, moonPhase, moon: this.moon, hours, windHours, layers,
+    return { band, bands, t, kind, shadow, rainbowStrength, rainbowTimes, moonPhase, moon: this.moon, hours, windHours, layers,
       simulated: !!sampleSea || simulatedWeather,
       daily, temperature: instantAt(rows, time, "temperature"),
       visibility: instantAt(rows, time, "visibility"),

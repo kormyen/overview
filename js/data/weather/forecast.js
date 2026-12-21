@@ -426,19 +426,18 @@ class SkyForecast {
   rainbows(clock, now, lat, lon) {
     const rows = now < this.weather.expires ? this.weather.data : null;
     if (!rows) return [];
-    const key = [clock.day, clock.zone, lat, lon].join("/");
+    const key = [clock.zone, lat, lon].join("/");
     if (this.rainbowKey !== key || this.rainbowRows !== rows) {
       this.rainbowKey = key;
       this.rainbowRows = rows;
-      this.rainbowTimes = [];
-      for (const row of rainbowWindows(rows, lat, lon)) {
-        if (Math.abs(row.time - clock.noon) > 14 * HOUR_MS) continue;
-        const wall = wallTime(new Date(row.time), clock.zone);
-        if (Math.floor(+wall / DAY_MS) === clock.day)
-          this.rainbowTimes.push({time: row.time, minute: wall.getUTCHours() * 60 + wall.getUTCMinutes()});
-      }
+      this.rainbowTimes = rainbowWindows(rows, lat, lon).map(({time}) => {
+        const wall = wallTime(new Date(time), clock.zone);
+        return {time, minute: wall.getUTCHours() * 60 + wall.getUTCMinutes()};
+      });
     }
-    return this.rainbowTimes;
+    // Use elapsed time for the rolling dial, including the five-minute fade.
+    const current = +clock.currentDate;
+    return this.rainbowTimes.filter(({time}) => time > current - 5 * 60000 && time <= current + DAY_MS);
   }
 
   upcoming(clock, now, rows = now < this.weather.expires ? this.weather.data : null) {

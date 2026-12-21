@@ -38,7 +38,6 @@ function DrawSky(shared) {
   const tracks = new DialTracks();
   const ribbons = new WindRibbons();
   const meteors = new MeteorShower();
-  const folds = new Map();
   let previewKind, previewStart, spin;
   const stars = new NightSky();
   this.hideWeather = () => {
@@ -463,7 +462,7 @@ function DrawSky(shared) {
       c.restore();
     }
     const event = kind === "aurora" || kind === "meteors" ? kind : "";
-    const { rain, fog, snow, storms, rainbows } = layers;
+    const { rain, fog, snow, storms } = layers;
     const auroraNight = event === "aurora" ? [band.missing ? 0 : set, nightLength] : null;
     const effects = [rain, fog, snow, storms, auroraNight];
     const visible = event || effects.some((values) => values?.length);
@@ -503,25 +502,7 @@ function DrawSky(shared) {
     if (settings.wind.value) wind();
     weather.image?.paintFrame?.(seconds);
     weather.draw(c, -width / 2, -height / 2, width, height, 1 - blackout);
-    for (const fold of folds.values()) fold.target = 0;
-    rainbows.forEach((minute, i) => {
-      const strength = scene.rainbowStrength?.[i] ?? rainbowOpacity(t - minute);
-      if (!strength) return;
-      if (!folds.has(minute)) folds.set(minute, new RainbowFold());
-      const fold = folds.get(minute);
-      // Keep the faint advance forecast fully spread until the event passes.
-      fold.target = t <= minute ? 1 : strength;
-      fold.brightness = strength / fold.target;
-    });
-    for (const [minute, fold] of folds) {
-      const opening = fold.update(fold.target, now, moving, travelling);
-      if (!opening && !fold.target) {
-        folds.delete(minute);
-        continue;
-      }
-      drawRainbow(c, width, height, a(minute), fold.brightness * opening * (1 - blackout),
-        moving ? seconds : null, glow, dot, opening);
-    }
+    drawRainbows(c, width, height, a, scene, clock.currentDate, blackout, moving ? seconds : null, glow, dot);
     const flights = meteors.update(now, kind === "meteors", reduced.matches, moving, travelling);
     if (flights.length && !blackout) meteors.draw(c, flights, width, height, rotation, glow, dot);
     this.marker = null;

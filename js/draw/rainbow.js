@@ -1,20 +1,16 @@
 "use strict";
 
-// Keep the same opening and closing motion during quick scrubs. The
-// forecast controls the target. A full fold takes at least 420 ms.
-class RainbowFold {
-  amount = 0;
-  last = null;
-
-  update(target, now, moving, travelling = false) {
-    if (target >= this.amount) this.quickExit = false;
-    else if (travelling) this.quickExit = true;
-    const duration = this.quickExit ? TRAVEL_FADE_MS : 420;
-    const step = this.last == null ? 0 : Math.min(1, (now - this.last) / duration);
-    this.last = now;
-    this.amount = moving ? Math.max(this.amount - step, Math.min(this.amount + step, target)) : target;
-    return this.amount;
-  }
+// Use displayed time for both brightness and spread. A jump past the
+// five-minute fade must leave no trace of the previous frame.
+function drawRainbows(c, width, height, angle, scene, date, blackout, seconds, glow, dot) {
+  scene.layers.rainbows.forEach((minute, i) => {
+    const strength = scene.rainbowStrength?.[i] ?? rainbowOpacity(scene.t - minute);
+    if (!strength) return;
+    const time = scene.rainbowTimes?.[i];
+    const upcoming = time == null ? scene.t <= minute : date <= time;
+    drawRainbow(c, width, height, angle(minute), strength * (1 - blackout),
+      seconds, glow, dot, upcoming ? 1 : strength);
+  });
 }
 
 // Draw separately so the time marker can fade each rainbow independently
