@@ -3,9 +3,14 @@
 // Use displayed time for both brightness and spread. A jump past the
 // five-minute fade must leave no trace of the previous frame.
 function drawRainbows(c, width, height, angle, scene, date, blackout, seconds, glow, dot) {
-  scene.layers.rainbows.forEach((minute, i) => {
+  const minutes = scene.layers.rainbows;
+  minutes.forEach((minute, i) => {
     const strength = scene.rainbowStrength?.[i] ?? rainbowOpacity(scene.t - minute);
     if (!strength) return;
+    // During the fade, tomorrow's forecast can occupy the same tick.
+    // Draw only the stronger one so the two images do not add together.
+    if (minutes.length > 1 && minutes.some((other, j) => other === minute &&
+        (scene.rainbowStrength[j] > strength || (j < i && scene.rainbowStrength[j] === strength)))) return;
     const time = scene.rainbowTimes?.[i];
     const upcoming = time == null ? scene.t <= minute : date <= time;
     drawRainbow(c, width, height, angle(minute), strength * (1 - blackout),
@@ -48,10 +53,10 @@ function drawRainbow(target, width, height, angle, opacity, seconds, glow, dot, 
     colors.forEach((color, i) => spectrum.addColorStop(.5 + bandAngle(i, half), `rgb(${color})`));
     spectrum.addColorStop(.5 + half, `rgba(${colors.at(-1)},0)`);
     c.fillStyle = spectrum;
-    c.globalAlpha = opacity * alpha * (1 - Math.abs(shimmer) * .32);
+    c.globalAlpha = alpha * (1 - Math.abs(shimmer) * .32);
     c.fillRect(0, -length / 2, reach, length);
   }
-  c.globalAlpha = opacity;
+  c.globalAlpha = 1;
   c.globalCompositeOperation = "screen";
   // Cool reflected light runs alongside the spectrum without obscuring it.
   const halo = Math.min(190, reach);
@@ -70,10 +75,10 @@ function drawRainbow(target, width, height, angle, opacity, seconds, glow, dot, 
     [-.64, "#433aff00"], [-.25, "#534fff70"], [-.1, "#13bfffbd"],
     [0, "#d9ffffd9"], [.095, "#ffed89a6"], [.22, "#ff567b63"], [.62, "#ff528000"]
   ]) bloom.addColorStop(.5 + Math.atan(offset * spread) / (2 * pi), color);
-  c.globalAlpha = opacity * (.94 + .06 * Math.sin(time * .89));
+  c.globalAlpha = .94 + .06 * Math.sin(time * .89);
   c.fillStyle = bloom;
   c.fillRect(0, -length / 2, reach, length);
-  c.globalAlpha = opacity;
+  c.globalAlpha = 1;
   const sweep = .53 + .32 * Math.sin(time * .89);
   glow(reach * sweep, 0, Math.min(70, reach * .36), "122,255,248", .38, c);
   // Keep each facet on a moving stop of the core gradient.
@@ -85,7 +90,7 @@ function drawRainbow(target, width, height, angle, opacity, seconds, glow, dot, 
     const y = (x + 14) * Math.tan(bandAngle(band, Math.atan(core * spread)));
     const pulse = (.5 + .5 * Math.cos(time * (1.6 + .24 * (i % 6)) + i * 2.41)) ** 6;
     const brilliance = (.14 + .86 * pulse) * skyEase(f * 5);
-    c.globalAlpha = opacity * brilliance;
+    c.globalAlpha = brilliance;
     dot(x, y, .45 + pulse * .86, `rgb(${color})`, c);
     if (pulse < .08) continue;
     glow(x, y, 13 + 10 * pulse, color, .86, c);
@@ -99,7 +104,7 @@ function drawRainbow(target, width, height, angle, opacity, seconds, glow, dot, 
     c.fillStyle = `rgb(${color})`;
     c.fill();
   }
-  c.globalAlpha = opacity;
+  c.globalAlpha = 1;
   glow(0, 0, 42, "255,241,203", .65, c);
   glow(0, 0, 14, "255,254,236", 1, c);
   dot(0, 0, 2.2, "#fffef2", c);
@@ -118,7 +123,7 @@ function drawRainbow(target, width, height, angle, opacity, seconds, glow, dot, 
   target.rotate(angle);
   target.translate(SKY_TRACK_RADIUS, 0);
   target.scale(1, .015 + .985 * skyEase(opening));
-  target.globalAlpha *= .72;
+  target.globalAlpha *= .72 * opacity;
   target.drawImage(rainbowLayer, -42, -480 / scale, w / scale, 960 / scale);
   target.restore();
 }

@@ -958,6 +958,30 @@ test("rainbow follows the displayed time during fast jumps and reversals", () =>
   assert.deepEqual(frame(5), []);
   assert.deepEqual(frame(-1440), [[540, .32, 1]]);
   assert.deepEqual(frame(-1441), []);
+
+  // Two forecasts can share the same dial position on consecutive days.
+  forecast.weather.data = [...forecast.weather.data,
+    ...forecast.weather.data.map(row => ({...row, time: row.time + 86400000}))];
+  assert.deepEqual(frame(0), [[540, 1, 1]]);
+  assert.deepEqual(frame(2.5), [[540, .5, .5]]);
+  assert.deepEqual(frame(31), [[540, .32, 1]]);
+});
+
+test("rainbow preview opacity applies once to the complete image", () => {
+  const ctx = load();
+  loadWeatherScripts(ctx);
+  const gradient = () => ({addColorStop() {}});
+  const layer = {
+    createLinearGradient: gradient, createConicGradient: gradient,
+    save() {}, restore() {}, translate() {}, scale() {}, fillRect() {}, clearRect() {},
+    beginPath() {}, lineTo() {}, fill() {}
+  };
+  ctx.document = {createElement: () => ({getContext: () => layer})};
+  const target = {
+    globalAlpha: 1, save() {}, restore() {}, rotate() {}, translate() {}, scale() {},
+    drawImage() { assert.equal(this.globalAlpha, .72 * .32); }
+  };
+  ctx.drawRainbow(target, 800, 600, 0, .32, 0, () => {}, () => {});
 });
 
 test("cloud masks reuse the same shape samples and resume full detail after travel", () => {
