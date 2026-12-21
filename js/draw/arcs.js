@@ -22,6 +22,23 @@ function solarTrack(band) {
   };
 }
 
+// Intersect the unwrapped lunar track with the nights on either side of
+// sunrise. Keep the original endpoints for dots, including those in daylight.
+function nightSegments(moon, sun) {
+  if (!moon.length || sun.length >= 1440) return [];
+  const rise = moon.centre - moon.length / 2, set = rise + moon.length;
+  if (!sun.length) return [[rise, set]];
+  const sunset = sun.centre + sun.length / 2;
+  const first = sunset + Math.floor((rise - sunset) / 1440) * 1440;
+  const segments = [];
+  for (const start of [first, first + 1440]) {
+    const lower = Math.max(rise, start);
+    const upper = Math.min(set, start + (1440 - sun.length));
+    if (lower < upper) segments.push([lower, upper]);
+  }
+  return segments;
+}
+
 function arcDelta(from, to) {
   const delta = to - from;
   return delta - 1440 * Math.round(delta / 1440);

@@ -281,16 +281,17 @@ function DrawSky(shared) {
       const peak = a(sun.centre + offset * skyEase(Math.min(t, 1440 - t) / 180));
       const x0 = SKY_TRACK_RADIUS * Math.cos(peak), y0 = SKY_TRACK_RADIUS * Math.sin(peak);
       c.lineCap = "round";
-      // Paint the quieter lunar track first so daylight stays on top.
+      // The gold stroke is translucent. Leave its entire sector clear of blue.
+      c.save();
+      c.lineCap = "butt";
+      c.globalAlpha = .38 + .28 * night;
       for (const moon of moons) {
-        if (!moon.length) continue;
-        c.save();
-        c.globalAlpha = .38 + .28 * night;
-        const from = a(moon.centre - moon.length / 2), to = a(moon.centre + moon.length / 2);
-        arc(SKY_TRACK_RADIUS, from, to, "rgba(160,202,255,.13)", 3);
-        arc(SKY_TRACK_RADIUS, from, to, "rgba(221,239,255,.8)", .85);
-        c.restore();
+        for (const [from, to] of nightSegments(moon, sun)) {
+          arc(SKY_TRACK_RADIUS, a(from), a(to), "rgba(160,202,255,.13)", 3);
+          arc(SKY_TRACK_RADIUS, a(from), a(to), "rgba(221,239,255,.8)", .85);
+        }
       }
+      c.restore();
       if (sun.length)
         for (const [stroke, blur, opacity, color] of [
           [20, 29, .48, "#ffab40"],
@@ -344,11 +345,15 @@ function DrawSky(shared) {
         for (const side of [-1, 1]) {
           const alpha = side < 0 ? track.riseDot : track.setDot;
           if (!alpha) continue;
-          const angle = a(track.centre + side * track.length / 2);
+          const minute = track.centre + side * track.length / 2;
+          const angle = a(minute);
           const x = SKY_TRACK_RADIUS * Math.cos(angle), y = SKY_TRACK_RADIUS * Math.sin(angle);
           c.save();
           c.globalAlpha *= alpha;
-          glow(x, y, halo, rgb, strength);
+          // Keep the solid moon dot on the gold line without a blue halo there.
+          const clearance = Math.abs(arcDelta(sun.centre, minute)) - sun.length / 2;
+          const fade = track === sun || !sun.length ? 1 : skyEase(clearance / 20);
+          glow(x, y, halo, rgb, strength * fade);
           dot(x, y, 1.6, color);
           c.restore();
         }

@@ -1408,3 +1408,22 @@ test("separate lunar intervals stay separate on a day with three crossings", () 
   assert.equal(ctx.lunarTrack(moon, 1).length, 720);
   assert.equal(ctx.lunarTrack(moon, 1).riseDot, 1);
 });
+
+test("moon strokes leave the entire sun arc clear without moving either moon dot", () => {
+  const ctx = load();
+  loadSkyScripts(ctx);
+  const track = (from, to) => ({centre:(from + to) * 30, length:(to - from) * 60, riseDot:1, setDot:1});
+  const day = track(6, 18);
+  function check(from, to, sun, expected) {
+    const moon = Object.freeze(track(from, to));
+    const actual = Array.from(ctx.nightSegments(moon, sun), pair => Array.from(pair, m => m / 60));
+    assert.deepEqual(actual, expected);
+    assert.deepEqual(moon, track(from, to));
+  }
+  check(4, 21, day, [[4, 6], [18, 21]]);
+  check(9, 12, day, []);
+  check(16, 32, day, [[18, 30]]);
+  check(0, 24, track(20, 28), [[4, 20]]);
+  check(4, 21, track(0, 0), [[4, 21]]);
+  check(4, 21, track(0, 24), []);
+});
