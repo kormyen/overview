@@ -1,28 +1,18 @@
 # IDEAS
 
-## Additions
+## Things I’d like to try
 
-- Add text info, ideally editable (next/prev; day, full moon, month, year etc).
-- Add geolocation drag to change - drag on earth to change x and y of lat and long.
-- Add change planet (show the time on Mars with this clock design)
+- Choose what the numbers show. How long until the next full Moon?
+- Drag a little globe to change where you are.
+- Mark blue moons and supermoons on the timeline.
+- Put a tiny Moon on each full Moon date around the year.
+- Show when the Moon is closest to Earth and furthest away (perigee and apogee).
+- Do the same for Earth’s orbit around the Sun (perihelion and aphelion).
 
-## New info diplay option
+## Maybe
 
-### Likely
-
-- Rainfall amount/weather by hour (around 24h clock).
-- Moon types (blood, blue, super etc).
-- Show full moon dates as little moon by day of year.
-- Show Moon's apogee and perigee (eliptical orbit around Earth)
-- Show Earth's aphelion and perihelion (eliptical orbit around Sol)
-
-### Unlikely
-
-- Moon rise/set time.
-- Geolocation? As contenent lines over earth.
-- Seasons? (23.4 degree axial tilt of Earth) Displayed via sunrise/sunset markers. (or show around outside of month/date?)
-- Solstice? Show around outside of month/date?
-- Presession? (25,772~ year cycle) Could be 
-- Moon distance? Moon position adjustments and distance lines.
-- Lunar eclipses?
-- Moon perigee and apogee
+- Draw the continents on the globe.
+- Mark the solstices on the daylight arc. How long is the longest day here? How short is the shortest?
+- Show the seasons around the outside of the year.
+- Let the Moon’s distance from Earth change its position on the dial.
+- Zoom out far enough to see Earth’s axis wobble over thousands of years.

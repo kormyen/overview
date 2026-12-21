@@ -1,38 +1,43 @@
 # RESEARCH
 
-## Moon data options
+These are the bits behind the [live clock](https://overview.kor.nz/).
 
--- https://github.com/Fabiz/MeeusJs
--- https://tealdulcet.com/weather/moon.js
+## Sun, Moon and stars
 
-## Sun data options
+- [SunCalc](https://github.com/mourner/suncalc) gives us sunrise, sunset, twilight, moonrise, moonset and the phase of the Moon.
+- [Astronomy Engine](https://github.com/cosinekitty/astronomy) by Don Cross calculates eclipse times and helps work out which stars and meteor showers you can see from your part of the planet.
+- The star map uses 8,920 stars from [HYG v4.1 by David Nash, Astronexus](https://github.com/astronexus/HYG-Database/tree/main/hyg/CURRENT). We rounded the positions, magnitudes and colour indices. The original and adapted data use [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
--- https://github.com/commenthol/astronomia
--- https://github.com/Fabiz/MeeusJs
--- https://tealdulcet.com/weather/riseset.js
--- https://github.com/Triggertrap/sun-js
+The sky uses the nearest local midnight when you open the clock. It stays still while you time travel. Change location or time zone and the clock draws it again.
 
-## Tide data options
+The timeline looks five years ahead for eclipses and meteor showers. For the Perseids and Geminids we start with their usual peak dates and look for a dark hour when the point they appear to come from is high in your sky.
 
-### Tide Libs
+## Weather
 
-- https://github.com/joelkoz/xtwsd (server... Required harmonics data seems to be not available other than the US)
-- https://github.com/neaps/tide-predictor (js! Required harmonics data seems to be not available other than the US)
+[Open-Meteo](https://open-meteo.com/en/docs) supplies hourly forecasts. We use wind, gusts, temperature, UV, visibility, precipitation and cloud cover at different heights. The forecast gives us the amount of cloud. The clock draws the shapes and lights them with the Sun and Moon.
 
-Conclusion: Seems like libs need "harmonics data" which is not readily available. Will need to use an API.
+**Will there be a rainbow?** Look for rain with the Sun above the horizon but below 42°. Check how much direct sunlight gets through and whether the shower clears in the next two hours. Pick the brightest hour in each run of possible rainbows. It’s a guess. You still need the rain in front of you and the Sun behind you.
 
-### Tide APIs
+For auroras the clock downloads the [NOAA Space Weather Prediction Center forecast](https://www.swpc.noaa.gov/products/aurora-30-minute-forecast) and checks your location on your device.
 
-#### Global
+The clock rounds coordinates to two decimal places for Open-Meteo. It can use a saved forecast for up to three hours. Beyond coverage it simulates weather. The Auckland demo uses weather and waves from 20 December 2026. Some examples use Auckland Airport wind data from the [IEM archive](https://mesonet.agron.iastate.edu/request/download.phtml). Simulated weather never creates timeline events.
 
-- https://stormglass.io/global-tide-api/ (Global. 10 requests / day free. Could work free maybe.)
+## Sea
 
-- https://api.marea.ooo/ (Global. 100 free requests only. Can pre-pay or min $5 subscription.)
-- https://www.worldtides.info/apidocs (Global. 100 free requests only. Can pre-pay or min $5 subscription.)
+[Open-Meteo Marine](https://open-meteo.com/en/docs/marine-weather-api) supplies significant wave height, sea surface temperature and modelled sea level. The sea level includes tides and other changes, including the effect of air pressure.
 
-- https://dev.qweather.com/en/docs/api/ocean/tide/ (Global. $0.0011NZD per request.)
+**Why can the tide be negative?** It depends where you put zero. Open-Meteo uses global mean sea level. A nautical chart uses a local reference called chart datum.
 
-#### Country specific
+For central Auckland, [LINZ](https://www.linz.govt.nz/guidance/marine-information/tide-prediction-guidance/standard-port-tidal-levels) puts local mean sea level 1.94 m above chart datum. The clock adds 1.94 m to the forecast level. A reading of −1.0 m becomes about 0.9 m above chart datum. Global and local mean sea level can differ, so this is approximate.
 
-- https://developer.niwa.co.nz/docs/tide-api/latest/overview (New Zealand only. Free?)
-- https://api.sehavniva.no/tideapi_en.html (Norway only. Free)
+For another port, enter its mean sea level above chart datum in **Weather and location**. Otherwise the display stays relative to mean sea level. The ring uses relative heights, so changing the reference doesn’t change when it lights up.
+
+An optional [Stormglass](https://stormglass.io/global-tide-api/) key gives local high and low tide times and heights. The clock estimates the heights between them using a cosine curve. The browser stores the key and forecast on your device.
+
+**These heights are estimates. They don’t tell you how much water is under your boat. Don’t use them for navigation.**
+
+## Other things I looked at
+
+- Sun and Moon calculations — [MeeusJs](https://github.com/Fabiz/MeeusJs), [Astronomia](https://github.com/commenthol/astronomia), [sun-js](https://github.com/Triggertrap/sun-js), [moon.js](https://tealdulcet.com/weather/moon.js) and [riseset.js](https://tealdulcet.com/weather/riseset.js).
+- Local tide calculations — [xtwsd](https://github.com/joelkoz/xtwsd) and [tide-predictor](https://github.com/neaps/tide-predictor). The tricky bit was finding the harmonic data for each port.
+- Other tide services — [Marea](https://api.marea.ooo/), [WorldTides](https://www.worldtides.info/apidocs), [QWeather](https://dev.qweather.com/en/docs/api/ocean/tide/), [NIWA](https://developer.niwa.co.nz/docs/tide-api/latest/overview) and [Norway’s tide API](https://api.sehavniva.no/tideapi_en.html).
