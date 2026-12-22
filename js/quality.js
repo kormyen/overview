@@ -8,6 +8,8 @@ class RenderQuality {
   effects = {clouds: 0, weather: 0, rain: 0, snow: 0, stars: 0, wind: 0};
   costs = {};
   recovery = 12;
+  paused = false;
+  retryDelay = 15000;
   interval = 1000 / 60;
 
   constructor() {
@@ -16,7 +18,7 @@ class RenderQuality {
 
   reset() {
     this.last = this.ready = this.next = null;
-    this.slow = this.smooth = 0;
+    this.slow = this.smooth = this.severe = 0;
     this.window = [];
   }
 
@@ -48,10 +50,20 @@ class RenderQuality {
       this.restored = now;
     }
     this.level = this.steps.length;
-    this.reset();
+    // A smaller effect can help immediately. Keep counting consecutive
+    // slow windows across that change until the frame rate recovers.
+    if (this.severe) this.slow = this.smooth = 0;
+    else this.reset();
   }
 
-  sample(now) {
+  sample(now, ambient = true) {
+    // A static clock cannot measure animation cost. Try real motion briefly,
+    // then wait longer between attempts on consistently slow devices.
+    if (this.paused) {
+      if (now < this.retryAt || !ambient) return;
+      this.paused = false;
+      this.reset();
+    }
     const dt = now - (this.last ?? now);
     if (this.last == null || dt > 500) {
       this.reset();
@@ -59,6 +71,7 @@ class RenderQuality {
       this.start = this.ready;
     }
     this.last = now;
+    if (!ambient) this.severe = 0;
     if (now < this.ready || dt <= 0) return;
     this.window.push(dt);
     if (now - this.start < 500) return;
@@ -74,6 +87,18 @@ class RenderQuality {
     const budget = Math.max(1000 / 60, this.interval);
     const mean = samples.reduce((sum, n) => sum + Math.min(n, 80), 0) / samples.length;
     const uneven = samples.length >= 10 && high > budget * 1.5 && high - low > 8;
+    this.severe = ambient && mean > 50 ? this.severe + 1 : 0;
+    if (this.severe >= 4) {
+      this.paused = true;
+      this.retryAt = now + this.retryDelay;
+      this.retryDelay = Math.min(120000, this.retryDelay * 2);
+      this.reset();
+      return;
+    }
+    if (this.retryAt && now - this.retryAt >= 10000 && mean < 45) {
+      this.retryDelay = 15000;
+      this.retryAt = null;
+    }
     this.slow = mean > budget * 1.2 || uneven ? this.slow + 1 : 0;
     this.smooth = mean < budget * 1.08 && !uneven ? this.smooth + 1 : 0;
     if (this.slow >= 4 && this.level < 4) this.adjust(1, now);
@@ -83,7 +108,7 @@ class RenderQuality {
 
   // Carry the fractional interval forward on displays such as 75 Hz.
   skip(now, ambient, editing = false) {
-    if (!ambient || (!editing && this.level < 4)) {
+    if (this.paused || !ambient || (!editing && this.level < 4)) {
       this.next = null;
       return false;
     }

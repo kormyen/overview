@@ -46,11 +46,14 @@ function DrawSky(shared) {
     if (weather.target) weather = new WeatherFade();
   };
 
-  this.display = (c, x, y, clock, scene, series, degrees, quality) => {
+  this.animationEnabled = () => settings.constantAnimation.value && !reduced.matches;
+
+  this.display = (c, x, y, clock, scene, series, degrees, quality, paused) => {
     const { band, t, kind, hours, layers, moonPhase } = scene;
     const preview = scene.example && !scene.shadow && (kind === "blood" || kind === "eclipse");
     const now = performance.now();
-    const moving = settings.constantAnimation.value && !reduced.matches;
+    const instant = reduced.matches || paused;
+    const moving = this.animationEnabled() && !paused;
     const cost = this.cost = {stars: 0, wind: 0, rain: 0, snow: 0};
     const seconds = moving ? now / 1000 : 0;
     // Modulate only the light. Keep forecast geometry and celestial positions fixed.
@@ -216,7 +219,7 @@ function DrawSky(shared) {
     }
     function wind() {
       const segments = moving && quality.wind ? 16 : 26;
-      const values = ribbons.update(scene.windHours || hours, now, reduced.matches || scene.example,
+      const values = ribbons.update(scene.windHours || hours, now, instant || scene.example,
         clock.jumping || clock.fastTravel);
       for (let j = 0; j < 24; j++) {
         const { from: d, speed: v } = values[j] || {},
@@ -317,7 +320,7 @@ function DrawSky(shared) {
             c.globalCompositeOperation = "screen";
           }
           const falloff = [[0, 1], [.16, .88], [.33, .57], [.53, .21], [.8, .04], [1, 0]];
-          const sweeping = !reduced.matches && sunWeight > 0 && sunWeight < 1;
+          const sweeping = !instant && sunWeight > 0 && sunWeight < 1;
           const span = sun.length / 1440;
           // Keep the conic seam in the night portion, away from the rounded caps.
           const margin = (1 - span) / 2;
@@ -485,7 +488,7 @@ function DrawSky(shared) {
       renderWeather,
       weatherTint(scene),
       now,
-      reduced.matches || !!scene.debug, travelling
+      instant || !!scene.debug, travelling
     );
     const setupCost = performance.now() - weatherStart;
     background();
@@ -498,7 +501,7 @@ function DrawSky(shared) {
     sunlight.rain = rain;
     const cloudStart = performance.now();
     clouds.update(x * 2, y * 2, scene.cloudLayers || layers, rotation, scene.cloudStyle,
-      scene.debug, a(t), sunlight, reduced.matches, scene.cloudStart, scene.cloudFraction, moving,
+      scene.debug, a(t), sunlight, instant, scene.cloudStart, scene.cloudFraction, moving,
       Math.abs(clock.spinBlur) > .2 || clock.fastTravel, clock.travelRate, quality.clouds);
     clouds.draw(c, width, height);
     cost.clouds = performance.now() - cloudStart;
@@ -529,7 +532,7 @@ function DrawSky(shared) {
     weather.draw(c, -width / 2, -height / 2, width, height, 1 - blackout);
     cost.weather = visible ? Math.max(0, setupCost + performance.now() - paintStart - cost.rain - cost.snow) : 0;
     drawRainbows(c, width, height, a, scene, clock.currentDate, blackout, moving ? seconds : null, glow, dot);
-    const flights = meteors.update(now, kind === "meteors", reduced.matches, moving, travelling);
+    const flights = meteors.update(now, kind === "meteors", instant, moving, travelling);
     if (flights.length && !blackout) meteors.draw(c, flights, width, height, rotation, glow, dot);
     const dialStart = performance.now();
     this.marker = null;

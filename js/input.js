@@ -81,7 +81,9 @@ function Input(view) {
   }
 
   let drag, turn = 0, previewDelta = 0, speed = 0, swipeDelta = 0, last = 0;
-  const readout = new ClockReadout(reduced);
+  const readout = new ClockReadout({
+    get matches() { return reduced.matches || view.animationPaused; }
+  });
 
   function stop() {
     hover = undefined;

@@ -61,7 +61,15 @@ class SkyDebug {
 
   get active() { return this.open || this.index != null; }
 
-  measure(now, quality, total, cost) {
+  measure(now, quality, total, cost, paused) {
+    if (paused) {
+      this.sample = null;
+      if (this.open) {
+        this.stats.textContent = "Static · Low performance";
+        this.times.textContent = "Animation check in " + Math.max(0, Math.ceil((quality.retryAt - now) / 1000)) + " s";
+      }
+      return;
+    }
     const s = this.sample;
     if (!s || now - s.last > 500) {
       if (this.open) this.stats.textContent = s ? "Idle" : "Measuring…";

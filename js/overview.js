@@ -75,8 +75,10 @@ function Overview() {
   const draw = timestamp => {
     frame = null;
     const editing = state.mode === globals.MODE_SETTINGS;
-    if (!editing) quality.sample(timestamp);
-    else quality.last = null;
+    const enabled = sky.animationEnabled();
+    if (editing) quality.last = null;
+    else if (enabled) quality.sample(timestamp, ambient);
+    else quality.reset();
     if (quality.skip(timestamp, ambient, editing)) {
       frame = requestAnimationFrame(draw);
       return;
@@ -121,12 +123,13 @@ function Overview() {
     resize(timestamp);
     ctx.clearRect(0, 0, width, height);
     const x = width / 2, y = height / 2;
+    this.animationPaused = quality.paused && enabled;
     input.readout(clock, series, scene, update);
     const size = fitDial(!debug.active);
     this.dial = {x, y, height, rulerCenter: width > height && !debug.active ? rulerCenter : x,
       deadZone: size * .07, radius: size * 228 / SKY_SIZE,
       swipeTop: y + size * 202 / SKY_SIZE};
-    const fading = sky.display(ctx, x, y, clock, scene, series, 180, quality.effects);
+    const fading = sky.display(ctx, x, y, clock, scene, series, 180, quality.effects, this.animationPaused);
     const blackout = sky.blackout;
     const uiOpacity = 1 - .5 * blackout;
     if (settings.year.value && !debug.active) {
@@ -144,15 +147,18 @@ function Overview() {
     input.drawGuide(ctx, sky.marker);
     const total = performance.now() - started;
     if (!editing) {
-      quality.record(sky.cost, total);
-      debug.measure(timestamp, quality, total, sky.cost);
+      if (!this.animationPaused) quality.record(sky.cost, total);
+      debug.measure(timestamp, quality, total, sky.cost, this.animationPaused);
     }
     if (active || fading || timestamp < restoreAt) {
       ambient = !active && !clock.travelRate && timestamp >= restoreAt && !frame;
       if (!frame && !document.hidden) frame = requestAnimationFrame(draw);
     } else {
       quality.reset();
-      timer = setTimeout(this.refresh, 1000);
+      timer = setTimeout(() => {
+        this.refresh();
+        ambient = true;
+      }, 1000);
     }
   };
 

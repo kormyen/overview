@@ -119,3 +119,43 @@ test("snow pressure reduces only snow and recovery reverses the change", () => {
   run(480, 16);
   assert.equal(quality.effects.snow, 0);
 });
+
+test("static fallback requires sustained ambient performance below 20 FPS", () => {
+  const {quality, run} = session();
+  run(100, 50);
+  assert.equal(quality.paused, false);
+  run(15, 65);
+  run(80, 16);
+  assert.equal(quality.paused, false);
+  run(60, 65);
+  assert.equal(quality.paused, true);
+  assert.equal(quality.skip(quality.retryAt - 1, false), false);
+});
+
+test("slow interaction and deliberate one-second idle ticks do not pause motion", () => {
+  const quality = new RenderQuality();
+  for (let t = 0; t < 8000; t += 75) quality.sample(t, false);
+  for (let t = 9000; t < 19000; t += 1000) quality.sample(t);
+  assert.equal(quality.paused, false);
+});
+
+test("idle draws preserve the pause, failed retries back off and sustained recovery clears the delay", () => {
+  const quality = new RenderQuality();
+  let now = 0;
+  for (const delay of [15000, 30000, 60000, 120000, 120000]) {
+    for (let i = 0; i < 60 && !quality.paused; i++) quality.sample(now += 65);
+    assert.ok(quality.paused);
+    assert.equal(quality.retryAt - now, delay);
+    quality.reset();
+    quality.sample(now + delay - 1);
+    assert.ok(quality.paused);
+    now += delay;
+    quality.sample(now, false);
+    assert.ok(quality.paused);
+    quality.sample(++now);
+    assert.equal(quality.paused, false);
+  }
+  for (let i = 0; i < 750; i++) quality.sample(now += 16);
+  assert.equal(quality.retryDelay, 15000);
+  assert.equal(quality.paused, false);
+});

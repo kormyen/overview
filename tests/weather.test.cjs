@@ -1003,10 +1003,10 @@ test("cloud masks reuse the same shape samples and resume full detail after trav
   };
   const cloud = new ctx.CloudLayer();
   const mask = amount => ({clouds: [[0,1440,amount,false,"mist"]], snow: [], rain: []});
-  function render(fast, amount, width = 200, rate = 0, expected = fast ? 160 : 320, level = 0) {
+  function render(fast, amount, width = 200, rate = 0, expected = fast ? 160 : 320, level = 0, moving = true) {
     samples = 0;
     cloud.update(width, 400, mask(amount), 0, null, false, 0,
-      {intensity: 0, rose: 0}, false, mask(.6), .5, true, fast, rate, level);
+      {intensity: 0, rose: 0}, false, mask(.6), .5, moving, fast, rate, level);
     let height;
     cloud.draw({drawImage(canvas) { height = canvas.height; }}, width, 400);
     assert.equal(height, expected);
@@ -1028,6 +1028,11 @@ test("cloud masks reuse the same shape samples and resume full detail after trav
   render(false, .9, 240, 0, 240, 2);
   render(true, .9, 240, 0, 160, 2);
   render(false, .9, 240, 0, 240, 2);
+  render(false, .9, 240, 0, 320, 0);
+  // Static weather keeps full detail when idle, even after reduced animation.
+  render(false, .9, 240, 0, 480, 2, false);
+  render(true, .9, 240, 120000, 128, 2, false);
+  render(false, .9, 240, 0, 480, 2, false);
   render(false, .9, 240, 0, 320, 0);
   cloud.hide();
   assert.ok(render(false, .9) >= initial);

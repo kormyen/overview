@@ -290,7 +290,7 @@ function CloudLayer() {
     // Reduce only the diffuse field further while crossing those boundaries.
     const accelerated = Math.abs(motion.speed) > (previousDetail <= 160 ? 1.5 : 2.5);
     const rapid = Math.abs(rate) > (previousDetail === 128 ? 72000 : 108000);
-    const detail = (fast || accelerated) && moving && start ? (rapid ? 128 : 160) :
+    const detail = (fast || (moving && accelerated)) && start ? (rapid ? 128 : 160) :
       moving && level >= 2 ? 240 : 320;
     const keyFor = (data, resolution = detail) => data.clouds.length || data.snow.length ?
       JSON.stringify([width, height, Math.round(rotation * 100), data.clouds, data.snow, style, debug, moving, resolution]) : null;
@@ -363,7 +363,7 @@ function CloudLayer() {
   // Keep the forecast mask still while the density field moves underneath.
   function makeLayer(width, height, layers, rotation, style, debug, moving, detail = 320, seed = null) {
     const live = layers.clouds.some(layer => layer[4]) || (!debug && layers.snow.length);
-    const scale = (moving ? detail : style ? 900 : live ? 480 : 300) / Math.max(width, height);
+    const scale = (moving || detail <= 160 ? detail : style ? 900 : live ? 480 : 300) / Math.max(width, height);
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
