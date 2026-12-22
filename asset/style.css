@@ -43,6 +43,14 @@ input[type="text"], input[type="password"], textarea {
 }
 #overview { touch-action: none; cursor: grab; }
 #overview:active { cursor: grabbing; }
+#timeFade {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: #182432;
+  opacity: 0;
+}
 .overview-settings-container, #timelineRows {
   margin-right: calc(4px - var(--card-inset));
   padding-right: 16px;

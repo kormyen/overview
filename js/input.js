@@ -14,7 +14,8 @@ function Input(view) {
   const timeline = document.getElementById("timeline");
   const timelineToggle = document.getElementById("timelineToggle");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  let jump, dismissed = false;
+  const cover = document.getElementById("timeFade");
+  let jump, fade, transition, dismissed = false;
   let controlsOpacity = 1, controlsFade;
   let releasedGuide, hover;
   const hoverStrength = .32;
@@ -36,7 +37,7 @@ function Input(view) {
     return cx < view.dial.x ? event.clientX <= 2 * cx : event.clientY > view.dial.swipeTop;
   }
   function updateHover(event) {
-    if (event.pointerType !== "mouse" || event.buttons || !view.dial || jump || speed ||
+    if (event.pointerType !== "mouse" || event.buttons || !view.dial || jump || fade || speed ||
         settings.dialog?.open || timeline.open || view.debug?.open) return leaveHover();
     const swipe = inSliderArea(event);
     if (swipe) {
@@ -90,7 +91,12 @@ function Input(view) {
     releasedGuide = undefined;
     drag = undefined;
     turn = previewDelta = speed = 0;
-    jump = null;
+    jump = fade = null;
+    if (transition) {
+      transition.onfinish = null;
+      transition.cancel();
+    }
+    transition = null;
     now.classList.remove("returning");
   }
 
@@ -101,21 +107,40 @@ function Input(view) {
 
   function step(direction) {
     // Repeated taps move the destination by whole days, even mid-transition.
-    const target = clampOffset((jump?.target ?? timeData.offset) + direction * DAY_MS);
+    const target = clampOffset((fade?.target ?? jump?.target ?? timeData.offset) + direction * DAY_MS);
     travelTo(target, 1000);
   }
 
   function stepMonth(direction) {
     const now = Date.now();
-    const from = now + (jump?.target ?? timeData.offset);
+    const from = now + (fade?.target ?? jump?.target ?? timeData.offset);
     travelTo(clampOffset(shiftMonth(from, direction, timeData.zone) - now), 1000);
   }
 
   function travelTo(target, duration, destination, contact) {
+    // Repeated taps during the fade change only the pending destination.
+    if (fade && !reduced.matches) {
+      fade.target = target;
+      fade.destination = destination;
+      return;
+    }
+    const opacity = transition ? Number(getComputedStyle(cover).opacity) : 0;
     stop();
     const startTime = performance.now();
     if (reduced.matches) timeData.offset = target;
-    else {
+    else if (view.animationPaused) {
+      // The compositor fades the whole clock without drawing intermediate dates.
+      const pending = {target, destination};
+      fade = pending;
+      now.disabled = false;
+      transition = cover.animate({opacity: [opacity, 1]}, {duration: 120, fill: "forwards", easing: "ease-in"});
+      transition.onfinish = () => {
+        if (fade !== pending) return;
+        pending.ready = true;
+        view.refresh();
+      };
+      return;
+    } else {
       jump = {startTime, from: timeData.offset, target, duration, destination};
       const approach = contact - Date.now();
       if (approach > timeData.offset && approach < target) jump.approach = approach;
@@ -213,7 +238,7 @@ function Input(view) {
     const distance = Math.abs(timeData.offset);
     const duration = Math.min(3000, Math.max(eventDuration(distance), 1000 * Math.min(1, distance / DAY_MS)));
     travelTo(0, duration);
-    now.classList.add("returning");
+    if (jump) now.classList.add("returning");
   }
 
   toggle.addEventListener("click", toggleSettings);
@@ -274,7 +299,7 @@ function Input(view) {
     const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
     if (!delta) return;
     event.preventDefault();
-    if (jump || speed || releasedGuide) stop();
+    if (jump || fade || transition || speed || releasedGuide) stop();
     // One minute per pixel, 15 minutes per line, or one day per page.
     const days = delta / (event.deltaMode === 2 ? 1 : event.deltaMode === 1 ? 96 : 1440);
     if (view.debug?.active) {
@@ -403,6 +428,14 @@ function Input(view) {
     // Read before the frame writes. Mobile viewport changes can settle over
     // multiple frames after rotation or browser toolbar changes.
     if (rulerBox) measureRuler();
+    // Set the offset before measuring movement. A cut has no angular speed.
+    if (fade?.ready) {
+      timeData.offset = clampOffset(fade.destination == null ? fade.target : fade.destination - Date.now());
+      fade = null;
+      transition.cancel();
+      transition = cover.animate({opacity: [1, 0]}, {duration: 180, easing: "ease-out"});
+      transition.onfinish = () => { transition = null; };
+    }
     timeData.jumping = !!jump;
     const previous = timeData.offset;
     const elapsedFrame = timestamp - last;
@@ -606,7 +639,7 @@ function Input(view) {
     // Keep both readouts in layout so rotation can fit the dial while they are invisible.
     const concealed = showSettings || (dismissed && !controlsFade);
     travel.classList.toggle("concealed", concealed);
-    now.disabled = !clock.offset && !jump;
+    now.disabled = !clock.offset && !jump && !fade;
     if (concealed) {
       rulerBox = null;
       return;

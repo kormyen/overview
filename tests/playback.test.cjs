@@ -11,7 +11,7 @@ function loadInputScripts(ctx) {
   }
 }
 
-function player(debug, reduced = false, halfWidth = 180, rulerCenter = halfWidth) {
+function player(debug, reduced = false, halfWidth = 180, rulerCenter = halfWidth, animationPaused = false) {
   let t = 0;
   const elements = new Map();
   function getElementById(id) {
@@ -41,8 +41,16 @@ function player(debug, reduced = false, halfWidth = 180, rulerCenter = halfWidth
   loadInputScripts(ctx);
   const timeData = { offset: 0 };
   const canvas = getElementById("overview");
-  const input = new ctx.Input({ canvas, timeData, debug, dial: {rulerCenter, x: halfWidth, y: 320, height: 640, deadZone: 24, radius: 150, swipeTop: 452}, refresh() {} });
+  const fades = [];
+  getElementById("timeFade").animate = (frames, options) => {
+    const animation = {frames, options, cancel() { this.cancelled = true; }};
+    fades.push(animation);
+    return animation;
+  };
+  ctx.getComputedStyle = () => ({opacity: "0.5"});
+  const input = new ctx.Input({ canvas, timeData, debug, animationPaused, dial: {rulerCenter, x: halfWidth, y: 320, height: 640, deadZone: 24, radius: 150, swipeTop: 452}, refresh() {} });
   return {
+    fades,
     get rate() { return timeData.travelRate; },
     get blur() { return timeData.spinBlur; },
     get trail() { return timeData.trail; },
@@ -77,6 +85,52 @@ function player(debug, reduced = false, halfWidth = 180, rulerCenter = halfWidth
     }
   };
 }
+
+test("static day steps and Now fade once per destination without travel or blur", () => {
+  const p = player(null, false, 180, 180, true);
+  p.press("nextDay");
+  p.press("nextDay");
+  assert.equal(p.fades.length, 1);
+  assert.equal(p.fades[0].options.duration, 120);
+  assert.equal(p.at(90), 0);
+  p.fades[0].onfinish();
+  assert.equal(p.at(125), 2 * day);
+  assert.equal(p.fades[1].options.duration, 180);
+  assert.deepEqual([p.rate, p.blur, p.trail], [0, 0, 0]);
+  p.press("previousDay");
+  assert.ok(p.fades[1].cancelled);
+  assert.equal(p.fades[2].frames.opacity[0], .5);
+  p.fades[2].onfinish();
+  assert.equal(p.at(260), day);
+  p.fades[3].onfinish();
+  p.press("now");
+  assert.equal(p.at(350), day);
+  p.fades[4].onfinish();
+  assert.equal(p.at(390), 0);
+  assert.deepEqual([p.rate, p.blur, p.trail], [0, 0, 0]);
+});
+
+test("dragging cancels pending static travel and ignores a late fade callback", () => {
+  const p = player(null, false, 180, 180, true);
+  p.press("nextDay");
+  const finish = p.fades[0].onfinish;
+  p.pointer("down", 0, -100);
+  assert.ok(p.fades[0].cancelled);
+  finish();
+  assert.equal(p.at(150), 0);
+  p.pointer("move", 100, 0);
+  assert.notEqual(p.at(170), 0);
+  assert.equal(p.fades.length, 1);
+});
+
+test("reduced motion takes priority over the static fade", () => {
+  const p = player(null, true, 180, 180, true);
+  p.press("nextDay");
+  assert.equal(p.at(0), day);
+  p.press("now");
+  assert.equal(p.at(0), 0);
+  assert.equal(p.fades.length, 0);
+});
 
 test("a 24-hour step eases in and out over one second in either direction", () => {
   const p = player();
