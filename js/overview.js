@@ -85,11 +85,15 @@ function Overview() {
     const editing = state.mode === globals.MODE_SETTINGS;
     const enabled = sky.animationEnabled();
     const probing = startup && enabled && quality.focused && !editing && !debug.active;
+    if (probing && quality.light && quality.skip(timestamp, true)) {
+      frame = requestAnimationFrame(draw);
+      return;
+    }
     if (startup && (!probing || startup.finished(timestamp, quality))) startup = null;
     if (editing || startup) quality.last = null;
     else if (enabled) quality.sample(timestamp, ambient, true);
     else quality.reset();
-    if (quality.skip(timestamp, ambient, editing)) {
+    if (!startup && quality.skip(timestamp, ambient, editing)) {
       frame = requestAnimationFrame(draw);
       return;
     }
@@ -104,6 +108,8 @@ function Overview() {
     const lat = coordinate(settings.latitude, 90), lon = coordinate(settings.longitude, 180);
     this.location = {lat, lon};
     this.animationPaused = settings.lowPerformance.value || (quality.paused && enabled);
+    this.lightAnimation = enabled && quality.light && !this.animationPaused;
+    const cached = this.animationPaused || this.lightAnimation;
     const second = Math.floor(+clock.currentDate / 1000);
     const update = dirty || second !== lastSecond || clock.travelRate || clock.jumping || debug.minute !== lastMinute;
     if (update) {
@@ -141,16 +147,17 @@ function Overview() {
     // The visible bitmap is the cache for stars, lighting, water, wind and
     // weather. Guide motion must not invalidate it or duplicate that bitmap.
     const minute = Math.floor(+clock.currentDate / 60000);
-    const key = this.animationPaused && !clock.travelRate && !clock.spinBlur ?
-      [minute, clock.offset, width, height, ratio, size, lat, lon, clock.zone, debug.minute,
+    const key = cached && !clock.travelRate && !clock.spinBlur ?
+      [this.lightAnimation, minute, clock.offset, width, height, ratio, size, lat, lon, clock.zone, debug.minute,
         scene.kind, scene.shadow?.amount, editing, settings.year.value, settings.wind.value,
         settings.timeOfDay.value, settings.minimalMarks.value, settings.uv.value,
         settings.weather.value, settings.tide.value, settings.waves.value].join("/") : null;
     let fading = false;
-    if (!key || key !== staticKey) {
+    const rebuild = !key || key !== staticKey;
+    if (rebuild) {
       staticKey = key;
       ctx.clearRect(0, 0, width, height);
-      fading = sky.display(ctx, x, y, clock, scene, series, 180, quality.effects, this.animationPaused);
+      fading = sky.display(ctx, x, y, clock, scene, series, 180, quality.effects, cached, this.lightAnimation);
       const blackout = sky.blackout;
       const uiOpacity = 1 - .5 * blackout;
       if (settings.year.value && !debug.active) {
@@ -166,7 +173,8 @@ function Overview() {
         document.body.style.setProperty("--eclipse-ui-opacity", uiOpacity);
       }
     }
-    if (this.animationPaused) {
+    if (this.lightAnimation) sky.animateLight(timestamp);
+    if (cached) {
       if (!guide) {
         guide = document.createElement("canvas");
         guide.id = "staticGuide";
@@ -180,10 +188,12 @@ function Overview() {
         guide.style.width = width + "px";
         guide.style.height = height + "px";
       }
-      const overlay = guide.getContext("2d");
-      overlay.setTransform(density, 0, 0, density, 0, 0);
-      overlay.clearRect(0, 0, width, height);
-      input.drawGuide(overlay, sky.marker);
+      if (rebuild || !ambient || active) {
+        const overlay = guide.getContext("2d");
+        overlay.setTransform(density, 0, 0, density, 0, 0);
+        overlay.clearRect(0, 0, width, height);
+        input.drawGuide(overlay, sky.marker);
+      }
     } else {
       guide?.remove();
       guide = null;
@@ -200,10 +210,11 @@ function Overview() {
     }
     const total = performance.now() - started;
     if (!editing && quality.focused) {
-      if (!this.animationPaused) quality.record(sky.cost, total);
-      debug.measure(timestamp, quality, total, sky.cost, this.animationPaused);
+      const cost = rebuild ? sky.cost : {};
+      if (!cached) quality.record(cost, total);
+      debug.measure(timestamp, quality, total, cost, this.animationPaused);
     }
-    if (startup || active || fading || timestamp < restoreAt) {
+    if (startup || this.lightAnimation || active || fading || timestamp < restoreAt) {
       ambient = !active && !clock.travelRate && timestamp >= restoreAt && !frame;
       if (!frame && !document.hidden) frame = requestAnimationFrame(draw);
     } else {

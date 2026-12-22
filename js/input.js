@@ -83,7 +83,7 @@ function Input(view) {
 
   let drag, turn = 0, previewDelta = 0, speed = 0, swipeDelta = 0, last = 0;
   const readout = new ClockReadout({
-    get matches() { return reduced.matches || view.animationPaused; }
+    get matches() { return reduced.matches || view.animationPaused || view.lightAnimation; }
   });
 
   function stop() {
@@ -128,7 +128,7 @@ function Input(view) {
     stop();
     const startTime = performance.now();
     if (reduced.matches) timeData.offset = target;
-    else if (view.animationPaused) {
+    else if (view.animationPaused || view.lightAnimation) {
       // The compositor fades the whole clock without drawing intermediate dates.
       const pending = {target, destination};
       fade = pending;
@@ -458,7 +458,7 @@ function Input(view) {
         previewDelta += delta;
       } else timeData.offset = clampOffset(timeData.offset + delta);
       swipeDelta += drag?.debug ? delta : timeData.offset - previous;
-      if (!reduced.matches && !view.animationPaused) timeData.spinBlur = swipeBlur(speed, swipeDelta);
+      if (!reduced.matches && !view.animationPaused && !view.lightAnimation) timeData.spinBlur = swipeBlur(speed, swipeDelta);
       if (!drag) {
         // Shed the extra edge speed quickly, then coast at the normal rate.
         const daysPerSecond = Math.abs(speed) * 1000 / DAY_MS;

@@ -17,7 +17,16 @@ class RenderQuality {
     this.reset();
   }
 
+  get light() { return this.level === 4; }
+
+  useLight(now) {
+    // Retain the existing recovery steps for a gradual return to full motion.
+    while (!this.light) this.adjust(1, now);
+    this.reset();
+  }
+
   reset() {
+    this.skipped = 0;
     this.last = this.ready = this.next = null;
     this.slow = this.smooth = this.severe = 0;
     this.window = [];
@@ -93,9 +102,17 @@ class RenderQuality {
     }
     this.last = now;
     if (!ambient) this.severe = 0;
-    if (now < this.ready || dt <= 0) return;
+    if (now < this.ready || dt <= 0) {
+      this.skipped = 0;
+      return;
+    }
     this.window.push(dt);
     if (now - this.start < 500) return;
+    // Count displayed frames for the 20 FPS floor, but use every callback
+    // below to detect spare capacity while the 30 FPS limit is active.
+    const rendered = this.window.length - this.skipped;
+    const frameTime = (now - this.start) / Math.max(1, rendered);
+    this.skipped = 0;
     const samples = this.window.sort((a, b) => a - b);
     this.window = [];
     this.start = now;
@@ -108,9 +125,10 @@ class RenderQuality {
     const budget = Math.max(1000 / 60, this.interval);
     const mean = samples.reduce((sum, n) => sum + Math.min(n, 80), 0) / samples.length;
     const uneven = samples.length >= 10 && high > budget * 1.5 && high - low > 8;
-    this.severe = ambient && mean > 50 ? this.severe + 1 : 0;
+    this.severe = ambient && (this.light ? frameTime : mean) > 50.01 ? this.severe + 1 : 0;
     if (this.severe >= 4) {
-      this.pause(now);
+      if (this.light) this.pause(now);
+      else this.useLight(now);
       return;
     }
     if (this.retryAt && now - this.retryAt >= 10000 && mean < 45) {
@@ -130,7 +148,10 @@ class RenderQuality {
       this.next = null;
       return false;
     }
-    if (this.next != null && now < this.next - 1) return true;
+    if (this.next != null && now < this.next - 1) {
+      if (!editing && now >= this.ready) this.skipped++;
+      return true;
+    }
     this.next = Math.max(this.next ?? now, now - 16) + 1000 / (editing ? 10 : 30);
     return false;
   }
@@ -154,14 +175,21 @@ class StartupCheck {
     }
     this.samples.push(dt);
     const slow = this.samples.filter(ms => ms > 50).length;
-    if (slow >= 3 || (slow >= 2 && now - this.warmAt >= 500)) {
-      quality.pause(now);
+    const struggling = slow >= 3 || (slow >= 2 && now - this.warmAt >= 500);
+    if (!struggling && this.samples.length < (quality.light ? 6 : 8)) return false;
+    if (quality.light) {
+      if ((now - this.warmAt) / this.samples.length > 50.01) quality.pause(now);
+      else quality.reset();
       return true;
     }
-    if (this.samples.length < 8) return false;
     const median = this.samples.sort((a, b) => a - b)[4];
     const capped = median >= 30 && median < 36 && quality.work < 15;
-    if (median > 20 && !capped) quality.adjust(1, now);
+    if (struggling || (median > 20 && !capped)) {
+      quality.useLight(now);
+      this.last = this.warmAt = null;
+      this.samples = [];
+      return false;
+    }
     quality.reset();
     return true;
   }

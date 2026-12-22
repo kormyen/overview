@@ -127,6 +127,9 @@ test("static fallback requires sustained ambient performance below 20 FPS", () =
   run(15, 65);
   run(80, 16);
   assert.equal(quality.paused, false);
+  run(40, 65);
+  assert.equal(quality.light, true);
+  assert.equal(quality.paused, false);
   run(60, 65);
   assert.equal(quality.paused, true);
   assert.equal(quality.skip(quality.retryAt - 1, false), false);
@@ -143,7 +146,7 @@ test("idle draws preserve the pause, failed retries back off and sustained recov
   const quality = new RenderQuality();
   let now = 0;
   for (const delay of [15000, 30000, 60000, 120000, 120000]) {
-    for (let i = 0; i < 60 && !quality.paused; i++) quality.sample(now += 65);
+    for (let i = 0; i < 120 && !quality.paused; i++) quality.sample(now += 65);
     assert.ok(quality.paused);
     assert.equal(quality.retryAt - now, delay);
     quality.reset();
@@ -181,7 +184,7 @@ test("unfocused draws cannot change quality or complete a partial slowdown", () 
 test("returning focus retries static mode immediately with a fresh warm-up", () => {
   const q = new RenderQuality();
   q.record({snow: 10}, 11);
-  q.adjust(1, 0);
+  q.useLight(0);
   for (let t = 0; t < 4000; t += 65) q.sample(t);
   assert.ok(q.paused);
   q.setFocused(true, 4000);
@@ -226,13 +229,18 @@ test("startup ignores texture setup, isolated stalls and a cheap 30 Hz cap", () 
   }
 });
 
-test("startup reduces expensive animation and pauses sustained sub-20 FPS draws", () => {
-  const q = startClock(Array(8).fill(33), 25);
-  assert.equal(q.effects.clouds, 1);
+test("startup tries lighter animation before disabling motion below 20 FPS", () => {
+  const q = startClock([...Array(8).fill(33), ...Array(8).fill(40)], 25);
+  assert.equal(q.light, true);
+  assert.equal(q.effects.clouds, 2);
   assert.equal(q.paused, false);
-  const slow = startClock([65, 58, 120]);
+  const recovered = startClock([65, 58, 120, ...Array(8).fill(50)]);
+  assert.equal(recovered.light, true);
+  assert.equal(recovered.paused, false);
+  const slow = startClock([65, 58, 120, ...Array(8).fill(55)]);
   assert.equal(slow.paused, true);
   slow.sample(slow.retryAt);
+  assert.equal(slow.light, true);
   assert.equal(slow.paused, false);
 });
 
@@ -242,6 +250,31 @@ test("continuous long frames count only during focused animation", () => {
   for (let i = 0; i < 10; i++) q.sample(i * 700, true, true);
   assert.equal(q.paused, false);
   q.setFocused(true, 7000);
-  for (let i = 10; i < 20; i++) q.sample(i * 700, true, true);
+  for (let i = 10; i < 26; i++) q.sample(i * 700, true, true);
   assert.equal(q.paused, true);
+});
+
+test("light animation continues at 20 FPS and stops below it even with extra callbacks", () => {
+  const {quality, run} = session();
+  quality.useLight(0);
+  run(160, 50);
+  assert.equal(quality.paused, false);
+  assert.equal(quality.light, true);
+  // 31 callbacks per second, but the short callback comes too early to draw.
+  for (let i = 0; i < 70; i++) {
+    run(1, 55);
+    run(1, 10);
+  }
+  assert.equal(quality.paused, true);
+});
+
+test("light animation ignores unfocused and interactive slow frames", () => {
+  const q = new RenderQuality();
+  q.useLight(0);
+  q.setFocused(false, 0);
+  for (let t = 0; t < 9000; t += 80) q.sample(t);
+  q.setFocused(true, 9000);
+  for (let t = 9000; t < 18000; t += 80) q.sample(t, false);
+  assert.equal(q.paused, false);
+  assert.equal(q.light, true);
 });

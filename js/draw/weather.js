@@ -112,7 +112,7 @@ function lightningOutline(points, width) {
 }
 
 // Extend weather to the screen edges and fade independently of the clock rim.
-function weatherCanvas(width, height, a, layers, kind, rotation, moving = false, auroraNight = null, level = 0, art = null) {
+function weatherCanvas(width, height, a, layers, kind, rotation, moving = false, auroraNight = null, level = 0, art = null, separate = false) {
   const layer = document.createElement("canvas"),
     scale = Math.min(1.8, 1800 / Math.max(width, height)) * (level >= 2 ? .8 : 1);
   layer.width = Math.round(width * scale);
@@ -171,7 +171,7 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
     aurora?.draw(c, seconds);
     precipitation(seconds, quality, cost);
     if (!moving) atmosphere();
-    if (baked) art.drawPrecipitation(c, baked, a);
+    if (baked) art.drawPrecipitation(particleContext, baked, a);
   }
 
   let seed;
@@ -285,6 +285,14 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
   const baked = art && !moving && Math.max(width, height) <= 1375 &&
     (layers.rain.length || layers.snow.length) && !aurora && kind !== "meteors" &&
     art.precipitation(layers);
+  let particleContext = c;
+  if (separate && baked) {
+    const particles = layer.particles = document.createElement("canvas");
+    particles.width = layer.width;
+    particles.height = layer.height;
+    particleContext = particles.getContext("2d");
+    particleContext.setTransform(c.getTransform());
+  }
   if (!baked) prepareParticles();
 
   function precipitation(seconds, quality, cost) {

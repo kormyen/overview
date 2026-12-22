@@ -37,7 +37,8 @@ function DrawSky(shared, refresh) {
   const art = refresh && new StaticWeather(refresh);
   this.loadingWeather = () => !!art?.pending;
   const clouds = new CloudLayer(art);
-  let backdrop;
+  let backdrop, lightSky, particles, snowing;
+  this.animateLight = now => lightSky.draw(now, clouds, particles, snowing);
   const tracks = new DialTracks();
   const ribbons = new WindRibbons();
   const meteors = new MeteorShower();
@@ -51,7 +52,11 @@ function DrawSky(shared, refresh) {
 
   this.animationEnabled = () => !settings.lowPerformance.value && settings.constantAnimation.value && !reduced.matches;
 
-  this.display = (c, x, y, clock, scene, series, degrees, quality, paused) => {
+  this.display = (c, x, y, clock, scene, series, degrees, quality, paused, lightweight = false) => {
+    if (!lightweight && lightSky) {
+      lightSky.canvas.remove();
+      lightSky = particles = null;
+    }
     const { band, t, kind, hours, layers, moonPhase } = scene;
     const preview = scene.example && !scene.shadow && (kind === "blood" || kind === "eclipse");
     const now = performance.now();
@@ -481,10 +486,10 @@ function DrawSky(shared, refresh) {
     const visible = event || effects.some((values) => values?.length);
     const weatherLevel = moving && quality.weather ? 2 : 0;
     const weatherStart = performance.now();
-    const key = visible ? JSON.stringify([width, height, Math.round(rotation * 1000), effects, event, moving, !moving && art?.version]) : null;
+    const key = visible ? JSON.stringify([width, height, Math.round(rotation * 1000), effects, event, moving, !moving && art?.version, lightweight && !blackout]) : null;
     const travelling = clock.jumping || clock.fastTravel || Math.abs(clock.travelRate) >= 7200;
     const renderWeather = () => visible
-      ? weatherCanvas(width, height, a, layers, kind, rotation, moving, auroraNight, weatherLevel, art) : null;
+      ? weatherCanvas(width, height, a, layers, kind, rotation, moving, auroraNight, weatherLevel, art, lightweight && !blackout) : null;
     // A change in detail must not start a forecast fade over frozen particles.
     if (visible && key === weather.key && weatherLevel !== lastWeatherLevel) weather.image = renderWeather();
     lastWeatherLevel = weatherLevel;
@@ -496,6 +501,12 @@ function DrawSky(shared, refresh) {
       instant || !!scene.debug, travelling
     );
     const setupCost = performance.now() - weatherStart;
+    const foreground = c;
+    if (lightweight) {
+      lightSky ??= new LightSky(c.canvas);
+      c = lightSky.prepare(width, height, scale);
+      lightSky.illuminate(px, py, day, (1 - blackout) * (day ? sunWeight : moonLight));
+    }
     if (paused) {
       // Only the broad light gradients use half resolution. Keep point stars,
       // precipitation and the clock on the device-resolution canvas.
@@ -516,6 +527,7 @@ function DrawSky(shared, refresh) {
       background();
     }
     starField();
+    c = foreground;
     const sunlight = cloudLight(dist, sunBloom * (1 - (weather.tint[4] || 0)));
     if (night && scene.moon && depth < 1) {
       const altitude = SunCalc.getMoonPosition(clock.currentDate, scene.lat, scene.lon).altitude;
@@ -527,7 +539,7 @@ function DrawSky(shared, refresh) {
     clouds.update(x * 2, y * 2, scene.cloudLayers || layers, rotation, scene.cloudStyle,
       scene.debug, a(t), sunlight, instant, scene.cloudStart, scene.cloudFraction, moving,
       Math.abs(clock.spinBlur) > .2 || clock.fastTravel, clock.travelRate, quality.clouds);
-    clouds.draw(c, width, height);
+    if (!lightweight) clouds.draw(c, width, height);
     cost.clouds = performance.now() - cloudStart;
     const extremeStart = performance.now();
     if (scene.extreme) drawExtreme(c, scene.extreme, width, height, seconds, glow, dot);
@@ -553,6 +565,8 @@ function DrawSky(shared, refresh) {
     }
     const paintStart = performance.now();
     weather.image?.paintFrame?.(seconds, quality, cost);
+    particles = lightweight && !blackout && (rain.length || snow.length) ? weather.image?.particles : null;
+    snowing = !!snow.length;
     weather.draw(c, -width / 2, -height / 2, width, height, 1 - blackout);
     cost.weather = visible ? Math.max(0, setupCost + performance.now() - paintStart - cost.rain - cost.snow) : 0;
     drawRainbows(c, width, height, a, scene, clock.currentDate, blackout, moving ? seconds : null, glow, dot);

@@ -89,7 +89,7 @@ class SkyDebug {
     if (!this.open) return;
     const ms = value => (value / count).toFixed(1);
     const active = Object.keys(quality.effects).filter(name => quality.effects[name]);
-    if (quality.level === 4) active.push("30 FPS limit");
+    if (quality.level === 4) active.push("Light animation · 30 FPS limit");
     this.stats.textContent = `${fps} FPS · ${ms(duration)} ms · ${active.length ? "Reduced " + active.join(", ") : "Full"}`;
     const p95 = s.frames.sort((a,b) => a - b)[Math.ceil(count * .95) - 1];
     const effects = Object.entries(s.costs).filter(([, time]) => time > 0).sort((a,b) => b[1] - a[1])
