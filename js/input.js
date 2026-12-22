@@ -154,7 +154,7 @@ function Input(view) {
     const {forecast} = view;
     const key = [lat, lon, timeData.zone].join("/");
     if (list?.key !== key) {
-      const start = +timeData.currentDate;
+      const start = Date.now() + timeData.offset;
       list = {key, start, events: skyTimeline(start, lat, lon)};
     }
     const timestamp = Date.now();
@@ -458,7 +458,7 @@ function Input(view) {
         previewDelta += delta;
       } else timeData.offset = clampOffset(timeData.offset + delta);
       swipeDelta += drag?.debug ? delta : timeData.offset - previous;
-      if (!reduced.matches) timeData.spinBlur = swipeBlur(speed, swipeDelta);
+      if (!reduced.matches && !view.animationPaused) timeData.spinBlur = swipeBlur(speed, swipeDelta);
       if (!drag) {
         // Shed the extra edge speed quickly, then coast at the normal rate.
         const daysPerSecond = Math.abs(speed) * 1000 / DAY_MS;

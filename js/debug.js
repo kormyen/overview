@@ -66,7 +66,7 @@ class SkyDebug {
       this.sample = null;
       if (this.open) {
         this.stats.textContent = "Static · Low performance";
-        this.times.textContent = "Animation check in " + Math.max(0, Math.ceil((quality.retryAt - now) / 1000)) + " s";
+        this.times.textContent = settings.lowPerformance.value ? "Always on" : "Animation check in " + Math.max(0, Math.ceil((quality.retryAt - now) / 1000)) + " s";
       }
       return;
     }

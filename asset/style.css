@@ -19,7 +19,7 @@
   font-family: Arial, Helvetica, sans-serif;
 }
 body:has(#sky-monochrome:checked) #overview { filter: grayscale(1); }
-#overview {
+#overview, #staticGuide {
   padding: 0;
   display: block;
   position: absolute;
@@ -41,8 +41,23 @@ input[type="text"], input[type="password"], textarea {
   -webkit-user-select: text;
   user-select: text;
 }
+#staticGuide { background: transparent; pointer-events: none; }
 #overview { touch-action: none; cursor: grab; }
 #overview:active { cursor: grabbing; }
+#loading {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  background: #060919 center / max(300vmin, 100vmax) auto no-repeat;
+  color: white;
+  font: 300 clamp(18px, 3vmin, 26px) system-ui, sans-serif;
+  letter-spacing: .04em;
+  text-shadow: 0 1px 8px #08163299;
+}
+#loading.day { background-color: #316493; background-image: url(static/loading-day.webp); }
+#loading.night { background-image: url(static/loading-night.webp); }
 #timeFade {
   position: fixed;
   inset: 0;

@@ -69,7 +69,14 @@ class RenderQuality {
     else this.reset();
   }
 
-  sample(now, ambient = true) {
+  pause(now) {
+    this.paused = true;
+    this.retryAt = now + this.retryDelay;
+    this.retryDelay = Math.min(120000, this.retryDelay * 2);
+    this.reset();
+  }
+
+  sample(now, ambient = true, continuous = false) {
     if (!this.focused) return;
     // A static clock cannot measure animation cost. Try real motion briefly,
     // then wait longer between attempts on consistently slow devices.
@@ -79,7 +86,7 @@ class RenderQuality {
       this.reset();
     }
     const dt = now - (this.last ?? now);
-    if (this.last == null || dt > 500) {
+    if (this.last == null || (!continuous && dt > 500)) {
       this.reset();
       this.ready = now + 1000;
       this.start = this.ready;
@@ -103,10 +110,7 @@ class RenderQuality {
     const uneven = samples.length >= 10 && high > budget * 1.5 && high - low > 8;
     this.severe = ambient && mean > 50 ? this.severe + 1 : 0;
     if (this.severe >= 4) {
-      this.paused = true;
-      this.retryAt = now + this.retryDelay;
-      this.retryDelay = Math.min(120000, this.retryDelay * 2);
-      this.reset();
+      this.pause(now);
       return;
     }
     if (this.retryAt && now - this.retryAt >= 10000 && mean < 45) {
@@ -129,5 +133,36 @@ class RenderQuality {
     if (this.next != null && now < this.next - 1) return true;
     this.next = Math.max(this.next ?? now, now - 16) + 1000 / (editing ? 10 : 30);
     return false;
+  }
+}
+
+// Measure the actual sky behind the loading screen. Ignore the first draw,
+// which also builds the initial textures. Stop early on very slow hardware.
+class StartupCheck {
+  samples = [];
+
+  finished(now, quality) {
+    if (this.last == null) {
+      this.last = now;
+      return false;
+    }
+    const dt = now - this.last;
+    this.last = now;
+    if (this.warmAt == null) {
+      this.warmAt = now;
+      return false;
+    }
+    this.samples.push(dt);
+    const slow = this.samples.filter(ms => ms > 50).length;
+    if (slow >= 3 || (slow >= 2 && now - this.warmAt >= 500)) {
+      quality.pause(now);
+      return true;
+    }
+    if (this.samples.length < 8) return false;
+    const median = this.samples.sort((a, b) => a - b)[4];
+    const capped = median >= 30 && median < 36 && quality.work < 15;
+    if (median > 20 && !capped) quality.adjust(1, now);
+    quality.reset();
+    return true;
   }
 }

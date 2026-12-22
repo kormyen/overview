@@ -200,3 +200,48 @@ test("returning focus retries static mode immediately with a fresh warm-up", () 
   q.setFocused(true, 29100);
   assert.equal(q.paused, false);
 });
+
+const StartupCheck = vm.runInNewContext(
+  fs.readFileSync(require.resolve("../js/quality.js"), "utf8") + "\nStartupCheck"
+);
+
+function startClock(intervals, work = 5) {
+  const check = new StartupCheck();
+  const quality = new RenderQuality();
+  let now = 0;
+  assert.equal(check.finished(now, quality), false);
+  quality.record({clouds: work}, work);
+  for (const dt of [600, ...intervals]) {
+    now += dt;
+    if (check.finished(now, quality)) return quality;
+  }
+  assert.fail("startup did not finish");
+}
+
+test("startup ignores texture setup, isolated stalls and a cheap 30 Hz cap", () => {
+  for (const dt of [16, 33]) {
+    const q = startClock([dt, 80, dt, dt, dt, 75, dt, dt]);
+    assert.equal(q.level, 0);
+    assert.equal(q.paused, false);
+  }
+});
+
+test("startup reduces expensive animation and pauses sustained sub-20 FPS draws", () => {
+  const q = startClock(Array(8).fill(33), 25);
+  assert.equal(q.effects.clouds, 1);
+  assert.equal(q.paused, false);
+  const slow = startClock([65, 58, 120]);
+  assert.equal(slow.paused, true);
+  slow.sample(slow.retryAt);
+  assert.equal(slow.paused, false);
+});
+
+test("continuous long frames count only during focused animation", () => {
+  const q = new RenderQuality();
+  q.setFocused(false, 0);
+  for (let i = 0; i < 10; i++) q.sample(i * 700, true, true);
+  assert.equal(q.paused, false);
+  q.setFocused(true, 7000);
+  for (let i = 10; i < 20; i++) q.sample(i * 700, true, true);
+  assert.equal(q.paused, true);
+});

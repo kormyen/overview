@@ -112,7 +112,7 @@ function lightningOutline(points, width) {
 }
 
 // Extend weather to the screen edges and fade independently of the clock rim.
-function weatherCanvas(width, height, a, layers, kind, rotation, moving = false, auroraNight = null, level = 0) {
+function weatherCanvas(width, height, a, layers, kind, rotation, moving = false, auroraNight = null, level = 0, art = null) {
   const layer = document.createElement("canvas"),
     scale = Math.min(1.8, 1800 / Math.max(width, height)) * (level >= 2 ? .8 : 1);
   layer.width = Math.round(width * scale);
@@ -145,7 +145,7 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
     backdrop = weatherCanvas(width, height, a, {fog: layers.fog, rain: [], snow: [], storms: [], rainbows: []}, kind === "aurora" ? "fog" : kind, rotation, false, null, level);
   }
   const aurora = kind === "aurora" ? new Aurora(width, height, rotation, auroraNight ?? [1080, 720]) : null;
-  const whiteout = layers.snow.filter(([, , rate]) => rate > 1);
+  const whiteout = kind === "particles" ? [] : layers.snow.filter(([, , rate]) => rate > 1);
   function paint(seconds, quality, cost) {
     if (moving) {
       c.clearRect(-width / 2 - 1, -height / 2 - 1, width + 2, height + 2);
@@ -171,6 +171,7 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
     aurora?.draw(c, seconds);
     precipitation(seconds, quality, cost);
     if (!moving) atmosphere();
+    if (baked) art.drawPrecipitation(c, baked, a);
   }
 
   let seed;
@@ -279,7 +280,12 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
       }
     }
   }
-  prepareParticles();
+  // The atlas already includes the soft centre mask. Draw it after masking
+  // other effects, so the original lightning and fog stay independently sized.
+  const baked = art && !moving && Math.max(width, height) <= 1375 &&
+    (layers.rain.length || layers.snow.length) && !aurora && kind !== "meteors" &&
+    art.precipitation(layers);
+  if (!baked) prepareParticles();
 
   function precipitation(seconds, quality, cost) {
     const rainStart = cost && drops.length ? performance.now() : 0;

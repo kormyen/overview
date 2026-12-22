@@ -10,11 +10,18 @@ function Overview() {
   const sun = new SunCalcWrapper();
   const tide = new StormglassWrapper();
   const shared = new DrawShared();
-  const sky = new DrawSky(shared);
+  let staticKey, guide;
+  const invalidate = () => {
+    staticKey = null;
+    this.refresh();
+  };
+  const sky = new DrawSky(shared, invalidate);
   const forecast = this.forecast = new SkyForecast();
   const events = new SkyEvents();
-  const debug = this.debug = new SkyDebug(() => this.refresh());
+  const debug = this.debug = new SkyDebug(invalidate);
   const quality = new RenderQuality();
+  const loading = document.getElementById("loading");
+  let startup = new StartupCheck(), revealTimer;
   let ambient = false;
   const preview = document.getElementById("exitPreview");
   preview.onclick = () => debug.setOpen(false);
@@ -77,8 +84,10 @@ function Overview() {
     if (document.hidden) return;
     const editing = state.mode === globals.MODE_SETTINGS;
     const enabled = sky.animationEnabled();
-    if (editing) quality.last = null;
-    else if (enabled) quality.sample(timestamp, ambient);
+    const probing = startup && enabled && quality.focused && !editing && !debug.active;
+    if (startup && (!probing || startup.finished(timestamp, quality))) startup = null;
+    if (editing || startup) quality.last = null;
+    else if (enabled) quality.sample(timestamp, ambient, true);
     else quality.reset();
     if (quality.skip(timestamp, ambient, editing)) {
       frame = requestAnimationFrame(draw);
@@ -94,6 +103,7 @@ function Overview() {
     };
     const lat = coordinate(settings.latitude, 90), lon = coordinate(settings.longitude, 180);
     this.location = {lat, lon};
+    this.animationPaused = settings.lowPerformance.value || (quality.paused && enabled);
     const second = Math.floor(+clock.currentDate / 1000);
     const update = dirty || second !== lastSecond || clock.travelRate || clock.jumping || debug.minute !== lastMinute;
     if (update) {
@@ -101,13 +111,13 @@ function Overview() {
       lastSecond = second;
       lastMinute = debug.minute;
       sun.updateGregorian(clock, lat, lon);
-      forecast.update(lat, lon, now, this.refresh, editing || debug.active);
+      forecast.update(lat, lon, now, invalidate, editing || debug.active);
       preview.hidden = debug.open || editing || !debug.active;
       if (debug.index === "extreme") preview.textContent = "Preview · " + debug.extreme + " · Return to clock";
       else if (debug.active) preview.textContent = SKY_EXAMPLES[debug.index] + " · Return to clock";
       const key = !debug.active && settings.tide.value ? settings.stormglassKey.value.trim() : "";
       if (!editing && !debug.active) {
-        tide.updateTides(lat, lon, key, now)?.then(this.refresh);
+        tide.updateTides(lat, lon, key, now)?.then(invalidate);
       }
       const matching = key && tide.key === key && tide.location === [Number(lat), Number(lon)].join(",");
       series = matching && tide.result?.covers(+clock.currentDate) ? tide.result : null;
@@ -122,44 +132,93 @@ function Overview() {
       if (settings.weatherStatus.textContent !== message) settings.weatherStatus.textContent = message;
     }
     resize(timestamp);
-    ctx.clearRect(0, 0, width, height);
     const x = width / 2, y = height / 2;
-    this.animationPaused = quality.paused && enabled;
     input.readout(clock, series, scene, update);
     const size = fitDial(!debug.active);
     this.dial = {x, y, height, rulerCenter: width > height && !debug.active ? rulerCenter : x,
       deadZone: size * .07, radius: size * 228 / SKY_SIZE,
       swipeTop: y + size * 202 / SKY_SIZE};
-    const fading = sky.display(ctx, x, y, clock, scene, series, 180, quality.effects, this.animationPaused);
-    const blackout = sky.blackout;
-    const uiOpacity = 1 - .5 * blackout;
-    if (settings.year.value && !debug.active) {
-      ctx.save();
-      ctx.globalAlpha = uiOpacity;
-      const yearKey = clock.travelRate ? null : [clock.day, size].join("/");
-      yearMarks.draw(ctx, x, y, size * .48, yearKey, target => year.display(target, x, y, clock));
-      ctx.restore();
+    // The visible bitmap is the cache for stars, lighting, water, wind and
+    // weather. Guide motion must not invalidate it or duplicate that bitmap.
+    const minute = Math.floor(+clock.currentDate / 60000);
+    const key = this.animationPaused && !clock.travelRate && !clock.spinBlur ?
+      [minute, clock.offset, width, height, ratio, size, lat, lon, clock.zone, debug.minute,
+        scene.kind, scene.shadow?.amount, editing, settings.year.value, settings.wind.value,
+        settings.timeOfDay.value, settings.minimalMarks.value, settings.uv.value,
+        settings.weather.value, settings.tide.value, settings.waves.value].join("/") : null;
+    let fading = false;
+    if (!key || key !== staticKey) {
+      staticKey = key;
+      ctx.clearRect(0, 0, width, height);
+      fading = sky.display(ctx, x, y, clock, scene, series, 180, quality.effects, this.animationPaused);
+      const blackout = sky.blackout;
+      const uiOpacity = 1 - .5 * blackout;
+      if (settings.year.value && !debug.active) {
+        ctx.save();
+        ctx.globalAlpha = uiOpacity;
+        const yearKey = clock.travelRate ? null : [clock.day, size].join("/");
+        yearMarks.draw(ctx, x, y, size * .48, yearKey, target => year.display(target, x, y, clock));
+        ctx.restore();
+      }
+      if (blackout !== this.blackout) {
+        this.blackout = blackout;
+        document.body.classList.toggle("eclipse-fade", blackout > 0);
+        document.body.style.setProperty("--eclipse-ui-opacity", uiOpacity);
+      }
     }
-    if (blackout !== this.blackout) {
-      this.blackout = blackout;
-      document.body.classList.toggle("eclipse-fade", blackout > 0);
-      document.body.style.setProperty("--eclipse-ui-opacity", uiOpacity);
+    if (this.animationPaused) {
+      if (!guide) {
+        guide = document.createElement("canvas");
+        guide.id = "staticGuide";
+        document.body.append(guide);
+      }
+      const density = Math.min(2, ratio);
+      const w = Math.round(width * density), h = Math.round(height * density);
+      if (guide.width !== w || guide.height !== h) {
+        guide.width = w;
+        guide.height = h;
+        guide.style.width = width + "px";
+        guide.style.height = height + "px";
+      }
+      const overlay = guide.getContext("2d");
+      overlay.setTransform(density, 0, 0, density, 0, 0);
+      overlay.clearRect(0, 0, width, height);
+      input.drawGuide(overlay, sky.marker);
+    } else {
+      guide?.remove();
+      guide = null;
+      input.drawGuide(ctx, sky.marker);
     }
-    input.drawGuide(ctx, sky.marker);
+    if (!startup && loading.isConnected) {
+      if (sky.loadingWeather()) {
+        // A stalled image request must never block access to the clock.
+        revealTimer ??= setTimeout(() => loading.remove(), 350);
+      } else {
+        clearTimeout(revealTimer);
+        loading.remove();
+      }
+    }
     const total = performance.now() - started;
     if (!editing && quality.focused) {
       if (!this.animationPaused) quality.record(sky.cost, total);
       debug.measure(timestamp, quality, total, sky.cost, this.animationPaused);
     }
-    if (active || fading || timestamp < restoreAt) {
+    if (startup || active || fading || timestamp < restoreAt) {
       ambient = !active && !clock.travelRate && timestamp >= restoreAt && !frame;
       if (!frame && !document.hidden) frame = requestAnimationFrame(draw);
     } else {
       quality.reset();
+      let delay = 1000;
+      if (this.animationPaused) {
+        delay = 60000 - ((+clock.currentDate % 60000 + 60000) % 60000);
+        if (scene.shadow || series) delay = Math.min(delay, 1000);
+        if (quality.paused && enabled && quality.focused && !editing)
+          delay = Math.min(delay, debug.open ? 1000 : Infinity, Math.max(1, quality.retryAt - timestamp));
+      }
       timer = setTimeout(() => {
         this.refresh();
         ambient = true;
-      }, 1000);
+      }, delay);
     }
   };
 
@@ -172,7 +231,10 @@ function Overview() {
 
   this.start = controls => {
     input = controls;
-    window.addEventListener("resize", this.refresh);
+    window.addEventListener("resize", invalidate);
+    settings.container.addEventListener("input", invalidate);
+    settings.container.addEventListener("change", invalidate);
+    settings.container.addEventListener("click", invalidate);
     const updateFocus = () => {
       const focused = !document.hidden && document.hasFocus();
       quality.setFocused(focused, performance.now());

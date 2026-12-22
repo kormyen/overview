@@ -26,6 +26,22 @@
 
   <script src="js/data/time/timegregorian.js"></script>
   <script src="js/lib/suncalc.js"></script>
+  <script src="js/data/weather/scenes.js"></script>
+</head>
+<body>
+  <div id="loading" role="status">Loading</div>
+  <script>
+    (() => {
+      const coordinate = (key, fallback, limit) => {
+        const n = Number(localStorage.getItem(key) ?? fallback);
+        return Math.abs(n) <= limit ? n : fallback;
+      };
+      const lat = coordinate("settingLatitude", AUCKLAND.lat, 90);
+      const lon = coordinate("settingLongitude", AUCKLAND.lon, 180);
+      const day = SunCalc.getPosition(new Date(), lat, lon).altitude > -.833 * Math.PI / 180;
+      document.getElementById("loading").className = day ? "day" : "night";
+    })();
+  </script>
   <script src="js/data/sun/suncalcwrapper.js"></script>
   <script src="js/data/tide/stormglasswrapper.js"></script>
 
@@ -46,7 +62,6 @@
   <script src="js/input.js"></script>
   <script src="js/lib/astronomy.browser.min.js"></script>
   <script src="js/data/weather/forecast.js"></script>
-  <script src="js/data/weather/scenes.js"></script>
   <script src="js/data/weather/events.js"></script>
   <script src="js/data/weather/timeline.js"></script>
   <script src="js/draw/weather.js"></script>
@@ -61,12 +76,11 @@
   <script src="js/draw/wind.js"></script>
   <script src="js/draw/graduations.js"></script>
   <script src="js/draw/arcs.js"></script>
+  <script src="js/draw/static.js"></script>
   <script src="js/draw/sky.js"></script>
   <script src="js/debug.js"></script>
   <script src="js/quality.js"></script>
   <script src="js/overview.js"></script>
-</head>
-<body>  
   <dialog class="clock-card" id="settingsDialog" aria-labelledby="settingsTitle">
     <header><h2 id="settingsTitle">Settings</h2><button id="closeSettings" aria-label="Close settings" autofocus>×</button></header>
     <div class="overview-settings-container" id="settingsContainer"></div>

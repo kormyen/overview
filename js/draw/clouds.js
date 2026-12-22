@@ -183,7 +183,7 @@ function cloudSlot(index) {
   return ((index % 3) + 3) % 3;
 }
 
-function CloudLayer() {
+function CloudLayer(art) {
   const motion = new CloudMotion();
   // Composite behind precipitation, the rainbow and the dial.
   this.draw = (ctx, width, height) => {
@@ -293,7 +293,7 @@ function CloudLayer() {
     const detail = (fast || (moving && accelerated)) && start ? (rapid ? 128 : 160) :
       moving && level >= 2 ? 240 : 320;
     const keyFor = (data, resolution = detail) => data.clouds.length || data.snow.length ?
-      JSON.stringify([width, height, Math.round(rotation * 100), data.clouds, data.snow, style, debug, moving, resolution]) : null;
+      JSON.stringify([width, height, Math.round(rotation * 100), data.clouds, data.snow, style, debug, moving, resolution, !moving && art?.version]) : null;
     const key = keyFor(layers);
     const startKey = start && keyFor(start);
     // Keep the phase continuous when reusing a slow-moving cloud frame.
@@ -368,6 +368,7 @@ function CloudLayer() {
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
     const ctx = canvas.getContext("2d");
+    if (!moving && live && art?.clouds(canvas, layers, rotation)) return canvas;
     const image = ctx.createImageData(canvas.width, canvas.height);
     const spec = {width: canvas.width, height: canvas.height, layers, rotation, style, moving, live, detail};
     const paintRows = painter.create(spec);

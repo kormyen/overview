@@ -53,6 +53,7 @@ function Settings()
       box.setup(page, label, "sky-" + name, initial);
       this.settings.push(box);
     };
+    option("lowPerformance", "Low performance mode", false);
     option("constantAnimation", "Constant animation");
     const weather = subpage("weatherLocation", "Weather and location");
     const weatherPage = weather.page;
@@ -276,6 +277,8 @@ function Settings()
   {
     if (!this.dialog.open) this.dialog.showModal();
     
+    if (this.lowPerformance.value) this.constantAnimation.hide();
+    else this.constantAnimation.show();
     if (this.timeOfDay.value) this.minimalMarks.show();
     else this.minimalMarks.hide();
   }

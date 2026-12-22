@@ -30,11 +30,14 @@ function daylightTint(uv, peak, distance, nightLength) {
   return skyEase(distance / 90) * (skyEase(strength) - .32);
 }
 
-function DrawSky(shared) {
+function DrawSky(shared, refresh) {
   const pi = Math.PI;
   let weather = new WeatherFade(), lastWeatherLevel;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  const clouds = new CloudLayer();
+  const art = refresh && new StaticWeather(refresh);
+  this.loadingWeather = () => !!art?.pending;
+  const clouds = new CloudLayer(art);
+  let backdrop;
   const tracks = new DialTracks();
   const ribbons = new WindRibbons();
   const meteors = new MeteorShower();
@@ -46,7 +49,7 @@ function DrawSky(shared) {
     if (weather.target) weather = new WeatherFade();
   };
 
-  this.animationEnabled = () => settings.constantAnimation.value && !reduced.matches;
+  this.animationEnabled = () => !settings.lowPerformance.value && settings.constantAnimation.value && !reduced.matches;
 
   this.display = (c, x, y, clock, scene, series, degrees, quality, paused) => {
     const { band, t, kind, hours, layers, moonPhase } = scene;
@@ -124,10 +127,10 @@ function DrawSky(shared) {
       dot(x, y, r, g, target);
     }
 
+    const px = SKY_TRACK_RADIUS * Math.cos(a(t)),
+      py = SKY_TRACK_RADIUS * Math.sin(a(t));
     function background() {
-      let px = SKY_TRACK_RADIUS * Math.cos(a(t)),
-        py = SKY_TRACK_RADIUS * Math.sin(a(t)),
-        ex = SKY_TRACK_RADIUS * Math.cos(a(edge)),
+      const ex = SKY_TRACK_RADIUS * Math.cos(a(edge)),
         ey = SKY_TRACK_RADIUS * Math.sin(a(edge));
       c.fillStyle = "#2e3136";
       c.fillRect(-width / 2, -height / 2, width, height);
@@ -196,6 +199,8 @@ function DrawSky(shared) {
         wash("2,4,25", .73);
         glow(-Math.sin(rotation) * width * .26, Math.cos(rotation) * height * .26, 535, "99,53,184", .48);
       }
+    }
+    function starField() {
       if (night > 0 && nightLength > 0) {
         const start = performance.now();
         stars.draw(
@@ -476,10 +481,10 @@ function DrawSky(shared) {
     const visible = event || effects.some((values) => values?.length);
     const weatherLevel = moving && quality.weather ? 2 : 0;
     const weatherStart = performance.now();
-    const key = visible ? JSON.stringify([width, height, Math.round(rotation * 1000), effects, event, moving]) : null;
+    const key = visible ? JSON.stringify([width, height, Math.round(rotation * 1000), effects, event, moving, !moving && art?.version]) : null;
     const travelling = clock.jumping || clock.fastTravel || Math.abs(clock.travelRate) >= 7200;
     const renderWeather = () => visible
-      ? weatherCanvas(width, height, a, layers, kind, rotation, moving, auroraNight, weatherLevel) : null;
+      ? weatherCanvas(width, height, a, layers, kind, rotation, moving, auroraNight, weatherLevel, art) : null;
     // A change in detail must not start a forecast fade over frozen particles.
     if (visible && key === weather.key && weatherLevel !== lastWeatherLevel) weather.image = renderWeather();
     lastWeatherLevel = weatherLevel;
@@ -491,7 +496,26 @@ function DrawSky(shared) {
       instant || !!scene.debug, travelling
     );
     const setupCost = performance.now() - weatherStart;
-    background();
+    if (paused) {
+      // Only the broad light gradients use half resolution. Keep point stars,
+      // precipitation and the clock on the device-resolution canvas.
+      const target = c;
+      backdrop ??= document.createElement("canvas");
+      const factor = Math.min(.5, 1536 / Math.max(c.canvas.width, c.canvas.height));
+      const w = Math.max(1, Math.round(c.canvas.width * factor));
+      const h = Math.max(1, Math.round(c.canvas.height * factor));
+      if (backdrop.width !== w) backdrop.width = w;
+      if (backdrop.height !== h) backdrop.height = h;
+      c = backdrop.getContext("2d");
+      c.setTransform(w / width, 0, 0, h / height, w / 2, h / 2);
+      background();
+      c = target;
+      c.drawImage(backdrop, -width / 2, -height / 2, width, height);
+    } else {
+      backdrop = null;
+      background();
+    }
+    starField();
     const sunlight = cloudLight(dist, sunBloom * (1 - (weather.tint[4] || 0)));
     if (night && scene.moon && depth < 1) {
       const altitude = SunCalc.getMoonPosition(clock.currentDate, scene.lat, scene.lon).altitude;
