@@ -1,0 +1,121 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+
+const RenderQuality = vm.runInNewContext(
+  fs.readFileSync(require.resolve("../js/quality.js"), "utf8") + "\nRenderQuality"
+);
+
+function session() {
+  const quality = new RenderQuality();
+  let time = 0;
+  quality.sample(time);
+  function run(count, dt) {
+    let draws = 0;
+    for (let i = 0; i < count; i++) {
+      time += dt;
+      quality.sample(time);
+      if (!quality.skip(time, true)) draws++;
+    }
+    return draws;
+  }
+  return {quality, run};
+}
+
+test("startup, isolated stalls and idle refreshes do not lower quality", () => {
+  const {quality, run} = session();
+  run(40, 40);
+  run(150, 16);
+  for (let i = 0; i < 5; i++) {
+    run(1, 400);
+    run(90, 16);
+  }
+  run(10, 1000);
+  run(60, 40);
+  quality.reset();
+  run(60, 40);
+  assert.equal(quality.level, 0);
+});
+
+test("sustained load lowers one level at a time and recovery needs more time", () => {
+  const {quality, run} = session();
+  run(70, 40);
+  assert.equal(quality.level, 0);
+  run(10, 40);
+  assert.equal(quality.level, 1);
+  run(500, 19);
+  assert.equal(quality.level, 1);
+  run(300, 16);
+  assert.equal(quality.level, 1);
+  run(110, 16);
+  assert.equal(quality.level, 0);
+});
+
+test("ambient limit allows interaction and detects recovery on skipped frames", () => {
+  for (const hz of [60, 75, 120]) {
+    const {quality, run} = session();
+    run(400, 40);
+    assert.equal(quality.level, 4);
+    assert.ok(Math.abs(run(hz, 1000 / hz) - 30) <= 1);
+    assert.equal(quality.skip(17001, false), false);
+    run(hz * 7, 1000 / hz);
+    assert.equal(quality.level, 3);
+    run(hz * 24, 1000 / hz);
+    assert.equal(quality.level, 0);
+  }
+});
+
+test("stable 30 Hz callbacks preserve quality unless the draws are expensive", () => {
+  const {quality, run} = session();
+  quality.record({clouds: 1, weather: 2, stars: 0, wind: 0}, 5);
+  run(210, 1000 / 30);
+  assert.equal(quality.level, 0);
+  quality.record({clouds: 1, weather: 23, stars: 0, wind: 0}, 29);
+  run(80, 1000 / 30);
+  assert.equal(quality.effects.weather, 1);
+  assert.equal(quality.effects.clouds, 0);
+});
+
+test("recurring uneven frames trigger adaptation even when the average exceeds 50 FPS", () => {
+  const {quality, run} = session();
+  quality.record({clouds: 1, weather: 0, stars: 7, wind: 0}, 10);
+  for (let i = 0; i < 50; i++) {
+    run(4, 12);
+    run(1, 36);
+  }
+  assert.equal(quality.effects.stars, 1);
+  assert.equal(quality.effects.weather, 0);
+});
+
+test("failed recovery increases the next wait and leaves other effects alone", () => {
+  const {quality, run} = session();
+  quality.record({clouds: 9, weather: 2, stars: 0, wind: 1}, 16);
+  run(85, 40);
+  run(480, 16);
+  assert.equal(quality.level, 0);
+  run(85, 40);
+  assert.equal(quality.recovery, 24);
+  run(480, 16);
+  assert.equal(quality.effects.clouds, 1);
+  run(420, 16);
+  assert.equal(quality.level, 0);
+});
+
+test("Settings limits only ambient draws and permits immediate input", () => {
+  const quality = new RenderQuality();
+  let frames = 0;
+  for (let i = 0; i < 60; i++) if (!quality.skip(i * 1000 / 60, true, true)) frames++;
+  assert.equal(frames, 10);
+  assert.equal(quality.skip(985, false, true), false);
+  assert.equal(quality.skip(990, true, false), false);
+});
+
+test("snow pressure reduces only snow and recovery reverses the change", () => {
+  const {quality, run} = session();
+  quality.record({rain: 3, snow: 12, clouds: 2, weather: 1}, 21);
+  run(85, 40);
+  assert.deepEqual({...quality.effects}, {clouds: 0, weather: 0, rain: 0, snow: 1, stars: 0, wind: 0});
+  run(480, 16);
+  assert.equal(quality.effects.snow, 0);
+});

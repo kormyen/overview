@@ -32,24 +32,26 @@ function daylightTint(uv, peak, distance, nightLength) {
 
 function DrawSky(shared) {
   const pi = Math.PI;
-  let weather = new WeatherFade();
+  let weather = new WeatherFade(), lastWeatherLevel;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const clouds = new CloudLayer();
   const tracks = new DialTracks();
   const ribbons = new WindRibbons();
   const meteors = new MeteorShower();
-  let previewKind, previewStart, spin;
+  let previewKind, previewStart, spin, tideCache;
   const stars = new NightSky();
+  const marks = new DialLayer();
   this.hideWeather = () => {
     clouds.hide();
     if (weather.target) weather = new WeatherFade();
   };
 
-  this.display = (c, x, y, clock, scene, series, degrees) => {
+  this.display = (c, x, y, clock, scene, series, degrees, quality) => {
     const { band, t, kind, hours, layers, moonPhase } = scene;
     const preview = scene.example && !scene.shadow && (kind === "blood" || kind === "eclipse");
     const now = performance.now();
     const moving = settings.constantAnimation.value && !reduced.matches;
+    const cost = this.cost = {stars: 0, wind: 0, rain: 0, snow: 0};
     const seconds = moving ? now / 1000 : 0;
     // Modulate only the light. Keep forecast geometry and celestial positions fixed.
     const glisten = 1 + .13 * Math.sin(seconds * 1.16) + .075 * Math.sin(seconds * 2.63);
@@ -192,6 +194,7 @@ function DrawSky(shared) {
         glow(-Math.sin(rotation) * width * .26, Math.cos(rotation) * height * .26, 535, "99,53,184", .48);
       }
       if (night > 0 && nightLength > 0) {
+        const start = performance.now();
         stars.draw(
           c,
           scene.example ? "Pacific/Auckland" : clock.zone,
@@ -206,11 +209,13 @@ function DrawSky(shared) {
           py,
           dot,
           glow,
-          moving ? seconds : null
+          moving ? seconds : null, moving && quality.stars
         );
+        cost.stars = performance.now() - start;
       }
     }
     function wind() {
+      const segments = moving && quality.wind ? 16 : 26;
       const values = ribbons.update(scene.windHours || hours, now, reduced.matches || scene.example,
         clock.jumping || clock.fastTravel);
       for (let j = 0; j < 24; j++) {
@@ -239,8 +244,8 @@ function DrawSky(shared) {
         {
           c.beginPath();
           for (let side of [1, -1])
-            for (let n = 0; n <= 26; n++) {
-              let f = side === 1 ? n / 26 : 1 - n / 26,
+            for (let n = 0; n <= segments; n++) {
+              let f = side === 1 ? n / segments : 1 - n / segments,
                 x = 0.85 * Math.sin(f * 6 - phase * 4) * Math.sin(pi * f);
               c.lineTo(x + side * 0.8 * (0.28 + 1.52 * f), l * (2 * f - 1));
             }
@@ -466,15 +471,23 @@ function DrawSky(shared) {
     const auroraNight = event === "aurora" ? [band.missing ? 0 : set, nightLength] : null;
     const effects = [rain, fog, snow, storms, auroraNight];
     const visible = event || effects.some((values) => values?.length);
+    const weatherLevel = moving && quality.weather ? 2 : 0;
+    const weatherStart = performance.now();
     const key = visible ? JSON.stringify([width, height, Math.round(rotation * 1000), effects, event, moving]) : null;
     const travelling = clock.jumping || clock.fastTravel || Math.abs(clock.travelRate) >= 7200;
+    const renderWeather = () => visible
+      ? weatherCanvas(width, height, a, layers, kind, rotation, moving, auroraNight, weatherLevel) : null;
+    // A change in detail must not start a forecast fade over frozen particles.
+    if (visible && key === weather.key && weatherLevel !== lastWeatherLevel) weather.image = renderWeather();
+    lastWeatherLevel = weatherLevel;
     weather.update(
       key,
-      () => (visible ? weatherCanvas(width, height, a, layers, kind, rotation, moving, auroraNight) : null),
+      renderWeather,
       weatherTint(scene),
       now,
       reduced.matches || !!scene.debug, travelling
     );
+    const setupCost = performance.now() - weatherStart;
     background();
     const sunlight = cloudLight(dist, sunBloom * (1 - (weather.tint[4] || 0)));
     if (night && scene.moon && depth < 1) {
@@ -483,34 +496,53 @@ function DrawSky(shared) {
     }
     sunlight.uvGlow = uvGlow;
     sunlight.rain = rain;
+    const cloudStart = performance.now();
     clouds.update(x * 2, y * 2, scene.cloudLayers || layers, rotation, scene.cloudStyle,
       scene.debug, a(t), sunlight, reduced.matches, scene.cloudStart, scene.cloudFraction, moving,
-      Math.abs(clock.spinBlur) > .2 || clock.fastTravel, clock.travelRate);
+      Math.abs(clock.spinBlur) > .2 || clock.fastTravel, clock.travelRate, quality.clouds);
     clouds.draw(c, width, height);
+    cost.clouds = performance.now() - cloudStart;
+    const extremeStart = performance.now();
     if (scene.extreme) drawExtreme(c, scene.extreme, width, height, seconds, glow, dot);
     if (blackout) {
       c.fillStyle = "rgba(0,0,0," + blackout + ")";
       c.fillRect(-width / 2, -height / 2, width, height);
     }
+    const waterStart = performance.now();
+    cost.extreme = waterStart - extremeStart;
     const tide = settings.tide.value && !!(series || scene.example);
     const waves = settings.waves.value && scene.waves?.some(row => row?.height != null) ? scene.waves : null;
     if (tide || waves) {
       const waterGlow = gain * (1 - depth) * (1 + .16 * Math.sin(seconds * .93));
+      if (tideCache?.scene !== scene || tideCache.rotation !== rotation) tideCache = {scene, rotation};
       drawSkyTide(c, a, clock, tide ? series : null, tide && scene.example, waves,
-        waterGlow, settings.tide.value, false, scene.marineRows);
+        waterGlow, settings.tide.value, false, scene.marineRows, tideCache);
     }
-    if (settings.wind.value) wind();
-    weather.image?.paintFrame?.(seconds);
+    cost.water = performance.now() - waterStart;
+    if (settings.wind.value) {
+      const start = performance.now();
+      wind();
+      cost.wind = performance.now() - start;
+    }
+    const paintStart = performance.now();
+    weather.image?.paintFrame?.(seconds, quality, cost);
     weather.draw(c, -width / 2, -height / 2, width, height, 1 - blackout);
+    cost.weather = visible ? Math.max(0, setupCost + performance.now() - paintStart - cost.rain - cost.snow) : 0;
     drawRainbows(c, width, height, a, scene, clock.currentDate, blackout, moving ? seconds : null, glow, dot);
     const flights = meteors.update(now, kind === "meteors", reduced.matches, moving, travelling);
     if (flights.length && !blackout) meteors.draw(c, flights, width, height, rotation, glow, dot);
+    const dialStart = performance.now();
     this.marker = null;
     if (settings.timeOfDay.value) {
       // End the drag guide at the visible rim, including in rotated previews.
       this.marker = {angle: a(t), distance: (SKY_TRACK_RADIUS - markerRadius) * scale};
       if (!scene.example && (clock.spinBlur || clock.trail)) travelTrail(clock.spinBlur || clock.trail);
-      drawHourMarks(c, shared, a, t, band, settings.minimalMarks.value);
+      const minimal = settings.minimalMarks.value;
+      // Only the nearby hour fades vary between quarter-hour boundaries.
+      const markKey = clock.travelRate || travelling ? null :
+        [rotation, band.rise, band.set, band.missing, band.full, minimal,
+          Math.floor(t / 15), Math.floor(t * 2)].join("/");
+      marks.draw(c, 0, 0, 194, markKey, target => drawHourMarks(target, shared, a, t, band, minimal));
       dial();
     }
     if (clock.spinBlur) {
@@ -518,6 +550,7 @@ function DrawSky(shared) {
       spin.draw(c, clock.spinBlur);
     }
     c.restore();
+    cost.dial = performance.now() - dialStart;
     return moving || meteors.active || clouds.active || weather.progress < 1 || (settings.wind.value && ribbons.active);
   };
 }

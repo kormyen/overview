@@ -19,6 +19,10 @@ class SkyDebug {
   constructor(refresh) {
     this.refresh = refresh;
     this.toggle = document.getElementById("debugToggle");
+    this.history = [];
+    this.chart = document.getElementById("frameHistory");
+    this.times = document.getElementById("effectTimes");
+    this.stats = document.getElementById("renderStats");
     this.panel = document.getElementById("debugPanel");
     document.getElementById("closeLabs").onclick = () => this.setOpen(false);
     this.events = document.getElementById("eventButtons");
@@ -57,7 +61,45 @@ class SkyDebug {
 
   get active() { return this.open || this.index != null; }
 
+  measure(now, quality, total, cost) {
+    const s = this.sample;
+    if (!s || now - s.last > 500) {
+      if (this.open) this.stats.textContent = s ? "Idle" : "Measuring…";
+      this.sample = {start: now, last: now, frames: [], total: 0, costs: {}};
+      return;
+    }
+    s.frames.push(now - s.last);
+    s.last = now;
+    s.total += total;
+    for (const name in cost) s.costs[name] = (s.costs[name] || 0) + cost[name];
+    const duration = now - s.start;
+    if (duration < 1000) return;
+    this.sample = {start: now, last: now, frames: [], total: 0, costs: {}};
+    const count = s.frames.length, fps = Math.round(1000 * count / duration);
+    this.history.push(fps);
+    if (this.history.length > 30) this.history.shift();
+    if (!this.open) return;
+    const ms = value => (value / count).toFixed(1);
+    const active = Object.keys(quality.effects).filter(name => quality.effects[name]);
+    if (quality.level === 4) active.push("30 FPS limit");
+    this.stats.textContent = `${fps} FPS · ${ms(duration)} ms · ${active.length ? "Reduced " + active.join(", ") : "Full"}`;
+    const p95 = s.frames.sort((a,b) => a - b)[Math.ceil(count * .95) - 1];
+    const effects = Object.entries(s.costs).filter(([, time]) => time > 0).sort((a,b) => b[1] - a[1])
+      .map(([name, time]) => name + " " + ms(time));
+    this.times.textContent = `Last ${this.history.length} samples · ${Math.min(...this.history)}–${Math.max(...this.history)} FPS
+` +
+      `Frame p95 ${p95.toFixed(1)} ms · Draw ${ms(s.total)} ms
+` + effects.join(" · ") + " ms";
+    const c = this.chart.getContext("2d");
+    c.clearRect(0, 0, 600, 80);
+    const peak = Math.max(60, ...this.history);
+    c.fillStyle = "#a9dafa";
+    this.history.forEach((rate, i) => c.fillRect((30 - this.history.length + i) * 20, 80, 16, -80 * rate / peak));
+  }
+
   setOpen(open, index = null) {
+    this.sample = null;
+    this.times.textContent = "";
     this.minute = null;
     this.time.hidden = true;
     this.index = index;

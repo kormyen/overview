@@ -63,6 +63,7 @@
   <script src="js/draw/arcs.js"></script>
   <script src="js/draw/sky.js"></script>
   <script src="js/debug.js"></script>
+  <script src="js/quality.js"></script>
   <script src="js/overview.js"></script>
 </head>
 <body>  
@@ -84,6 +85,11 @@
       <button id="debugClouds" aria-pressed="false">Clouds</button>
       <button id="closeLabs" aria-label="Close Labs">×</button>
     </div>
+    <details id="performancePanel">
+      <summary id="renderStats">Performance</summary>
+      <canvas id="frameHistory" width="600" height="80" aria-label="Recent frames per second"></canvas>
+      <p id="effectTimes"></p>
+    </details>
     <div id="eventButtons"></div>
     <div id="extremeButtons" hidden></div>
     <div id="stylePicker" hidden>

@@ -156,3 +156,30 @@ test("month shortcuts clamp the date and keep Auckland local time across DST", (
   assert.equal(shift("2028-01-31T10:00:00+13:00", 1), "2028-02-28T21:00:00.000Z");
   assert.equal(shift("2026-04-15T10:00:00+12:00", -1), "2026-03-14T21:00:00.000Z");
 });
+
+test("dial cache preserves fractional centres and invalidates on date, size or motion", () => {
+  const ctx = load();
+  const transforms = [], copies = [];
+  const bitmap = {resetTransform() {}, clearRect() {}, setTransform(...args) { transforms.push(args); }};
+  ctx.document = {createElement: () => ({getContext: () => bitmap})};
+  const layer = new ctx.DialLayer();
+  let scale = 2;
+  const screen = {
+    getTransform: () => ({a: scale, e: 100.5, f: 200.25}),
+    save() {}, restore() {}, resetTransform() {},
+    drawImage(image, left, top) { copies.push([left, top]); }
+  };
+  let paints = 0;
+  const render = key => layer.draw(screen, 0, 0, 100, key, () => paints++);
+  render("today");
+  render("today");
+  assert.equal(paints, 1);
+  assert.equal(copies[0][0] + transforms[0][4], 100.5);
+  assert.equal(copies[0][1] + transforms[0][5], 200.25);
+  render("tomorrow");
+  scale = 3;
+  render("tomorrow");
+  render(null);
+  assert.equal(paints, 4);
+  assert.equal(copies.length, 4);
+});

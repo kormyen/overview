@@ -29,12 +29,11 @@ function rollingHeight(at, time, fraction) {
   return recent + (next - recent) * skyEase(age / WAVE_BLEND_HOURS);
 }
 
-function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = true, showMarks = false, rows = null) {
+function tideGradient(c, a, clock, series, example, waves, showLevel, showMarks, rows) {
   const pi = Math.PI;
   const origin = example ? 0 : clock.currentDayPercentage;
   const marine = showLevel && !series && !example && waves?.some(row => row?.seaLevel != null);
   const tide = !!(series || example || marine);
-  c.save();
   const seaAt = series ? time => series.height(time) : time => marineAt(rows, time, "seaLevel");
   const steps = 240;
   const heights = Array.from({length: steps + 1}, (_, j) => {
@@ -135,6 +134,18 @@ function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = 
         c.stroke();
       }
     }
+  }
+  return edge;
+}
+
+// Keep the forecast contour until the next reading. Only its glow pulses.
+function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = true, showMarks = false, rows = null, cache = null) {
+  const pi = Math.PI;
+  c.save();
+  let edge = cache?.edge;
+  if (!edge || showMarks) {
+    edge = tideGradient(c, a, clock, series, example, waves, showLevel, showMarks, rows);
+    if (cache && !showMarks) cache.edge = edge;
   }
   // Match the Watch. Height changes opacity only, including during animation.
   function trace() {

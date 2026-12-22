@@ -1003,10 +1003,10 @@ test("cloud masks reuse the same shape samples and resume full detail after trav
   };
   const cloud = new ctx.CloudLayer();
   const mask = amount => ({clouds: [[0,1440,amount,false,"mist"]], snow: [], rain: []});
-  function render(fast, amount, width = 200, rate = 0, expected = fast ? 160 : 320) {
+  function render(fast, amount, width = 200, rate = 0, expected = fast ? 160 : 320, level = 0) {
     samples = 0;
     cloud.update(width, 400, mask(amount), 0, null, false, 0,
-      {intensity: 0, rose: 0}, false, mask(.6), .5, true, fast, rate);
+      {intensity: 0, rose: 0}, false, mask(.6), .5, true, fast, rate, level);
     let height;
     cloud.draw({drawImage(canvas) { height = canvas.height; }}, width, 400);
     assert.equal(height, expected);
@@ -1025,6 +1025,10 @@ test("cloud masks reuse the same shape samples and resume full detail after trav
   time += 1200;
   assert.ok(render(false, .9) >= initial);
   assert.ok(render(false, .9, 240) > initial);
+  render(false, .9, 240, 0, 240, 2);
+  render(true, .9, 240, 0, 160, 2);
+  render(false, .9, 240, 0, 240, 2);
+  render(false, .9, 240, 0, 320, 0);
   cloud.hide();
   assert.ok(render(false, .9) >= initial);
 });
@@ -1475,4 +1479,53 @@ test("moon strokes leave the entire sun arc clear without moving either moon dot
   check(0, 24, track(20, 28), [[4, 20]]);
   check(4, 21, track(0, 0), [[4, 21]]);
   check(4, 21, track(0, 24), []);
+});
+
+test("the cloud worker produces the same pixels as the strip renderer", () => {
+  const ctx = load();
+  loadWeatherScripts(ctx);
+  const worker = vm.createContext({self: {}});
+  const draw = path.join(__dirname, "../js/draw");
+  worker.importScripts = (...names) => {
+    for (const name of names) vm.runInContext(fs.readFileSync(path.join(draw, name), "utf8"), worker);
+  };
+  vm.runInContext(fs.readFileSync(path.join(draw, "cloud-worker.js"), "utf8"), worker);
+  const painter = new ctx.CloudPainter();
+  for (const live of [true, false]) {
+    const spec = {width: 74, height: 48, rotation: .32, moving: true, live, detail: 320,
+      layers: {clouds: [[0, 720, .8, false, "gold"], [720, 1440, .9, true, "front"]], snow: [], rain: []}};
+    const image = {data: new Uint8ClampedArray(spec.width * spec.height * 4)};
+    const paint = painter.create(spec);
+    paint(image, 0, 17, -1.2);
+    paint(image, 17, 48, -1.2);
+    let result;
+    worker.self.postMessage = data => result = data;
+    worker.self.onmessage({data: {id: 12, index: -6, spec}});
+    assert.equal(result.id, 12);
+    assert.ok(image.data.some(Boolean));
+    assert.deepEqual(Buffer.from(result.pixels), Buffer.from(image.data));
+  }
+});
+
+test("cloud work stays bounded and falls back after a worker failure", () => {
+  const ctx = load();
+  loadWeatherScripts(ctx);
+  let worker;
+  ctx.Worker = class {
+    constructor() { worker = this; }
+    postMessage() {}
+    terminate() { this.stopped = true; }
+  };
+  const queue = new ctx.CloudQueue();
+  let replies = 0;
+  const submit = () => queue.submit({}, 1, () => replies++);
+  assert.ok(submit() && submit());
+  assert.equal(submit(), false);
+  worker.onmessage({data: {id: 2}});
+  assert.ok(submit());
+  worker.onerror();
+  worker.onmessage({data: {id: 1}});
+  assert.equal(replies, 1);
+  assert.ok(worker.stopped);
+  assert.equal(submit(), false);
 });

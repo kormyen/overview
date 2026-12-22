@@ -34,3 +34,31 @@ function drawHourMarks(c, shared, a, t, band, minimal) {
     c.restore();
   }
 }
+
+// Cache at device resolution. Align the bitmap to whole device pixels so
+// replaying it does not soften the strokes. Draw directly during travel.
+function DialLayer() {
+  let image, key;
+  this.draw = (c, x, y, radius, state, paint) => {
+    const {a, e, f} = c.getTransform();
+    const cx = e + x * a, cy = f + y * a;
+    const half = Math.ceil(radius * a) + 12;
+    if (state == null || half > 1536) return paint(c);
+    const left = Math.floor(cx) - half, top = Math.floor(cy) - half;
+    const next = [a, cx - left, cy - top, half, state].join("/");
+    if (key !== next) {
+      image ??= document.createElement("canvas");
+      if (image.width !== half * 2) image.width = image.height = half * 2;
+      const target = image.getContext("2d");
+      target.resetTransform();
+      target.clearRect(0, 0, image.width, image.height);
+      target.setTransform(a, 0, 0, a, e - left, f - top);
+      paint(target);
+      key = next;
+    }
+    c.save();
+    c.resetTransform();
+    c.drawImage(image, left, top);
+    c.restore();
+  };
+}

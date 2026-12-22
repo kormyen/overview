@@ -123,8 +123,9 @@ function fixedSkyFrame(opened = new Date()) {
 
 function NightSky() {
   const getFrame = fixedSkyFrame();
+  let halo;
   let stars, galaxy, key, projected, previousFrame, previousRadius, visible;
-  this.draw = (c, zone, lat, lon, width, height, start, span, night, px, py, dot, glow, seconds = null) => {
+  this.draw = (c, zone, lat, lon, width, height, start, span, night, px, py, dot, glow, seconds = null, simplify = false) => {
     stars ??= starDirections(HYG_STARS);
     const frame = getFrame(lat, lon, zone);
     // Fit the furthest visible declination at the screen corners.
@@ -159,7 +160,18 @@ function NightSky() {
       const twinkle = seconds == null ? 1 : 1 + .18 * Math.sin(seconds * (.7 + i % 13 * .16) + i * 7.3);
       c.globalAlpha = Math.min(1, alpha * twinkle);
       dot(p.x, p.y, 0.62 + 1.17 * v, star.color);
-      if (v > 0.36 && p.up > 0) glow(p.x, p.y, 3 + 5 * v, "155,198,255", 0.42 * v * skyEase(p.up * 12));
+      if (v > (simplify ? .58 : .36) && p.up > 0) {
+        if (!halo) {
+          halo = document.createElement("canvas");
+          halo.width = halo.height = 64;
+          const target = halo.getContext("2d");
+          target.scale(4, 4);
+          glow(8, 8, 8, "155,198,255", 1, target);
+        }
+        const r = 3 + 5 * v;
+        c.globalAlpha *= .42 * v * skyEase(p.up * 12);
+        c.drawImage(halo, p.x - r, p.y - r, 2 * r, 2 * r);
+      }
     }
     c.restore();
   };

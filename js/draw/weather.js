@@ -112,9 +112,9 @@ function lightningOutline(points, width) {
 }
 
 // Extend weather to the screen edges and fade independently of the clock rim.
-function weatherCanvas(width, height, a, layers, kind, rotation, moving = false, auroraNight = null) {
+function weatherCanvas(width, height, a, layers, kind, rotation, moving = false, auroraNight = null, level = 0) {
   const layer = document.createElement("canvas"),
-    scale = Math.min(1.8, 1800 / Math.max(width, height));
+    scale = Math.min(1.8, 1800 / Math.max(width, height)) * (level >= 2 ? .8 : 1);
   layer.width = Math.round(width * scale);
   layer.height = Math.round(height * scale);
   const c = layer.getContext("2d"),
@@ -142,11 +142,11 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
   // precipitation. WeatherFade can still snapshot the last painted frame.
   let backdrop;
   if (moving && (layers.fog.length || kind === "meteors")) {
-    backdrop = weatherCanvas(width, height, a, {fog: layers.fog, rain: [], snow: [], storms: [], rainbows: []}, kind === "aurora" ? "fog" : kind, rotation);
+    backdrop = weatherCanvas(width, height, a, {fog: layers.fog, rain: [], snow: [], storms: [], rainbows: []}, kind === "aurora" ? "fog" : kind, rotation, false, null, level);
   }
   const aurora = kind === "aurora" ? new Aurora(width, height, rotation, auroraNight ?? [1080, 720]) : null;
   const whiteout = layers.snow.filter(([, , rate]) => rate > 1);
-  function paint(seconds) {
+  function paint(seconds, quality, cost) {
     if (moving) {
       c.clearRect(-width / 2 - 1, -height / 2 - 1, width + 2, height + 2);
       if (backdrop) {
@@ -169,7 +169,7 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
       }
     }
     aurora?.draw(c, seconds);
-    precipitation(seconds);
+    precipitation(seconds, quality, cost);
     if (!moving) atmosphere();
   }
 
@@ -247,6 +247,8 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
   // Each weather layer has a fixed particle layout. Only advance the phase
   // and drift at paint time. Keep the original seed sequence across rain and snow.
   const drops = [], flakes = [];
+  // Consume the same random sequence at every level so retained particles
+  // stay on their original paths. Keep the first particle in each interval.
   function prepareParticles() {
     seed = 37;
     for (const [lo, end, amount] of layers.rain) {
@@ -260,7 +262,8 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
         const speed = (70 + 165 * f) * (.65 + .7 * depth);
         const length = 54 * (.42 + depth) * (.6 + f);
         const thickness = .65 + .45 * depth;
-        drops.push({u, distance, seed, speed, length, thickness, alpha: .12 + .88 * rand() ** 1.7});
+        const alpha = .12 + .88 * rand() ** 1.7;
+        drops.push({optional: j % 3 === 2, u, distance, seed, speed, length, thickness, alpha});
       }
     }
     for (const [begin, end, amount] of layers.snow) {
@@ -271,15 +274,17 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
         const distance = edgeR(u) - 157;
         const seed = rand(), size = .41 + rand() ** 2 * .74;
         const speed = (10 + 17 * size) * (1 + gust * 3.8);
-        flakes.push({u, distance, seed, speed, size, gust, streak: gust > 0 && j % 3 !== 0,
-          alpha: .72 + .28 * rand()});
+        const alpha = .72 + .28 * rand();
+        flakes.push({optional: j % 4 === 3, u, distance, seed, speed, size, gust, streak: gust > 0 && j % 3 !== 0, alpha});
       }
     }
   }
   prepareParticles();
 
-  function precipitation(seconds) {
-    for (const {u, distance, seed, speed, length, thickness, alpha} of drops) {
+  function precipitation(seconds, quality, cost) {
+    const rainStart = cost && drops.length ? performance.now() : 0;
+    for (const {optional, u, distance, seed, speed, length, thickness, alpha} of drops) {
+      if (optional && quality?.rain) continue;
       const drop = moving ? fallPhase(seed, seconds, speed, distance) : {position: seed, opacity: 1};
       c.save();
       c.rotate(u);
@@ -287,11 +292,14 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
       c.drawImage(rainGlint(), 170 + distance * drop.position, -8 * thickness, length, 16 * thickness);
       c.restore();
     }
+    if (cost && drops.length) cost.rain = performance.now() - rainStart;
     for (const strike of strikes) strike(seconds);
     if (!flakes.length) return;
+    const snowStart = cost ? performance.now() : 0;
     c.save();
     c.fillStyle = c.strokeStyle = "#f5fdff";
-    for (const {u, distance, seed, speed, size, gust, streak, alpha} of flakes) {
+    for (const {optional, u, distance, seed, speed, size, gust, streak, alpha} of flakes) {
+      if (optional && quality?.snow) continue;
       const flake = moving ? fallPhase(seed, seconds, speed, distance) : {position: seed, opacity: 1};
       const r = 157 + flake.position * distance;
       const drift = moving ? .018 * Math.sin(seconds * .85 + seed * 31) : 0;
@@ -312,6 +320,7 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
       }
     }
     c.restore();
+    if (cost) cost.snow = performance.now() - snowStart;
   }
 
   function atmosphere() {

@@ -14,8 +14,11 @@ function Overview() {
   const forecast = this.forecast = new SkyForecast();
   const events = new SkyEvents();
   const debug = this.debug = new SkyDebug(() => this.refresh());
+  const quality = new RenderQuality();
+  let ambient = false;
   const preview = document.getElementById("exitPreview");
   preview.onclick = () => debug.setOpen(false);
+  const yearMarks = new DialLayer();
   const year = new DrawSun(shared, .46, 2, .03, .015, .0075);
   let width, height, ratio, input, timer, frame;
 
@@ -50,6 +53,7 @@ function Overview() {
     return size;
   }
 
+  let scene, series, lastSecond, lastMinute, dirty = true;
   let restoreAt = 0;
   function resize(timestamp) {
     // Keep CSS coordinates and the HTML readout unchanged. Avoid reallocating
@@ -70,6 +74,14 @@ function Overview() {
 
   const draw = timestamp => {
     frame = null;
+    const editing = state.mode === globals.MODE_SETTINGS;
+    if (!editing) quality.sample(timestamp);
+    else quality.last = null;
+    if (quality.skip(timestamp, ambient, editing)) {
+      frame = requestAnimationFrame(draw);
+      return;
+    }
+    const started = performance.now();
     const active = input.advance(timestamp);
     const now = Date.now();
     clock.update(settings.zone.value || undefined, now);
@@ -79,42 +91,49 @@ function Overview() {
     };
     const lat = coordinate(settings.latitude, 90), lon = coordinate(settings.longitude, 180);
     this.location = {lat, lon};
-    sun.updateGregorian(clock, lat, lon);
-    const editing = state.mode === globals.MODE_SETTINGS;
-    forecast.update(lat, lon, now, this.refresh, editing || debug.active);
-    preview.hidden = debug.open || editing || !debug.active;
-    if (debug.index === "extreme") preview.textContent = "Preview · " + debug.extreme + " · Return to clock";
-    else if (debug.active) preview.textContent = SKY_EXAMPLES[debug.index] + " · Return to clock";
-    const key = !debug.active && settings.tide.value ? settings.stormglassKey.value.trim() : "";
-    if (!editing && !debug.active) {
-      tide.updateTides(lat, lon, key, now)?.then(this.refresh);
+    const second = Math.floor(+clock.currentDate / 1000);
+    const update = dirty || second !== lastSecond || clock.travelRate || clock.jumping || debug.minute !== lastMinute;
+    if (update) {
+      dirty = false;
+      lastSecond = second;
+      lastMinute = debug.minute;
+      sun.updateGregorian(clock, lat, lon);
+      forecast.update(lat, lon, now, this.refresh, editing || debug.active);
+      preview.hidden = debug.open || editing || !debug.active;
+      if (debug.index === "extreme") preview.textContent = "Preview · " + debug.extreme + " · Return to clock";
+      else if (debug.active) preview.textContent = SKY_EXAMPLES[debug.index] + " · Return to clock";
+      const key = !debug.active && settings.tide.value ? settings.stormglassKey.value.trim() : "";
+      if (!editing && !debug.active) {
+        tide.updateTides(lat, lon, key, now)?.then(this.refresh);
+      }
+      const matching = key && tide.key === key && tide.location === [Number(lat), Number(lon)].join(",");
+      series = matching && tide.result?.covers(+clock.currentDate) ? tide.result : null;
+      const status = tide.status || "";
+      if (settings.tideStatus.textContent !== status) settings.tideStatus.textContent = status;
+      scene = debug.active ? debug.scene() :
+        events.current(clock, lat, lon, sun.result, forecast, now);
+      const message = debug.active ? "" :
+        scene.simulated ? (forecast.status || "This date is outside the forecast. Weather is simulated.") :
+        scene.saved ? "Showing the last forecast saved on this device." :
+        forecast.status || (!scene.hours.some(Boolean) ? "No forecast for this day." : "");
+      if (settings.weatherStatus.textContent !== message) settings.weatherStatus.textContent = message;
     }
-    const matching = key && tide.key === key && tide.location === [Number(lat), Number(lon)].join(",");
-    const series = matching && tide.result?.covers(+clock.currentDate) ? tide.result : null;
-    const status = tide.status || "";
-    if (settings.tideStatus.textContent !== status) settings.tideStatus.textContent = status;
     resize(timestamp);
     ctx.clearRect(0, 0, width, height);
     const x = width / 2, y = height / 2;
-    const scene = debug.active ? debug.scene() :
-      events.current(clock, lat, lon, sun.result, forecast, now);
-    const message = debug.active ? "" :
-      scene.simulated ? (forecast.status || "This date is outside the forecast. Weather is simulated.") :
-      scene.saved ? "Showing the last forecast saved on this device." :
-      forecast.status || (!scene.hours.some(Boolean) ? "No forecast for this day." : "");
-    if (settings.weatherStatus.textContent !== message) settings.weatherStatus.textContent = message;
-    input.readout(clock, series, scene);
+    input.readout(clock, series, scene, update);
     const size = fitDial(!debug.active);
     this.dial = {x, y, height, rulerCenter: width > height && !debug.active ? rulerCenter : x,
       deadZone: size * .07, radius: size * 228 / SKY_SIZE,
       swipeTop: y + size * 202 / SKY_SIZE};
-    const fading = sky.display(ctx, x, y, clock, scene, series, 180);
+    const fading = sky.display(ctx, x, y, clock, scene, series, 180, quality.effects);
     const blackout = sky.blackout;
     const uiOpacity = 1 - .5 * blackout;
     if (settings.year.value && !debug.active) {
       ctx.save();
       ctx.globalAlpha = uiOpacity;
-      year.display(ctx, x, y, clock);
+      const yearKey = clock.travelRate ? null : [clock.day, size].join("/");
+      yearMarks.draw(ctx, x, y, size * .48, yearKey, target => year.display(target, x, y, clock));
       ctx.restore();
     }
     if (blackout !== this.blackout) {
@@ -123,11 +142,23 @@ function Overview() {
       document.body.style.setProperty("--eclipse-ui-opacity", uiOpacity);
     }
     input.drawGuide(ctx, sky.marker);
-    if (active || fading || timestamp < restoreAt) this.refresh();
-    else timer = setTimeout(this.refresh, 1000);
+    const total = performance.now() - started;
+    if (!editing) {
+      quality.record(sky.cost, total);
+      debug.measure(timestamp, quality, total, sky.cost);
+    }
+    if (active || fading || timestamp < restoreAt) {
+      ambient = !active && !clock.travelRate && timestamp >= restoreAt && !frame;
+      if (!frame && !document.hidden) frame = requestAnimationFrame(draw);
+    } else {
+      quality.reset();
+      timer = setTimeout(this.refresh, 1000);
+    }
   };
 
   this.refresh = () => {
+    dirty = true;
+    ambient = false;
     clearTimeout(timer);
     if (!frame && !document.hidden) frame = requestAnimationFrame(draw);
   };
@@ -135,7 +166,10 @@ function Overview() {
   this.start = controls => {
     input = controls;
     window.addEventListener("resize", this.refresh);
-    document.addEventListener("visibilitychange", this.refresh);
+    document.addEventListener("visibilitychange", () => {
+      quality.reset();
+      this.refresh();
+    });
     this.refresh();
   };
 }

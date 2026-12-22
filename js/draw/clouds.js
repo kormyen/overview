@@ -191,46 +191,8 @@ function CloudLayer() {
   };
   let current, lightKey, fade = new WeatherFade(420, true);
   let endpoints = new Map();
-  // Consecutive forecast hours share almost all of their cloud pixels.
-  // Keep the three animation fields in sync with prepare() below. A new
-  // forecast mask only needs to sample a shape where it is newly visible.
-  let geometry, travelGrid, previousDetail;
-  function cloudGrid(width, height, rotation, moving, travel) {
-    const key = [width, height, rotation, moving].join("/");
-    const cachedGrid = travel ? travelGrid : geometry;
-    if (cachedGrid?.key === key) return cachedGrid;
-    const unit = SKY_SIZE / Math.min(width, height);
-    const minute = new Uint16Array(width * height);
-    const radius = new Float64Array(width * height);
-    for (let row = 0; row < height; row++) {
-      const y = (row - height / 2) * unit;
-      for (let col = 0; col < width; col++) {
-        const x = (col - width / 2) * unit;
-        const angle = Math.atan2(y, x) - rotation - Math.PI / 2;
-        const i = row * width + col;
-        minute[i] = Math.floor(((angle * 720) / Math.PI + 2880) % 1440);
-        radius[i] = Math.hypot(x, y);
-      }
-    }
-    const fields = Array.from({length: moving ? 3 : 1}, () => new Map());
-    function texture(shape, seconds) {
-      const field = fields[moving ? cloudSlot(Math.round(seconds * 5)) : 0];
-      let cached = field.get(shape);
-      if (!cached) {
-        cached = { pixels: new Uint8ClampedArray(width * height * 4), ready: new Uint8Array(width * height) };
-        field.set(shape, cached);
-      }
-      if (cached.seconds !== seconds) {
-        cached.ready.fill(0);
-        cached.seconds = seconds;
-      }
-      return cached;
-    }
-    const grid = {key, minute, radius, texture};
-    if (travel) travelGrid = grid;
-    else geometry = grid;
-    return grid;
-  }
+  let previousDetail, painter = new CloudPainter();
+  const queue = new CloudQueue();
   let shadeKey, shade;
   function updateShade(rain, rotation) {
     const key = rain?.length ? JSON.stringify([current.width, current.height, rotation, rain]) : null;
@@ -308,24 +270,38 @@ function CloudLayer() {
     }
     ctx.restore();
   }
+  let lastPaint, lastKey, lastStart;
   this.hide = () => {
-    current = lightKey = geometry = travelGrid = previousDetail = null;
+    lastPaint = null;
+    current = lightKey = previousDetail = null;
+    painter = new CloudPainter();
+    queue.stop();
     endpoints.clear();
     fade = new WeatherFade(420, true);
     this.active = false;
   };
 
-  this.update = (width, height, layers, rotation, style, debug, angle, sunlight, reduced, start, fraction, moving, fast = false, rate = 0) => {
-    motion.advance(performance.now(), moving ? rate : 0);
+  this.update = (width, height, layers, rotation, style, debug, angle, sunlight, reduced, start, fraction, moving, fast = false, rate = 0, level = 0) => {
+    const now = performance.now();
+    if (!moving && queue.running) queue.stop();
+    motion.advance(now, moving ? rate : 0);
     const seconds = moving ? motion.seconds : null;
     // At high speeds successive frames can span multiple forecast hours.
     // Reduce only the diffuse field further while crossing those boundaries.
-    const accelerated = Math.abs(motion.speed) > (previousDetail < 320 ? 1.5 : 2.5);
+    const accelerated = Math.abs(motion.speed) > (previousDetail <= 160 ? 1.5 : 2.5);
     const rapid = Math.abs(rate) > (previousDetail === 128 ? 72000 : 108000);
-    const detail = (fast || accelerated) && moving && start ? (rapid ? 128 : 160) : 320;
+    const detail = (fast || accelerated) && moving && start ? (rapid ? 128 : 160) :
+      moving && level >= 2 ? 240 : 320;
     const keyFor = (data, resolution = detail) => data.clouds.length || data.snow.length ?
       JSON.stringify([width, height, Math.round(rotation * 100), data.clouds, data.snow, style, debug, moving, resolution]) : null;
     const key = keyFor(layers);
+    const startKey = start && keyFor(start);
+    // Keep the phase continuous when reusing a slow-moving cloud frame.
+    if (level && moving && !fast && !rate && !accelerated && current &&
+        key === lastKey && startKey === lastStart && now - lastPaint < 1000 / 24) return;
+    lastPaint = now;
+    lastKey = key;
+    lastStart = startKey;
     if (start) {
       // Scrubbing must produce the same image at the same time, in either
       // direction. Reuse the shared boundary texture when crossing an hour.
@@ -341,7 +317,7 @@ function CloudLayer() {
         next.set(id, image);
         return image;
       };
-      const before = endpoint(keyFor(start), start);
+      const before = endpoint(startKey, start);
       const after = endpoint(key, layers);
       endpoints = next;
       previousDetail = detail;
@@ -358,7 +334,7 @@ function CloudLayer() {
         fade = new WeatherFade(420, true);
       }
       if (fade.key !== key) lightKey = null;
-      fade.update(key, () => key ? makeLayer(width, height, layers, rotation, style, debug, moving) : null,
+      fade.update(key, () => key ? makeLayer(width, height, layers, rotation, style, debug, moving, detail) : null,
         SKY_TINT.clear, performance.now(), reduced || !!debug);
       this.active = fade.progress < 1;
     }
@@ -386,7 +362,6 @@ function CloudLayer() {
 
   // Keep the forecast mask still while the density field moves underneath.
   function makeLayer(width, height, layers, rotation, style, debug, moving, detail = 320, seed = null) {
-    const {cover, storm, shapes} = cloudCoverage(layers);
     const live = layers.clouds.some(layer => layer[4]) || (!debug && layers.snow.length);
     const scale = (moving ? detail : style ? 900 : live ? 480 : 300) / Math.max(width, height);
     const canvas = document.createElement("canvas");
@@ -394,18 +369,143 @@ function CloudLayer() {
     canvas.height = Math.max(1, Math.round(height * scale));
     const ctx = canvas.getContext("2d");
     const image = ctx.createImageData(canvas.width, canvas.height);
-    const grid = live ? cloudGrid(canvas.width, canvas.height, rotation, moving, detail < 320) : null;
+    const spec = {width: canvas.width, height: canvas.height, layers, rotation, style, moving, live, detail};
+    const paintRows = painter.create(spec);
+    if (!moving) {
+      paintRows(image, 0, canvas.height, null);
+      ctx.putImageData(image, 0, 0);
+      return canvas;
+    }
+
+    // Interpolate at display speed. Prepare the following field in small
+    // strips over 200 ms instead of blocking a single frame on a phone.
+    const fields = Array.from({length: 3}, () => {
+      const field = document.createElement("canvas");
+      field.width = canvas.width;
+      field.height = canvas.height;
+      return field;
+    });
+    // When switching resolution, reuse the matching forecast's current
+    // frames. The normal strip renderer replaces them without a full redraw.
+    if (seed) {
+      for (const source of seed.fields) {
+        if (source.index == null) continue;
+        const field = fields[cloudSlot(source.index)];
+        field.getContext("2d").drawImage(source, 0, 0, field.width, field.height);
+        field.index = source.index;
+      }
+      seed = null;
+    }
+    canvas.fields = fields;
+    let pending, row = 0, requested;
+    function prepare(index, end) {
+      const field = fields[cloudSlot(index)];
+      if (field.index === index) return field;
+      if (pending !== index) {
+        pending = index;
+        row = 0;
+      }
+      if (end > row) {
+        paintRows(image, row, end, index / 5);
+        row = end;
+        if (row === canvas.height) {
+          field.getContext("2d").putImageData(image, 0, 0);
+          field.index = index;
+        }
+      }
+      return field;
+    }
+    canvas.morph = seconds => {
+      const frame = seconds * 5;
+      const index = Math.floor(frame), f = frame - index;
+      const reverse = motion.speed < 0;
+      const next = reverse ? index - 1 : index + 2;
+      if (requested !== next || !queue.running) requested = null;
+      const from = prepare(index, canvas.height);
+      const to = prepare(index + 1, canvas.height);
+      const field = fields[cloudSlot(next)];
+      // Only predict the spare slot. Current frames always have a synchronous
+      // fallback. A late answer must never replace a frame after a reversal.
+      if (field.index !== next && requested !== next) {
+        if (detail >= 240 && Math.abs(motion.speed) < 1.5 && queue.submit(spec, next, pixels => {
+          if (requested !== next) return;
+          requested = null;
+          if (field.index === next) return;
+          image.data.set(pixels);
+          field.getContext("2d").putImageData(image, 0, 0);
+          field.index = next;
+          pending = null;
+        })) requested = next;
+        else prepare(next, Math.ceil(canvas.height * Math.min(1, (reverse ? 1 - f : f) + .12)));
+      }
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = 1 - f;
+      ctx.drawImage(from, 0, 0);
+      ctx.globalAlpha = f;
+      ctx.drawImage(to, 0, 0);
+    };
+    return canvas;
+  }
+}
+
+
+// The worker and the synchronous path use the same pixel calculations.
+function CloudPainter() {
+  // Consecutive forecast hours share almost all of their cloud pixels.
+  // Keep the three animation fields in sync with prepare() below. A new
+  // forecast mask only needs to sample a shape where it is newly visible.
+  let geometry, travelGrid;
+  function cloudGrid(width, height, rotation, moving, travel) {
+    const key = [width, height, rotation, moving].join("/");
+    const cachedGrid = travel ? travelGrid : geometry;
+    if (cachedGrid?.key === key) return cachedGrid;
+    const unit = SKY_SIZE / Math.min(width, height);
+    const minute = new Uint16Array(width * height);
+    const radius = new Float64Array(width * height);
+    for (let row = 0; row < height; row++) {
+      const y = (row - height / 2) * unit;
+      for (let col = 0; col < width; col++) {
+        const x = (col - width / 2) * unit;
+        const angle = Math.atan2(y, x) - rotation - Math.PI / 2;
+        const i = row * width + col;
+        minute[i] = Math.floor(((angle * 720) / Math.PI + 2880) % 1440);
+        radius[i] = Math.hypot(x, y);
+      }
+    }
+    const fields = Array.from({length: moving ? 3 : 1}, () => new Map());
+    function texture(shape, seconds) {
+      const field = fields[moving ? cloudSlot(Math.round(seconds * 5)) : 0];
+      let cached = field.get(shape);
+      if (!cached) {
+        cached = { pixels: new Uint8ClampedArray(width * height * 4), ready: new Uint8Array(width * height) };
+        field.set(shape, cached);
+      }
+      if (cached.seconds !== seconds) {
+        cached.ready.fill(0);
+        cached.seconds = seconds;
+      }
+      return cached;
+    }
+    const grid = {key, minute, radius, texture};
+    if (travel) travelGrid = grid;
+    else geometry = grid;
+    return grid;
+  }
+  this.create = ({width, height, layers, rotation, style, moving, live, detail}) => {
+    const {cover, storm, shapes} = cloudCoverage(layers);
+    const grid = live ? cloudGrid(width, height, rotation, moving, detail < 320) : null;
     const mix = live ? Array.from(shapes, ([shape, weight]) => ({shape, weight})) : null;
     const heavy = layers.rain?.some(row => row[2] >= 7.5);
-    const unit = SKY_SIZE / Math.min(canvas.width, canvas.height);
-    function paintRows(first, end, seconds) {
+    const unit = SKY_SIZE / Math.min(width, height);
+    return function paintRows(image, first, end, seconds) {
       if (mix) for (const entry of mix) entry.field = grid.texture(entry.shape, seconds);
-      image.data.fill(0, first * canvas.width * 4, end * canvas.width * 4);
+      image.data.fill(0, first * width * 4, end * width * 4);
       for (let row = first; row < end; row++) {
-        const y = (row - canvas.height / 2) * unit;
-        for (let col = 0; col < canvas.width; col++) {
-          const x = (col - canvas.width / 2) * unit;
-          const pixel = row * canvas.width + col;
+        const y = (row - height / 2) * unit;
+        for (let col = 0; col < width; col++) {
+          const x = (col - width / 2) * unit;
+          const pixel = row * width + col;
           const minute = grid ? grid.minute[pixel] :
             Math.floor(((Math.atan2(y, x) - rotation - Math.PI / 2) * 720 / Math.PI + 2880) % 1440);
           const density = cover[minute];
@@ -440,7 +540,7 @@ function CloudLayer() {
           }
           const d = Math.hypot(x, y);
           if (style) {
-            cloudPixel(image.data, (row * canvas.width + col) * 4, style, x, y, d, density, false, seconds);
+            cloudPixel(image.data, (row * width + col) * 4, style, x, y, d, density, false, seconds);
             continue;
           }
           if (dark || layers.snow.length || layers.rain.length) {
@@ -463,66 +563,44 @@ function CloudLayer() {
           image.data[i + 3] = 215 * density * folds * skyEase((d - 95) / 172);
         }
       }
-    }
-    if (!moving) {
-      paintRows(0, canvas.height, null);
-      ctx.putImageData(image, 0, 0);
-      return canvas;
-    }
-
-    // Interpolate at display speed. Prepare the following field in small
-    // strips over 200 ms instead of blocking a single frame on a phone.
-    const fields = Array.from({length: 3}, () => {
-      const field = document.createElement("canvas");
-      field.width = canvas.width;
-      field.height = canvas.height;
-      return field;
-    });
-    // When switching resolution, reuse the matching forecast's current
-    // frames. The normal strip renderer replaces them without a full redraw.
-    if (seed) {
-      for (const source of seed.fields) {
-        if (source.index == null) continue;
-        const field = fields[cloudSlot(source.index)];
-        field.getContext("2d").drawImage(source, 0, 0, field.width, field.height);
-        field.index = source.index;
-      }
-      seed = null;
-    }
-    canvas.fields = fields;
-    let pending = -1, row = 0;
-    function prepare(index, end) {
-      const field = fields[cloudSlot(index)];
-      if (field.index === index) return field;
-      if (pending !== index) {
-        pending = index;
-        row = 0;
-      }
-      if (end > row) {
-        paintRows(row, end, index / 5);
-        row = end;
-        if (row === canvas.height) {
-          field.getContext("2d").putImageData(image, 0, 0);
-          field.index = index;
-        }
-      }
-      return field;
-    }
-    canvas.morph = seconds => {
-      const frame = seconds * 5;
-      const index = Math.floor(frame), f = frame - index;
-      const from = prepare(index, canvas.height);
-      const to = prepare(index + 1, canvas.height);
-      const reverse = motion.speed < 0;
-      prepare(reverse ? index - 1 : index + 2,
-        Math.ceil(canvas.height * Math.min(1, (reverse ? 1 - f : f) + .12)));
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha = 1 - f;
-      ctx.drawImage(from, 0, 0);
-      ctx.globalAlpha = f;
-      ctx.drawImage(to, 0, 0);
     };
-    return canvas;
-  }
+  };
+}
+
+// Limit outstanding work to the two forecast endpoints.
+function CloudQueue() {
+  let worker, sequence = 0, disabled = typeof Worker === "undefined";
+  const jobs = new Map();
+  this.stop = () => {
+    worker?.terminate();
+    worker = null;
+    this.running = false;
+    jobs.clear();
+  };
+  const fail = () => {
+    disabled = true;
+    this.stop();
+  };
+  this.submit = (spec, index, done) => {
+    if (disabled || jobs.size >= 2) return false;
+    try {
+      if (!worker) {
+        worker = new Worker("js/draw/cloud-worker.js");
+        this.running = true;
+        worker.onerror = worker.onmessageerror = fail;
+        worker.onmessage = ({data}) => {
+          const finish = jobs.get(data.id);
+          jobs.delete(data.id);
+          finish?.(data.pixels);
+        };
+      }
+      const id = ++sequence;
+      jobs.set(id, done);
+      worker.postMessage({id, spec, index});
+      return true;
+    } catch {
+      fail();
+      return false;
+    }
+  };
 }

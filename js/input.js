@@ -588,7 +588,7 @@ function Input(view) {
     c.restore();
   }
 
-  this.readout = (clock, series, scene) => {
+  this.readout = (clock, series, scene, update = true) => {
     if (timeline.open) updateTimeline();
     document.body.classList.toggle("dragging", !!drag?.moved);
     document.body.classList.toggle("ruler-fading", !!releasedGuide?.swipe);
@@ -611,6 +611,7 @@ function Input(view) {
     }
     if (!rulerBox) measureRuler();
     simulated.hidden = !scene?.simulated;
-    readout.update(clock, series, scene, view.location);
+    if (update || this.lastScene !== scene) readout.update(clock, series, scene, view.location);
+    this.lastScene = scene;
   };
 }

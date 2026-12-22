@@ -512,6 +512,10 @@ body:is(.dragging, .ruler-fading) #settingsToggle { display: none; }
 #debugPanel button { color: inherit; border: 0; border-radius: 16px; font-size: 26px; min-width: 48px; height: 44px; cursor: pointer; }
 #debugPanel button[aria-pressed] { width: 50%; font-size: 13px; }
 #debugPanel button[aria-pressed=true], #debugPanel button:active { background: #ffffff24; }
+#renderStats { cursor: pointer; padding: 5px; }
+#frameHistory { display: block; width: 100%; height: 40px; }
+#effectTimes { margin: 4px 0; white-space: pre-line; line-height: 1.45; }
+#performancePanel { margin: 4px 6px 8px; font-size: 12px; text-align: center; font-variant-numeric: tabular-nums; }
 #debugStyle { text-align: center; font-size: 13px; margin: auto; }
 #stylePicker { min-height: 44px; }
 @media (orientation: landscape) and (min-aspect-ratio: 3/2) {
