@@ -74,6 +74,7 @@ function Overview() {
 
   const draw = timestamp => {
     frame = null;
+    if (document.hidden) return;
     const editing = state.mode === globals.MODE_SETTINGS;
     const enabled = sky.animationEnabled();
     if (editing) quality.last = null;
@@ -146,7 +147,7 @@ function Overview() {
     }
     input.drawGuide(ctx, sky.marker);
     const total = performance.now() - started;
-    if (!editing) {
+    if (!editing && quality.focused) {
       if (!this.animationPaused) quality.record(sky.cost, total);
       debug.measure(timestamp, quality, total, sky.cost, this.animationPaused);
     }
@@ -172,10 +173,15 @@ function Overview() {
   this.start = controls => {
     input = controls;
     window.addEventListener("resize", this.refresh);
-    document.addEventListener("visibilitychange", () => {
-      quality.reset();
+    const updateFocus = () => {
+      const focused = !document.hidden && document.hasFocus();
+      quality.setFocused(focused, performance.now());
+      debug.sample = null;
       this.refresh();
-    });
-    this.refresh();
+    };
+    window.addEventListener("blur", updateFocus);
+    window.addEventListener("focus", updateFocus);
+    document.addEventListener("visibilitychange", updateFocus);
+    updateFocus();
   };
 }

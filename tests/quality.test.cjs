@@ -159,3 +159,44 @@ test("idle draws preserve the pause, failed retries back off and sustained recov
   assert.equal(quality.retryDelay, 15000);
   assert.equal(quality.paused, false);
 });
+
+test("unfocused draws cannot change quality or complete a partial slowdown", () => {
+  const q = new RenderQuality();
+  for (let t = 0; t < 2900; t += 65) q.sample(t);
+  assert.ok(q.severe > 0);
+  q.setFocused(false, 2900);
+  for (let t = 2900; t < 20000; t += 65) {
+    q.record({snow: 55}, 65);
+    q.sample(t);
+  }
+  assert.equal(q.level, 0);
+  assert.equal(q.paused, false);
+  assert.equal(q.costs.snow, undefined);
+  q.setFocused(true, 20000);
+  for (let t = 20000; t < 21800; t += 65) q.sample(t);
+  assert.equal(q.paused, false);
+  assert.equal(q.level, 0);
+});
+
+test("returning focus retries static mode immediately with a fresh warm-up", () => {
+  const q = new RenderQuality();
+  q.record({snow: 10}, 11);
+  q.adjust(1, 0);
+  for (let t = 0; t < 4000; t += 65) q.sample(t);
+  assert.ok(q.paused);
+  q.setFocused(true, 4000);
+  assert.ok(q.paused);
+  q.setFocused(false, 4200);
+  q.sample(q.retryAt + 1);
+  assert.ok(q.paused);
+  q.setFocused(true, 25000);
+  assert.equal(q.paused, false);
+  assert.equal(q.effects.snow, 1);
+  q.sample(25000, false);
+  assert.equal(q.ready, 26000);
+  for (let t = 25065; t < 29000; t += 65) q.sample(t);
+  assert.ok(q.paused);
+  q.setFocused(false, 29000);
+  q.setFocused(true, 29100);
+  assert.equal(q.paused, false);
+});

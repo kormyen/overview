@@ -8,6 +8,7 @@ class RenderQuality {
   effects = {clouds: 0, weather: 0, rain: 0, snow: 0, stars: 0, wind: 0};
   costs = {};
   recovery = 12;
+  focused = true;
   paused = false;
   retryDelay = 15000;
   interval = 1000 / 60;
@@ -22,7 +23,19 @@ class RenderQuality {
     this.window = [];
   }
 
+  setFocused(focused, now) {
+    if (focused === this.focused) return;
+    this.focused = focused;
+    this.reset();
+    // Test motion again on return, without discarding earlier effect reductions.
+    if (focused && this.paused) {
+      this.paused = false;
+      this.retryAt = now;
+    }
+  }
+
   record(cost, total) {
+    if (!this.focused) return;
     this.work = total;
     for (const name in this.effects) {
       const previous = this.costs[name] ?? 0;
@@ -57,6 +70,7 @@ class RenderQuality {
   }
 
   sample(now, ambient = true) {
+    if (!this.focused) return;
     // A static clock cannot measure animation cost. Try real motion briefly,
     // then wait longer between attempts on consistently slow devices.
     if (this.paused) {
