@@ -596,7 +596,7 @@ function DrawSky(shared, refresh) {
     const globeLat = this.globeLocation?.lat ?? scene.lat;
     const globeLon = this.globeLocation?.lon ?? scene.lon;
     if (Number.isFinite(globeLat) && Number.isFinite(globeLon))
-      globe.display(c, clock.currentDate, globeLat, globeLon, this.dragging, this.globeZoom || 1, this.globeStyle);
+      globe.display(c, clock.currentDate, globeLat, globeLon, false, this.globeZoom || 1, this.globeStyle);
     paintWater();
     if (settings.wind.value) {
       const start = performance.now();

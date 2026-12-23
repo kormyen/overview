@@ -184,16 +184,13 @@ test("globe release velocity ignores a pause and coast decays across the antimer
 });
 
 test("globe fade is half opaque on the tide ring and gone past it", () => {
-  const fade = (rho) => {
-    if (rho <= .72) return 1;
-    if (rho >= 1.28) return 0;
-    const t = (rho - .72) / (.56);
-    return 1 - t * t * (3 - 2 * t);
-  };
+  const fade = (rho) => ctx.globeFade(rho, .72, 1.28);
   assert.equal(fade(.7), 1);
   assert.ok(Math.abs(fade(1) - .5) < 1e-12);
   assert.equal(fade(1.28), 0);
   assert.equal(fade(1.44), 0);
+  const nearEnd = fade(1.27);
+  assert.ok(nearEnd > 0 && nearEnd < 0.02);
 });
 
 test("globe drag covers the clock above the lower swipe bar", () => {
@@ -278,22 +275,26 @@ test("zoomed drag across the antimeridian keeps time continuous", () => {
   assert.ok(offset > 13 * 60 && offset < 14 * 60);
 });
 
-test("drag solar time moves continuously with longitude and release can snap to Auckland", () => {
-  const instant = new Date("2026-12-23T07:11:00Z");
-  const start = ctx.solarOffsetMinutes(instant, "Pacific/Auckland");
-  assert.equal(start, 13 * 60);
-  const nudged = ctx.dragSolarOffset(start, -3);
-  assert.ok(Math.abs(nudged - (start - 12)) < 1e-9);
+test("drag preview uses the IANA zone under the centre instead of solar offset", () => {
+  const instant = new Date("2026-12-23T11:04:00Z");
   const clock = new ctx.TimeGregorian(instant);
   clock.offset = 0;
-  clock.update("Pacific/Auckland", +instant, nudged);
-  assert.equal(+clock.currentDate, +instant);
-  const wall = ctx.clockWall(clock);
-  assert.equal(wall.getUTCHours(), 19);
-  assert.equal(wall.getUTCMinutes(), 59);
-  clock.update("Pacific/Auckland", +instant, null);
-  assert.equal(ctx.wallTime(clock.currentDate, clock.zone).getUTCHours(), 20);
-  assert.equal(ctx.timezoneAt(-36.8485, 174.7633), "Pacific/Auckland");
+  clock.update("Pacific/Auckland", +instant);
+  assert.equal(ctx.clockWall(clock).getUTCHours(), 0);
+  assert.equal(ctx.clockWall(clock).getUTCMinutes(), 4);
+  clock.update("Australia/Sydney", +instant);
+  assert.equal(ctx.clockWall(clock).getUTCHours(), 22);
+  assert.equal(ctx.clockWall(clock).getUTCMinutes(), 4);
+  clock.update("Asia/Tokyo", +instant);
+  assert.equal(ctx.clockWall(clock).getUTCHours(), 20);
+  clock.update("Pacific/Honolulu", +instant);
+  assert.equal(ctx.clockWall(clock).getUTCDate(), 23);
+  assert.equal(ctx.clockWall(clock).getUTCHours(), 1);
+  const input = fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8");
+  const overview = fs.readFileSync(path.join(__dirname, "../js/overview.js"), "utf8");
+  assert.match(input, /zone: releaseTimezone\(drag\.lat, drag\.lon, drag\.originZone, drag\.originLat, drag\.originLon\)/);
+  assert.match(overview, /clock\.update\(globePreview\?\.zone \|\| settings\.zone\.value \|\| undefined, now\)/);
+  assert.doesNotMatch(overview, /globePreview\?\.solarOffset/);
 });
 
 test("offline timezone lookup finds Auckland, London, New York and Tokyo", () => {

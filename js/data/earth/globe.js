@@ -306,5 +306,6 @@ function globeFade(rho, start, end) {
   if (rho <= start) return 1;
   if (rho >= end) return 0;
   const t = (rho - start) / (end - start);
-  return 1 - t * t * (3 - 2 * t);
+  // Smootherstep reaches zero with a flat slope, so the rim does not band.
+  return 1 - t * t * t * (t * (t * 6 - 15) + 10);
 }

@@ -101,7 +101,7 @@ function Overview() {
     const active = input.advance(timestamp);
     const now = Date.now();
     const globePreview = this.globePreview;
-    clock.update(settings.zone.value || undefined, now, globePreview?.solarOffset ?? null);
+    clock.update(globePreview?.zone || settings.zone.value || undefined, now);
     const coordinate = (field, limit) => {
       const value = Number(field.value);
       return Number.isFinite(value) && Math.abs(value) <= limit ? value : field.defaultValue;

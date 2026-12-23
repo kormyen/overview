@@ -88,6 +88,31 @@ const CLOUD_MOTION = {
   sunset: [ 8, -4, 12, 16, .26, .13]
 };
 
+// Rise from a clear dial centre, and finish only past the screen edge.
+// Smootherstep keeps the slope at zero where the cloud layer becomes steady.
+function cloudEdge(d) {
+  const t = Math.max(0, Math.min(1, (d - 63) / 420));
+  return t * t * t * (t * (t * 6 - 15) + 10);
+}
+
+// Static cloud textures were baked with the older, shorter radial rise.
+function softenCloudMask(context, width, height) {
+  const image = context.getImageData(0, 0, width, height);
+  const data = image.data;
+  const unit = SKY_SIZE / Math.min(width, height);
+  for (let row = 0; row < height; row++) {
+    const y = (row - height / 2) * unit;
+    for (let col = 0; col < width; col++) {
+      const x = (col - width / 2) * unit;
+      const d = Math.hypot(x, y);
+      const baked = skyEase((d - 63) / 210);
+      const i = (row * width + col) * 4 + 3;
+      data[i] = baked > 0.001 ? Math.min(255, data[i] * cloudEdge(d) / baked) : 0;
+    }
+  }
+  context.putImageData(image, 0, 0);
+}
+
 function cloudPixel(data, i, style, x, y, d, cover, live = false, seconds = null) {
   const front = .47 * x - y - 80;
   let growth = 0;
@@ -104,7 +129,7 @@ function cloudPixel(data, i, style, x, y, d, cover, live = false, seconds = null
   }
   const u = x/130 + 4.7, v = y/130 + 3.2;
   const n = cloudField(u, v) + growth;
-  const edge = skyEase((d - 63) / 210);
+  const edge = cloudEdge(d);
   let tone = .72, warm = 0, opacity;
   if (style === "gold" || style === "silver") {
     // Erode the silhouette and sample density towards the light for self-shadow.
@@ -561,7 +586,7 @@ function CloudPainter() {
           image.data[i] = 192 - 24 * dark;
           image.data[i + 1] = 216 - 113 * dark;
           image.data[i + 2] = 240 + 15 * dark;
-          image.data[i + 3] = 215 * density * folds * skyEase((d - 95) / 172);
+          image.data[i + 3] = 215 * density * folds * cloudEdge(d);
         }
       }
     };

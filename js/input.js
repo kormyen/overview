@@ -364,8 +364,7 @@ function Input(view) {
     view.globeZoom = drag.zoom;
     view.globePreview = {
       lat: drag.lat, lon: drag.lon, zoom: drag.zoom,
-      solarOffset: dragSolarOffset(drag.startOffset, drag.totalDeltaLon),
-      zone: timezoneAt(drag.lat, drag.lon)
+      zone: releaseTimezone(drag.lat, drag.lon, drag.originZone, drag.originLat, drag.originLon)
     };
     view.refresh();
   }
@@ -457,7 +456,9 @@ function Input(view) {
       drag.zoom = view.globeZoom || 1;
       drag.totalDeltaLon = 0;
       const zone = settings.zone.value || Intl.DateTimeFormat().resolvedOptions().timeZone;
-      drag.startOffset = solarOffsetMinutes(view.timeData.currentDate, zone);
+      drag.originLat = drag.lat;
+      drag.originLon = drag.lon;
+      drag.originZone = zone;
       anchorGlobe();
       setCursor("grabbing");
     }
@@ -566,14 +567,15 @@ function Input(view) {
           latVelocity: velocity.lat,
           lonVelocity: velocity.lon,
           startLon: drag.startLon,
-          startOffset: drag.startOffset,
+          originLat: drag.originLat,
+          originLon: drag.originLon,
+          originZone: drag.originZone,
           zoom: drag.zoom,
           last: performance.now()
         };
         view.globePreview = {
           lat: coast.lat, lon: wrapLongitude(coast.lon), zoom: coast.zoom,
-          solarOffset: dragSolarOffset(coast.startOffset, coast.lon - coast.startLon),
-          zone: timezoneAt(coast.lat, wrapLongitude(coast.lon))
+          zone: releaseTimezone(coast.lat, wrapLongitude(coast.lon), coast.originZone, coast.originLat, coast.originLon)
         };
       } else commitGlobe(drag.lat, drag.lon);
     } else view.globePreview = null;
@@ -638,8 +640,7 @@ function Input(view) {
     }
     view.globePreview = {
       lat: coast.lat, lon: wrapLongitude(coast.lon), zoom: coast.zoom,
-      solarOffset: dragSolarOffset(coast.startOffset, coast.lon - coast.startLon),
-      zone: timezoneAt(coast.lat, wrapLongitude(coast.lon))
+      zone: releaseTimezone(coast.lat, wrapLongitude(coast.lon), coast.originZone, coast.originLat, coast.originLon)
     };
     view.refresh();
   }
