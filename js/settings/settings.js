@@ -45,7 +45,7 @@ function Settings()
       back.setup(page, "Settings", () => show(false));
       back.button.classList.add("settings-back");
       back.button.setAttribute("aria-label", "Back to Settings");
-      return {page, show, link: link.button};
+      return {page, show};
     };
 
     const option = (name, label, initial = true, page = parent) => {
@@ -59,19 +59,6 @@ function Settings()
     const weatherPage = weather.page;
     this.showWeatherPage = weather.show;
     new ElementLabel().setup(weatherPage, "The clock starts in central Auckland with live weather. For another location, set your coordinates and time zone and enable forecasts for custom coordinates. No key required.");
-
-    let hdr;
-    this.setHdrAvailable = available => {
-      if (available && !hdr) {
-        hdr = subpage("hdrSettings", "HDR brightness");
-        labs.button.before(hdr.link);
-        this.setupHdr(hdr.page);
-      }
-      if (!hdr) return;
-      hdr.link.hidden = !available;
-      if (!available && !hdr.page.hidden) hdr.show(false);
-    };
-    this.hideHdrPage = () => hdr?.show(false);
 
     const labs = new ElementButton();
     labs.setup(parent, "Labs");
@@ -229,39 +216,6 @@ function Settings()
     this.hideSettings();
   }
 
-  this.setupHdr = function(page)
-  {
-    this.hdr = {};
-    new ElementLabel().setup(page, "1× keeps normal brightness. The display limits peak brightness.");
-    for (const [key, label, initial] of [
-      ["sun", "Sun and arc", 6], ["moon", "Moon", 2], ["blood", "Blood moon", 2],
-      ["rim", "Blood moon rim", 4], ["eclipse", "Solar eclipse", 6],
-      ["meteors", "Meteors", 5], ["rainbow", "Rainbow", 2],
-      ["sparkles", "Rainbow sparkles", 4], ["stars", "Stars", 3]
-    ]) {
-      const row = document.createElement("label");
-      row.className = "overview-button";
-      const input = document.createElement("input");
-      input.type = "range";
-      input.id = "hdr-" + key;
-      input.min = 1;
-      input.max = 6;
-      input.step = .5;
-      const output = document.createElement("span");
-      const setValue = value => {
-        input.value = value;
-        this.hdr[key] = input.valueAsNumber;
-        output.textContent = input.value + "×";
-      };
-      setValue(localStorage.getItem(input.id) ?? initial);
-      input.oninput = () => setValue(input.value);
-      row.append(label, input, output);
-      page.append(row);
-      this.settings.push({defaultValue: initial, setValue,
-        save: () => localStorage.setItem(input.id, input.value)});
-    }
-  }
-
   this.setupState = function()
   {
     window.addEventListener(globals.MODE_TELLURION, this, true);
@@ -317,7 +271,6 @@ function Settings()
   {
     this.dialog.close();
     this.showWeatherPage(false);
-    this.hideHdrPage();
     this.showCredits(false);
   }
   this.showSettings = function()

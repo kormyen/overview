@@ -185,7 +185,7 @@ class MeteorShower {
     return frames;
   }
 
-  draw(c, frames, width, height, rotation, glow, dot, hdr) {
+  draw(c, frames, width, height, rotation, glow, dot) {
     const cos = Math.cos(rotation), sin = Math.sin(rotation);
     const rgb = "177,134,255";
     for (const {path: [x, y, extent, size], offset, opacity, trail} of frames) {
@@ -196,7 +196,6 @@ class MeteorShower {
       c.translate(width * (x * cos - y * sin), height * (x * sin + y * cos));
       c.rotate(rotation - .65);
       c.translate(offset, 0);
-      hdr?.meteor(c.getTransform(), size, length, opacity);
       const g = c.createLinearGradient(0, 0, length, 0);
       g.addColorStop(0, "#fff");
       g.addColorStop(.18, "rgb(" + rgb + ")");

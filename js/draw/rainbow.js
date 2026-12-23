@@ -2,7 +2,7 @@
 
 // Use displayed time for both brightness and spread. A jump past the
 // five-minute fade must leave no trace of the previous frame.
-function drawRainbows(c, width, height, angle, scene, date, blackout, seconds, glow, dot, hdr) {
+function drawRainbows(c, width, height, angle, scene, date, blackout, seconds, glow, dot) {
   const minutes = scene.layers.rainbows;
   minutes.forEach((minute, i) => {
     const strength = scene.rainbowStrength?.[i] ?? rainbowOpacity(scene.t - minute);
@@ -14,14 +14,14 @@ function drawRainbows(c, width, height, angle, scene, date, blackout, seconds, g
     const time = scene.rainbowTimes?.[i];
     const upcoming = time == null ? scene.t <= minute : date <= time;
     drawRainbow(c, width, height, angle(minute), strength * (1 - blackout),
-      seconds, glow, dot, upcoming ? 1 : strength, hdr);
+      seconds, glow, dot, upcoming ? 1 : strength);
   });
 }
 
 // Draw separately so the time marker can fade each rainbow independently
 // without invalidating the cached forecast or waiting for a weather crossfade.
 let rainbowLayer;
-function drawRainbow(target, width, height, angle, opacity, seconds, glow, dot, opening = 1, hdr) {
+function drawRainbow(target, width, height, angle, opacity, seconds, glow, dot, opening = 1) {
   if (opacity <= 0) return;
   const reach = Math.min(width / Math.abs(Math.cos(angle)), height / Math.abs(Math.sin(angle))) / 2 - SKY_TRACK_RADIUS;
   if (reach <= 0) return;
@@ -82,7 +82,6 @@ function drawRainbow(target, width, height, angle, opacity, seconds, glow, dot, 
   const sweep = .53 + .32 * Math.sin(time * .89);
   glow(reach * sweep, 0, Math.min(70, reach * .36), "122,255,248", .38, c);
   // Keep each facet on a moving stop of the core gradient.
-  const sparks = hdr ? [] : null;
   const facets = [2, 6, 1, 4, 0, 5];
   for (let i = 0; i < facets.length; i++) {
     const band = facets[i], color = colors[band];
@@ -96,7 +95,6 @@ function drawRainbow(target, width, height, angle, opacity, seconds, glow, dot, 
     if (pulse < .08) continue;
     glow(x, y, 13 + 10 * pulse, color, .86, c);
     const r = (3 + i % 7) * pulse;
-    sparks?.push([x, y, r, brilliance]);
     c.beginPath();
     for (let k = 0; k < 8; k++) {
       const a = k * pi / 4 - angle + .2;
@@ -127,16 +125,5 @@ function drawRainbow(target, width, height, angle, opacity, seconds, glow, dot, 
   target.scale(1, .015 + .985 * skyEase(opening));
   target.globalAlpha *= .72 * opacity;
   target.drawImage(rainbowLayer, -42, -480 / scale, w / scale, 960 / scale);
-  if (hdr) {
-    const mask = hdr.c;
-    mask.save();
-    mask.setTransform(target.getTransform());
-    mask.globalAlpha = opacity * (hdr.level.rainbow - 1) / 5;
-    mask.drawImage(rainbowLayer, -42, -480 / scale, w / scale, 960 / scale);
-    for (const [x, y, r, brilliance] of sparks)
-      hdr.spot(x, y, r, hdr.level.sparkles, brilliance * opacity * (1 - x / reach));
-    hdr.spot(0, 0, 3, hdr.level.sparkles, opacity);
-    mask.restore();
-  }
   target.restore();
 }
