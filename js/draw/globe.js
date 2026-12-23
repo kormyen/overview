@@ -67,7 +67,8 @@ function DrawGlobe() {
     const fadeRange = globeFadeRange(style.mask, style.fade);
     const extent = radius / GLOBE_RADIUS;
     const detail = fast ? .55 : Math.min(2, scale);
-    const size = Math.max(2, Math.round(radius * 2 * detail));
+    // Twilight is a soft field. Cap the raster and let the display scale it.
+    const size = Math.max(2, Math.min(384, Math.round(radius * 2 * detail)));
     const key = [date / 1000 | 0, lat.toFixed(fast ? 3 : 4), lon.toFixed(fast ? 3 : 4), size, fast ? 1 : 0, zoom.toFixed(3),
       fadeRange.join(","), style.bands ? 1 : 0].join("/");
     if (twilightKey === key) return twilight;
@@ -110,6 +111,7 @@ function DrawGlobe() {
       }
     }
     ctx.putImageData(image, 0, 0);
+    ctx.imageSmoothingEnabled = true;
     twilightKey = key;
     return twilight;
   }
@@ -284,14 +286,20 @@ function DrawGlobe() {
     c.beginPath();
     c.arc(0, 0, fadeRadius, 0, Math.PI * 2);
     c.clip();
-    const wash = c.createRadialGradient(0, 0, 0, 0, 0, radius);
+    // Screen-space mask, not the zoomed globe radius. Alpha is zero by the fade end.
+    const washRadius = Math.min(radius, visibleRadius * fadeRange[1]);
+    const wash = c.createRadialGradient(0, 0, 0, 0, 0, washRadius);
     wash.addColorStop(0, "rgba(255,255,255,.045)");
     wash.addColorStop(.55, "rgba(180,210,230,.02)");
     wash.addColorStop(1, "rgba(180,210,230,0)");
     c.fillStyle = wash;
     c.fillRect(-fadeRadius, -fadeRadius, fadeRadius * 2, fadeRadius * 2);
     const overlay = paintTwilight(+date, lat, lon, fadeRadius, scale, fast, radius / visibleRadius, style);
+    c.save();
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = "high";
     c.drawImage(overlay, -fadeRadius, -fadeRadius, fadeRadius * 2, fadeRadius * 2);
+    c.restore();
     drawContours(c, date, lat, lon, radius, visibleRadius, style);
     const coastCache = [lat.toFixed(fast ? 3 : 4), lon.toFixed(fast ? 3 : 4), +date / 60000 | 0,
       Math.round(scale * 100), fast ? 1 : 0, radius.toFixed(2), fadeRange.join(","),

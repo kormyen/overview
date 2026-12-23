@@ -165,7 +165,9 @@ function globeReleaseVelocity(samples, releasedAt) {
   if (!samples?.length) return {lat: 0, lon: 0};
   const latest = samples[samples.length - 1];
   if (releasedAt - latest.time > 140) return {lat: 0, lon: 0};
-  const windowed = samples.filter(sample => releasedAt - sample.time <= 180);
+  // Slow frames can space samples farther apart than 180 ms. Keep the pause
+  // check on the latest sample, and use a wider window for the velocity.
+  const windowed = samples.filter(sample => releasedAt - sample.time <= 360);
   if (windowed.length < 2) return {lat: 0, lon: 0};
   const first = windowed[0], last = windowed[windowed.length - 1];
   const dt = last.time - first.time;

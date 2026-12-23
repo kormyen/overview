@@ -94,7 +94,7 @@ function Input(view) {
   const pointers = new Map();
   view.globeZoom = view.globeZoom || 1;
   const readout = new ClockReadout({
-    get matches() { return reduced.matches || view.animationPaused || view.lightAnimation; }
+    get matches() { return reduced.matches || view.animationPaused || view.lightAnimation || !!view.globePreview; }
   });
 
   let coast = null;
@@ -418,8 +418,28 @@ function Input(view) {
     publishGlobe();
   }
 
+  function liveGlobe() {
+    if (coast) return {
+      lat: coast.lat, lon: wrapLongitude(coast.lon), zoom: coast.zoom,
+      originLat: coast.originLat, originLon: coast.originLon, originZone: coast.originZone
+    };
+    if (view.globePreview) return {
+      lat: view.globePreview.lat, lon: view.globePreview.lon, zoom: view.globePreview.zoom
+    };
+    return null;
+  }
+
   function pointerDown(event) {
-    cancelCoast(true);
+    // Grab the live coasted position before inertia or stop() can fall back
+    // to the last saved latitude and longitude.
+    const held = liveGlobe();
+    if (coast) {
+      coast = null;
+      view.globePreview = held ? {
+        lat: held.lat, lon: held.lon, zoom: held.zoom,
+        zone: releaseTimezone(held.lat, held.lon, held.originZone || settings.zone.value, held.originLat ?? held.lat, held.originLon ?? held.lon)
+      } : null;
+    }
     if (drag?.globe && event.pointerType !== "mouse") {
       pointers.set(event.pointerId, {x: event.clientX, y: event.clientY});
       canvas.setPointerCapture?.(event.pointerId);
@@ -447,21 +467,24 @@ function Input(view) {
     swipeDelta = 0;
     drag = {debug, swipe, pill, globe, startX: event.clientX, touchX: event.clientX, touchY: event.clientY,
       id: event.pointerId, point: globe ? globeOffset(event) : dialPoint(event), moved: false, guideFade: 1,
-      lat: view.location?.lat, lon: view.location?.lon};
+      lat: held?.lat ?? view.location?.lat, lon: held?.lon ?? view.location?.lon};
     if (globe) {
       pointers.clear();
       pointers.set(event.pointerId, {x: event.clientX, y: event.clientY});
-      drag.lat = drag.lat;
-      drag.lon = drag.lon;
-      drag.zoom = view.globeZoom || 1;
+      drag.zoom = held?.zoom || view.globeZoom || 1;
       drag.totalDeltaLon = 0;
-      const zone = settings.zone.value || Intl.DateTimeFormat().resolvedOptions().timeZone;
-      drag.originLat = drag.lat;
-      drag.originLon = drag.lon;
+      const zone = held?.originZone || settings.zone.value || Intl.DateTimeFormat().resolvedOptions().timeZone;
+      drag.originLat = held?.originLat ?? drag.lat;
+      drag.originLon = held?.originLon ?? drag.lon;
       drag.originZone = zone;
       anchorGlobe();
+      view.globeZoom = drag.zoom;
+      view.globePreview = {
+        lat: drag.lat, lon: drag.lon, zoom: drag.zoom,
+        zone: releaseTimezone(drag.lat, drag.lon, drag.originZone, drag.originLat, drag.originLon)
+      };
       setCursor("grabbing");
-    }
+    } else if (held) commitGlobe(held.lat, held.lon);
     last = performance.now();
     view.refresh();
   }
@@ -868,7 +891,7 @@ function Input(view) {
     }
     if (!rulerBox) measureRuler();
     simulated.hidden = !scene?.simulated;
-    if (update || this.lastScene !== scene) readout.update(clock, series, scene, view.location);
+    if (update || this.lastScene !== scene || view.globePreview) readout.update(clock, series, scene, view.globePreview || view.location);
     this.lastScene = scene;
   };
 }

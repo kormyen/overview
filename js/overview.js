@@ -117,7 +117,7 @@ function Overview() {
     this.lightAnimation = enabled && quality.light && !this.animationPaused;
     const cached = this.animationPaused || this.lightAnimation;
     const second = Math.floor(+clock.currentDate / 1000);
-    const update = dirty || second !== lastSecond || clock.travelRate || clock.jumping || debug.minute !== lastMinute;
+    const update = dirty || second !== lastSecond || clock.travelRate || clock.jumping || debug.minute !== lastMinute || !!globePreview;
     if (update) {
       dirty = false;
       lastSecond = second;

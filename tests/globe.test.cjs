@@ -203,6 +203,21 @@ test("globe drag covers the clock above the lower swipe bar", () => {
   assert.equal(fade(1.78), 0);
 });
 
+test("globe wash fades out on the screen mask at every zoom", () => {
+  const globe = fs.readFileSync(path.join(__dirname, "../js/draw/globe.js"), "utf8");
+  assert.match(globe, /const washRadius = Math\.min\(radius, visibleRadius \* fadeRange\[1\]\);/);
+  assert.match(globe, /createRadialGradient\(0, 0, 0, 0, 0, washRadius\)/);
+  assert.doesNotMatch(globe, /createRadialGradient\(0, 0, 0, 0, 0, radius\)/);
+  assert.match(globe, /Math\.min\(384, Math\.round\(radius \* 2 \* detail\)\)/);
+});
+
+test("a new globe grab starts from the live coasted preview", () => {
+  const input = fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8");
+  assert.match(input, /const held = liveGlobe\(\);/);
+  assert.match(input, /lat: held\?\.lat \?\? view\.location\?\.lat/);
+  assert.match(input, /coast = null;/);
+});
+
 test("sun and moon track matches the outer tide circle radius", () => {
   const weather = fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8");
   const sea = fs.readFileSync(path.join(__dirname, "../js/draw/sea.js"), "utf8");
