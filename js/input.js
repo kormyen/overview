@@ -26,7 +26,11 @@ function Input(view) {
     const target = hover.leaving ? 0 : 1;
     return reduced.matches ? target : hover.from + (target - hover.from) * guideEase(now - hover.started, hoverDuration);
   }
+  function setCursor(value) {
+    if (canvas.style) canvas.style.cursor = value;
+  }
   function leaveHover() {
+    if (!drag?.globe) setCursor("");
     if (!hover || hover.leaving) return;
     const now = performance.now();
     hover = hover.swipe ? {...hover, from: hoverAmount(now), started: now, leaving: true} : undefined;
@@ -40,6 +44,11 @@ function Input(view) {
     if (event.pointerType !== "mouse" || event.buttons || !view.dial || jump || fade || speed ||
         settings.dialog?.open || timeline.open || view.debug?.open) return leaveHover();
     const swipe = inSliderArea(event);
+    if (!swipe && inGlobeDrag(event)) {
+      setCursor("grab");
+      return leaveHover();
+    }
+    setCursor("");
     if (swipe) {
       if (!rulerBox) return leaveHover();
       if (!hover?.swipe || hover.leaving) {
@@ -90,6 +99,8 @@ function Input(view) {
     hover = undefined;
     releasedGuide = undefined;
     drag = undefined;
+    view.globePreview = null;
+    setCursor("");
     turn = previewDelta = speed = 0;
     jump = fade = null;
     if (transition) {
@@ -317,6 +328,16 @@ function Input(view) {
     return Math.hypot(dx, dy) < deadZone ? null : {x: dx, y: dy};
   }
 
+  function globeOffset(event) {
+    if (!view.dial) return null;
+    return {x: event.clientX - view.dial.x, y: event.clientY - view.dial.y};
+  }
+
+  function inGlobeDrag(event) {
+    const point = globeOffset(event);
+    return !!point && Math.hypot(point.x, point.y) <= view.dial.globeDragRadius;
+  }
+
   function pointerDown(event) {
     if (!event.isPrimary || event.button !== 0) return;
     const debug = !!view.debug?.active;
@@ -331,12 +352,15 @@ function Input(view) {
     const onRuler = rulerBox && event.clientX >= rulerBox.left && event.clientX <= rulerBox.right &&
       event.clientY >= rulerBox.top && event.clientY <= rulerBox.bottom;
     const swipe = pill || onRuler || inSliderArea(event);
+    const globe = !swipe && !debug && inGlobeDrag(event);
     if (hint && hint.swipe === swipe) hover = hint;
     // Keep the return animation running until the new gesture actually moves.
     if (swipe && returning?.swipe) releasedGuide = returning;
     swipeDelta = 0;
-    drag = {debug, swipe, pill, startX: event.clientX, touchX: event.clientX, touchY: event.clientY,
-      id: event.pointerId, point: dialPoint(event), moved: false, guideFade: 1};
+    drag = {debug, swipe, pill, globe, startX: event.clientX, touchX: event.clientX, touchY: event.clientY,
+      id: event.pointerId, point: globe ? globeOffset(event) : dialPoint(event), moved: false, guideFade: 1,
+      lat: view.location?.lat, lon: view.location?.lon};
+    if (globe) setCursor("grabbing");
     last = performance.now();
     view.refresh();
   }
@@ -358,6 +382,21 @@ function Input(view) {
   }
 
   function move(event) {
+    if (drag.globe) {
+      const next = globeOffset(event);
+      if (!next || !Number.isFinite(drag.lat) || !Number.isFinite(drag.lon)) return;
+      const prev = drag.point;
+      if (!drag.moved && Math.hypot(next.x - prev.x, next.y - prev.y) < 3) return;
+      beginDrag();
+      const skyScale = view.dial.globeRadius / 228;
+      const panned = panGlobe(drag.lat, drag.lon, (next.x - prev.x) / skyScale, (next.y - prev.y) / skyScale, 228);
+      drag.lat = panned.lat;
+      drag.lon = panned.lon;
+      drag.point = next;
+      view.globePreview = {lat: drag.lat, lon: drag.lon};
+      view.refresh();
+      return;
+    }
     if (drag.swipe) {
       drag.touchX = event.clientX;
       drag.touchY = event.clientY;
@@ -407,12 +446,33 @@ function Input(view) {
     }
     // Keep the final geometry independent of any subsequent swipe inertia.
     const released = performance.now();
-    const opacity = drag.moved && guideOpacity(drag, released);
+    const opacity = drag.moved && !drag.globe && guideOpacity(drag, released);
     if (!reduced.matches && opacity)
       releasedGuide = {...drag, released, opacity, offset: drag.swipe ? rulerOffset(drag, released) : 0};
     const debug = drag.debug;
+    if (event.type === "pointerup" && drag.globe && drag.moved) commitGlobe(drag.lat, drag.lon);
+    else view.globePreview = null;
+    setCursor("");
     if (event.type !== "pointerup" || reduced.matches || debug) speed = 0;
     drag = undefined;
+    view.refresh();
+  }
+
+  function commitGlobe(lat, lon) {
+    const nextLat = Math.round(lat * 1e4) / 1e4;
+    const nextLon = Math.round(lon * 1e4) / 1e4;
+    settings.latitude.setValue(nextLat);
+    settings.longitude.setValue(nextLon);
+    settings.latitude.save();
+    settings.longitude.save();
+    localStorage.setItem("settingZone", settings.zone.value);
+    settings.chartDatum.setValue("");
+    settings.chartDatum.save();
+    if (settings.geolocation.value) {
+      settings.geolocation.setValue(false);
+      settings.geolocation.save();
+    }
+    view.globePreview = null;
     view.refresh();
   }
   for (const target of [canvas, simulated]) {
@@ -502,7 +562,7 @@ function Input(view) {
       if (visible) drawRuler(c, null, 0, visible);
     }
     const radial = guide || (hover?.swipe ? null : hover);
-    if (!radial || (!radial.swipe && (!radial.point || !radial.guideFade))) return;
+    if (!radial || radial.globe || (!radial.swipe && (!radial.point || !radial.guideFade))) return;
     const opacity = guide ? guideOpacity(guide, now) : hoverStrength * hoverAmount(now);
     c.save();
     c.lineCap = "round";

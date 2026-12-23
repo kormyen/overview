@@ -45,6 +45,7 @@ function DrawSky(shared, refresh) {
   let previewKind, previewStart, spin, tideCache;
   const stars = new NightSky();
   const marks = new DialLayer();
+  const globe = new DrawGlobe();
   this.hideWeather = () => {
     clouds.hide();
     if (weather.target) weather = new WeatherFade();
@@ -83,8 +84,8 @@ function DrawSky(shared, refresh) {
     const scale = shared.size.height / SKY_SIZE,
       width = (x * 2) / scale,
       height = (y * 2) / scale;
-    const rotation = scene.example ? 0 : ((180 - degrees) * pi) / 180;
-    const a = (minute) => (minute * pi) / 720 + pi / 2 + rotation;
+    const rotation = (scene.example ? 0 : ((180 - degrees) * pi) / 180) + SKY_DIAL_TURN;
+    const a = (minute) => skyMinuteAngle(minute, rotation);
     const rise = band.rise * 1440,
       set = band.set * 1440;
     const { day, distance: dist, edge } = sunlightAt(band, t);
@@ -551,18 +552,15 @@ function DrawSky(shared, refresh) {
     cost.extreme = waterStart - extremeStart;
     const tide = settings.tide.value && !!(series || scene.example);
     const waves = settings.waves.value && scene.waves?.some(row => row?.height != null) ? scene.waves : null;
-    if (tide || waves) {
-      const waterGlow = gain * (1 - depth) * (1 + .16 * Math.sin(seconds * .93));
+    const waterGlow = gain * (1 - depth) * (1 + .16 * Math.sin(seconds * .93));
+    const paintWater = () => {
+      if (!(tide || waves)) return;
       if (tideCache?.scene !== scene || tideCache.rotation !== rotation) tideCache = {scene, rotation};
       drawSkyTide(c, a, clock, tide ? series : null, tide && scene.example, waves,
         waterGlow, settings.tide.value, false, scene.marineRows, tideCache);
-    }
+    };
+    paintWater();
     cost.water = performance.now() - waterStart;
-    if (settings.wind.value) {
-      const start = performance.now();
-      wind();
-      cost.wind = performance.now() - start;
-    }
     const paintStart = performance.now();
     weather.image?.paintFrame?.(seconds, quality, cost);
     particles = lightweight && !blackout && (rain.length || snow.length) ? weather.image?.particles : null;
@@ -572,6 +570,16 @@ function DrawSky(shared, refresh) {
     drawRainbows(c, width, height, a, scene, clock.currentDate, blackout, moving ? seconds : null, glow, dot);
     const flights = meteors.update(now, kind === "meteors", instant, moving, travelling);
     if (flights.length && !blackout) meteors.draw(c, flights, width, height, rotation, glow, dot);
+    const globeLat = this.globeLocation?.lat ?? scene.lat;
+    const globeLon = this.globeLocation?.lon ?? scene.lon;
+    if (Number.isFinite(globeLat) && Number.isFinite(globeLon))
+      globe.display(c, clock.currentDate, globeLat, globeLon);
+    paintWater();
+    if (settings.wind.value) {
+      const start = performance.now();
+      wind();
+      cost.wind = performance.now() - start;
+    }
     const dialStart = performance.now();
     this.marker = null;
     if (settings.timeOfDay.value) {

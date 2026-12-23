@@ -3,6 +3,8 @@
 // Leave room outside the hour marks for the wave contour.
 const SKY_SIZE = 550;
 const SKY_TRACK_RADIUS = 145;
+// Rotate the dial 90° counter-clockwise: noon on the left, midnight on the right.
+const SKY_DIAL_TURN = -Math.PI / 2;
 
 const TRAVEL_FADE_MS = 90;
 

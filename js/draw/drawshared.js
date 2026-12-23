@@ -8,7 +8,8 @@ function DrawShared()
 {
     this.size = null;
 
-    this.angle = (rotation, fraction) => (fraction * 360 - rotation - 90) * Math.PI / 180;
+    // 90° counter-clockwise from the original noon-at-top year ring.
+    this.angle = (rotation, fraction) => (fraction * 360 - rotation - 180) * Math.PI / 180;
 
     this.calcOrbitLocation = (x, y, degrees, radius) => {
         const angle = this.angle(degrees, 0);

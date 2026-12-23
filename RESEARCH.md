@@ -5,6 +5,7 @@ These are the bits behind the [live clock](https://overview.kor.nz/).
 ## Sun, Moon and stars
 
 - [SunCalc](https://github.com/mourner/suncalc) gives us sunrise, sunset, twilight, moonrise, moonset and the phase of the Moon.
+- The centre globe uses [Natural Earth](https://www.naturalearthdata.com/) 50m land coastlines, which are in the public domain. Twilight bands follow solar elevation at −0.833°, −6°, −12° and −18°.
 - [Astronomy Engine](https://github.com/cosinekitty/astronomy) by Don Cross calculates eclipse times and helps work out which stars and meteor showers you can see from your part of the planet.
 - The star map uses 8,920 stars from [HYG v4.1 by David Nash, Astronexus](https://github.com/astronexus/HYG-Database/tree/main/hyg/CURRENT). We rounded the positions, magnitudes and colour indices. The original and adapted data use [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
