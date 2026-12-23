@@ -46,6 +46,7 @@ function DrawSky(shared, refresh) {
   const stars = new NightSky();
   const marks = new DialLayer();
   const globe = new DrawGlobe();
+  let dragBase, dragBaseKey;
   this.hideWeather = () => {
     clouds.hide();
     if (weather.target) weather = new WeatherFade();
@@ -104,6 +105,9 @@ function DrawSky(shared, refresh) {
     const illuminated = (1 - phaseCos) / 2;
     const moonLight = (.035 + .965 * illuminated) * lunarGlow;
     const uvGlow = showUV ? skyEase(uv / 10) * gain / 1.5 : 0;
+    const reuseKey = this.dragging ?
+      [clock.zone, Math.floor(scene.t), width, height, scale, scene.kind, paused, lightweight].join("/") : null;
+    const reused = !!(reuseKey && reuseKey === dragBaseKey && dragBase);
     c.save();
     c.translate(x, y);
     c.scale(scale, scale);
@@ -503,6 +507,21 @@ function DrawSky(shared, refresh) {
     );
     const setupCost = performance.now() - weatherStart;
     const foreground = c;
+    const tide = settings.tide.value && !!(series || scene.example);
+    const waves = settings.waves.value && scene.waves?.some(row => row?.height != null) ? scene.waves : null;
+    const waterGlow = gain * (1 - depth) * (1 + .16 * Math.sin(seconds * .93));
+    const paintWater = () => {
+      if (!(tide || waves)) return;
+      if (tideCache?.scene !== scene || tideCache.rotation !== rotation) tideCache = {scene, rotation};
+      drawSkyTide(c, a, clock, tide ? series : null, tide && scene.example, waves,
+        waterGlow, settings.tide.value, false, scene.marineRows, tideCache);
+    };
+    if (reused) {
+      c.save();
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.drawImage(dragBase, 0, 0);
+      c.restore();
+    } else {
     if (lightweight) {
       lightSky ??= new LightSky(c.canvas);
       c = lightSky.prepare(width, height, scale);
@@ -550,15 +569,6 @@ function DrawSky(shared, refresh) {
     }
     const waterStart = performance.now();
     cost.extreme = waterStart - extremeStart;
-    const tide = settings.tide.value && !!(series || scene.example);
-    const waves = settings.waves.value && scene.waves?.some(row => row?.height != null) ? scene.waves : null;
-    const waterGlow = gain * (1 - depth) * (1 + .16 * Math.sin(seconds * .93));
-    const paintWater = () => {
-      if (!(tide || waves)) return;
-      if (tideCache?.scene !== scene || tideCache.rotation !== rotation) tideCache = {scene, rotation};
-      drawSkyTide(c, a, clock, tide ? series : null, tide && scene.example, waves,
-        waterGlow, settings.tide.value, false, scene.marineRows, tideCache);
-    };
     paintWater();
     cost.water = performance.now() - waterStart;
     const paintStart = performance.now();
@@ -570,10 +580,23 @@ function DrawSky(shared, refresh) {
     drawRainbows(c, width, height, a, scene, clock.currentDate, blackout, moving ? seconds : null, glow, dot);
     const flights = meteors.update(now, kind === "meteors", instant, moving, travelling);
     if (flights.length && !blackout) meteors.draw(c, flights, width, height, rotation, glow, dot);
+    if (reuseKey) {
+      dragBase ??= document.createElement("canvas");
+      if (dragBase.width !== c.canvas.width || dragBase.height !== c.canvas.height) {
+        dragBase.width = c.canvas.width;
+        dragBase.height = c.canvas.height;
+      }
+      const base = dragBase.getContext("2d");
+      base.setTransform(1, 0, 0, 1, 0, 0);
+      base.clearRect(0, 0, dragBase.width, dragBase.height);
+      base.drawImage(c.canvas, 0, 0);
+      dragBaseKey = reuseKey;
+    } else dragBaseKey = null;
+    }
     const globeLat = this.globeLocation?.lat ?? scene.lat;
     const globeLon = this.globeLocation?.lon ?? scene.lon;
     if (Number.isFinite(globeLat) && Number.isFinite(globeLon))
-      globe.display(c, clock.currentDate, globeLat, globeLon);
+      globe.display(c, clock.currentDate, globeLat, globeLon, this.dragging);
     paintWater();
     if (settings.wind.value) {
       const start = performance.now();

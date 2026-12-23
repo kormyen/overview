@@ -73,6 +73,13 @@ test("rotated dial places noon at 9 o'clock and midnight at 3 o'clock", () => {
   assert.ok(Math.abs(Math.sin(midnight)) < 1e-12);
 });
 
+test("vector solar elevation matches the latitude-longitude formula", () => {
+  const sun = ctx.sunVector(EVENING);
+  const basis = ctx.globeBasis(...AUCKLAND);
+  const elevation = ctx.solarElevationVector(basis.center, sun);
+  assert.ok(Math.abs(elevation - ctx.solarElevation(EVENING, ...AUCKLAND)) < .05);
+});
+
 test("globe pan follows the pointer and stays on the sphere", () => {
   const next = ctx.panGlobe(...AUCKLAND, 40, 20, 228);
   assert.ok(next.lon < AUCKLAND[1]);

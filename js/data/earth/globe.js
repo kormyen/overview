@@ -126,6 +126,29 @@ function skyMinuteAngle(minute, rotation = 0) {
   return minute * Math.PI / 720 + Math.PI / 2 + rotation;
 }
 
+function globeBasis(lat, lon) {
+  const phi = lat * GLOBE_DEG, lam = lon * GLOBE_DEG;
+  const cphi = Math.cos(phi), sphi = Math.sin(phi);
+  const clam = Math.cos(lam), slam = Math.sin(lam);
+  return {
+    center: [cphi * clam, cphi * slam, sphi],
+    east: [-slam, clam, 0],
+    north: [-sphi * clam, -sphi * slam, cphi]
+  };
+}
+
+function solarElevationVector(point, sun) {
+  const dot = point[0] * sun[0] + point[1] * sun[1] + point[2] * sun[2];
+  return Math.asin(Math.max(-1, Math.min(1, dot))) / GLOBE_DEG;
+}
+
+function sunVector(date) {
+  const sun = subsolarPoint(date);
+  const phi = sun.lat * GLOBE_DEG, lam = sun.lon * GLOBE_DEG;
+  const cphi = Math.cos(phi);
+  return [cphi * Math.cos(lam), cphi * Math.sin(lam), Math.sin(phi)];
+}
+
 function globeFade(rho, start, end) {
   if (rho <= start) return 1;
   if (rho >= end) return 0;

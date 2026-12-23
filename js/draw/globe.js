@@ -32,6 +32,25 @@ function twilightFill(elevation) {
   return TWILIGHT_FILL.night;
 }
 
+function coastMesh() {
+  if (coastMesh.cache) return coastMesh.cache;
+  coastMesh.cache = LAND_50M.map(ring => {
+    const count = ring.length / 2;
+    const xyz = new Float32Array(count * 3);
+    const lon = new Float32Array(count);
+    for (let i = 0, v = 0; i < ring.length; i += 2, v++) {
+      const phi = ring[i + 1] * GLOBE_DEG, lam = ring[i] * GLOBE_DEG;
+      const cphi = Math.cos(phi);
+      xyz[v * 3] = cphi * Math.cos(lam);
+      xyz[v * 3 + 1] = cphi * Math.sin(lam);
+      xyz[v * 3 + 2] = Math.sin(phi);
+      lon[v] = ring[i];
+    }
+    return {xyz, lon, count};
+  });
+  return coastMesh.cache;
+}
+
 function DrawGlobe() {
   let twilight, twilightKey, coast, coastKey;
 
@@ -42,29 +61,36 @@ function DrawGlobe() {
     return "rgba(186,206,228,.46)";
   }
 
-  function paintTwilight(date, lat, lon, radius, scale) {
-    const size = Math.max(2, Math.round(radius * 2 * scale));
-    const key = [date / 1000 | 0, lat.toFixed(4), lon.toFixed(4), size].join("/");
+  function paintTwilight(date, lat, lon, radius, scale, fast) {
+    const detail = fast ? .55 : Math.min(2, scale);
+    const size = Math.max(2, Math.round(radius * 2 * detail));
+    const key = [date / 1000 | 0, lat.toFixed(fast ? 3 : 4), lon.toFixed(fast ? 3 : 4), size, fast ? 1 : 0].join("/");
     if (twilightKey === key) return twilight;
     twilight ??= document.createElement("canvas");
     if (twilight.width !== size) twilight.width = twilight.height = size;
     const ctx = twilight.getContext("2d");
     const image = ctx.createImageData(size, size);
     const data = image.data;
-    const sun = subsolarPoint(new Date(date));
+    const sun = sunVector(new Date(date));
+    const basis = globeBasis(lat, lon);
     const mid = size / 2;
     const r = mid - .5;
     for (let j = 0; j < size; j++) {
-      const y = (j + .5 - mid) / r;
+      const ny = -((j + .5 - mid) / r);
       for (let i = 0; i < size; i++) {
-        const x = (i + .5 - mid) / r;
-        const rho = Math.hypot(x, y);
+        const nx = (i + .5 - mid) / r;
+        const rho2 = nx * nx + ny * ny;
+        if (rho2 > 1) continue;
+        const rho = Math.sqrt(rho2);
         const fade = globeFade(rho, GLOBE_TWILIGHT_FADE[0], GLOBE_TWILIGHT_FADE[1]);
-        if (!fade || rho > 1) continue;
-        const geo = unprojectOrtho(x * radius, y * radius, lat, lon, radius);
-        if (!geo) continue;
-        const elevation = solarElevationAt(geo.lat, geo.lon, sun.lat, sun.lon);
-        const fill = twilightFill(elevation);
+        if (!fade) continue;
+        const z = Math.sqrt(Math.max(0, 1 - rho2));
+        const point = [
+          z * basis.center[0] + nx * basis.east[0] + ny * basis.north[0],
+          z * basis.center[1] + nx * basis.east[1] + ny * basis.north[1],
+          z * basis.center[2] + nx * basis.east[2] + ny * basis.north[2]
+        ];
+        const fill = twilightFill(solarElevationVector(point, sun));
         const edge = Math.min(1, (1 - rho) * r * .85);
         const alpha = fill[3] * fade * edge;
         const p = (j * size + i) * 4;
@@ -79,49 +105,60 @@ function DrawGlobe() {
     return twilight;
   }
 
-  function drawCoastlines(c, date, lat, lon, radius) {
-    const sun = subsolarPoint(new Date(date));
+  function drawCoastlines(c, date, lat, lon, radius, fast) {
+    const sun = sunVector(new Date(date));
+    const basis = globeBasis(lat, lon);
+    const mesh = coastMesh();
     c.save();
     c.lineJoin = "round";
     c.lineCap = "round";
     c.lineWidth = Math.max(.55, radius / 280);
-    for (const ring of LAND_50M) {
+    const project = (ix, iy, iz) => ({
+      x: radius * (ix * basis.east[0] + iy * basis.east[1] + iz * basis.east[2]),
+      y: -radius * (ix * basis.north[0] + iy * basis.north[1] + iz * basis.north[2]),
+      z: ix * basis.center[0] + iy * basis.center[1] + iz * basis.center[2],
+      ix, iy, iz
+    });
+    for (const ring of mesh) {
+      let drawing = false, lastStyle = "", lastAlpha = -1;
+      const flush = () => {
+        if (drawing) c.stroke();
+        drawing = false;
+      };
+      const add = (prev, next, nextLon) => {
+        if (!(next.z > 0 && prev.z > 0 && Math.abs(nextLon - prev.lon) <= 180)) return flush();
+        const fade = globeFade(Math.hypot((next.x + prev.x) / 2, (next.y + prev.y) / 2) / radius,
+          GLOBE_COAST_FADE[0], GLOBE_COAST_FADE[1]);
+        if (fade <= .02) return flush();
+        const elevation = fast ? 0 : solarElevationVector([
+          (prev.ix + next.ix) / 2, (prev.iy + next.iy) / 2, (prev.iz + next.iz) / 2
+        ], sun);
+        const style = fast ? "rgba(230,236,244,.72)" : coastStroke(elevation);
+        if (!drawing || style !== lastStyle || Math.abs(fade - lastAlpha) > .08) {
+          flush();
+          c.globalAlpha = fade;
+          c.strokeStyle = style;
+          c.beginPath();
+          c.moveTo(prev.x, prev.y);
+          drawing = true;
+          lastStyle = style;
+          lastAlpha = fade;
+        }
+        c.lineTo(next.x, next.y);
+      };
       let prev = null;
-      for (let i = 0; i < ring.length; i += 2) {
-        const point = projectOrtho(ring[i + 1], ring[i], lat, lon, radius);
-        if (prev && point.z > 0 && prev.z > 0 && Math.abs(ring[i] - prev.lon) <= 180) {
-          const mx = (point.x + prev.x) / 2, my = (point.y + prev.y) / 2;
-          const fade = globeFade(Math.hypot(mx, my) / radius, GLOBE_COAST_FADE[0], GLOBE_COAST_FADE[1]);
-          if (fade > .02) {
-            const geo = unprojectOrtho(mx, my, lat, lon, radius);
-            const elevation = geo ? solarElevationAt(geo.lat, geo.lon, sun.lat, sun.lon) : -20;
-            c.globalAlpha = fade;
-            c.strokeStyle = coastStroke(elevation);
-            c.beginPath();
-            c.moveTo(prev.x, prev.y);
-            c.lineTo(point.x, point.y);
-            c.stroke();
-          }
-        }
-        prev = {x: point.x, y: point.y, z: point.z, lon: ring[i]};
+      for (let v = 0; v < ring.count; v++) {
+        const point = project(ring.xyz[v * 3], ring.xyz[v * 3 + 1], ring.xyz[v * 3 + 2]);
+        point.lon = ring.lon[v];
+        if (prev) add(prev, point, point.lon);
+        prev = point;
       }
-      if (prev && ring.length >= 4) {
-        const first = projectOrtho(ring[1], ring[0], lat, lon, radius);
-        if (first.z > 0 && prev.z > 0 && Math.abs(ring[0] - prev.lon) <= 180) {
-          const mx = (first.x + prev.x) / 2, my = (first.y + prev.y) / 2;
-          const fade = globeFade(Math.hypot(mx, my) / radius, GLOBE_COAST_FADE[0], GLOBE_COAST_FADE[1]);
-          if (fade > .02) {
-            const geo = unprojectOrtho(mx, my, lat, lon, radius);
-            const elevation = geo ? solarElevationAt(geo.lat, geo.lon, sun.lat, sun.lon) : -20;
-            c.globalAlpha = fade;
-            c.strokeStyle = coastStroke(elevation);
-            c.beginPath();
-            c.moveTo(prev.x, prev.y);
-            c.lineTo(first.x, first.y);
-            c.stroke();
-          }
-        }
+      if (prev && ring.count >= 2) {
+        const first = project(ring.xyz[0], ring.xyz[1], ring.xyz[2]);
+        first.lon = ring.lon[0];
+        add(prev, first, first.lon);
       }
+      flush();
     }
     c.restore();
   }
@@ -175,7 +212,7 @@ function DrawGlobe() {
     c.restore();
   }
 
-  this.display = (c, date, lat, lon) => {
+  this.display = (c, date, lat, lon, fast = false) => {
     const radius = GLOBE_RADIUS;
     const scale = Math.abs(c.getTransform().a) || 1;
     c.save();
@@ -188,18 +225,20 @@ function DrawGlobe() {
     wash.addColorStop(1, "rgba(180,210,230,0)");
     c.fillStyle = wash;
     c.fillRect(-radius, -radius, radius * 2, radius * 2);
-    const overlay = paintTwilight(+date, lat, lon, radius, Math.min(2, scale));
+    const overlay = paintTwilight(+date, lat, lon, radius, scale, fast);
     c.drawImage(overlay, -radius, -radius, radius * 2, radius * 2);
     drawContours(c, date, lat, lon, radius);
-    const coastCache = [lat.toFixed(4), lon.toFixed(4), +date / 60000 | 0, Math.round(scale * 100)].join("/");
+    const coastCache = [lat.toFixed(fast ? 3 : 4), lon.toFixed(fast ? 3 : 4), +date / 60000 | 0,
+      Math.round(scale * 100), fast ? 1 : 0].join("/");
     if (coastKey !== coastCache) {
       coast ??= document.createElement("canvas");
-      const size = Math.max(2, Math.round(radius * 2 * Math.min(2, scale)));
+      const detail = fast ? 1 : Math.min(2, scale);
+      const size = Math.max(2, Math.round(radius * 2 * detail));
       if (coast.width !== size) coast.width = coast.height = size;
       const target = coast.getContext("2d");
       target.setTransform(size / (radius * 2), 0, 0, size / (radius * 2), size / 2, size / 2);
       target.clearRect(-radius, -radius, radius * 2, radius * 2);
-      drawCoastlines(target, date, lat, lon, radius);
+      drawCoastlines(target, date, lat, lon, radius, fast);
       coastKey = coastCache;
     }
     c.drawImage(coast, -radius, -radius, radius * 2, radius * 2);

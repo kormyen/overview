@@ -110,6 +110,7 @@ function Overview() {
     this.location = {lat, lon};
     const globe = globePreview || this.location;
     sky.globeLocation = globe;
+    sky.dragging = !!globePreview;
     this.animationPaused = settings.lowPerformance.value || (quality.paused && enabled);
     this.lightAnimation = enabled && quality.light && !this.animationPaused;
     const cached = this.animationPaused || this.lightAnimation;
