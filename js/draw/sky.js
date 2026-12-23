@@ -52,7 +52,7 @@ function DrawSky(shared, refresh) {
 
   this.animationEnabled = () => !settings.lowPerformance.value && settings.constantAnimation.value && !reduced.matches;
 
-  this.display = (c, x, y, clock, scene, series, degrees, quality, paused, lightweight = false) => {
+  this.display = (c, x, y, clock, scene, series, degrees, quality, paused, lightweight = false, hdr) => {
     if (!lightweight && lightSky) {
       lightSky.canvas.remove();
       lightSky = particles = null;
@@ -222,7 +222,7 @@ function DrawSky(shared, refresh) {
           py,
           dot,
           glow,
-          moving ? seconds : null, moving && quality.stars
+          moving ? seconds : null, moving && quality.stars, hdr
         );
         cost.stars = performance.now() - start;
       }
@@ -527,6 +527,10 @@ function DrawSky(shared, refresh) {
       background();
     }
     starField();
+    if (hdr) {
+      hdr.background = lightweight ? lightSky.base : null;
+      hdr.marker = {x: px, y: py, radius: markerRadius, kind, daylight: sunWeight};
+    }
     c = foreground;
     const sunlight = cloudLight(dist, sunBloom * (1 - (weather.tint[4] || 0)));
     if (night && scene.moon && depth < 1) {
@@ -569,9 +573,9 @@ function DrawSky(shared, refresh) {
     snowing = !!snow.length;
     weather.draw(c, -width / 2, -height / 2, width, height, 1 - blackout);
     cost.weather = visible ? Math.max(0, setupCost + performance.now() - paintStart - cost.rain - cost.snow) : 0;
-    drawRainbows(c, width, height, a, scene, clock.currentDate, blackout, moving ? seconds : null, glow, dot);
+    drawRainbows(c, width, height, a, scene, clock.currentDate, blackout, moving ? seconds : null, glow, dot, hdr);
     const flights = meteors.update(now, kind === "meteors", instant, moving, travelling);
-    if (flights.length && !blackout) meteors.draw(c, flights, width, height, rotation, glow, dot);
+    if (flights.length && !blackout) meteors.draw(c, flights, width, height, rotation, glow, dot, hdr);
     const dialStart = performance.now();
     this.marker = null;
     if (settings.timeOfDay.value) {

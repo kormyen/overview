@@ -125,7 +125,7 @@ function NightSky() {
   const getFrame = fixedSkyFrame();
   let halo;
   let stars, galaxy, key, projected, previousFrame, previousRadius, visible;
-  this.draw = (c, zone, lat, lon, width, height, start, span, night, px, py, dot, glow, seconds = null, simplify = false) => {
+  this.draw = (c, zone, lat, lon, width, height, start, span, night, px, py, dot, glow, seconds = null, simplify = false, hdr) => {
     stars ??= starDirections(HYG_STARS);
     const frame = getFrame(lat, lon, zone);
     // Fit the furthest visible declination at the screen corners.
@@ -160,6 +160,7 @@ function NightSky() {
       const twinkle = seconds == null ? 1 : 1 + .18 * Math.sin(seconds * (.7 + i % 13 * .16) + i * 7.3);
       c.globalAlpha = Math.min(1, alpha * twinkle);
       dot(p.x, p.y, 0.62 + 1.17 * v, star.color);
+      if (hdr && v > .12) hdr.spot(p.x, p.y, .62 + 1.17 * v, hdr.level.stars, c.globalAlpha * v);
       if (v > (simplify ? .58 : .36) && p.up > 0) {
         if (!halo) {
           halo = document.createElement("canvas");

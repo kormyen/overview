@@ -16,6 +16,7 @@ function Overview() {
     this.refresh();
   };
   const sky = new DrawSky(shared, invalidate);
+  const highlights = navigator.gpu && new DialHighlights(canvas, invalidate);
   const forecast = this.forecast = new SkyForecast();
   const events = new SkyEvents();
   const debug = this.debug = new SkyDebug(invalidate);
@@ -157,7 +158,10 @@ function Overview() {
     if (rebuild) {
       staticKey = key;
       ctx.clearRect(0, 0, width, height);
-      fading = sky.display(ctx, x, y, clock, scene, series, 180, quality.effects, cached, this.lightAnimation);
+      const scale = size * ratio / SKY_SIZE;
+      const effects = highlights?.begin(scale);
+      fading = sky.display(ctx, x, y, clock, scene, series, 180, quality.effects, cached, this.lightAnimation, effects);
+      if (effects) highlights.draw(scale, sky);
       const blackout = sky.blackout;
       const uiOpacity = 1 - .5 * blackout;
       if (settings.year.value && !debug.active) {
