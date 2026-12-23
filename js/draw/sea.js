@@ -185,3 +185,41 @@ function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = 
   c.stroke();
   c.restore();
 }
+
+// Map mode keeps the cyan rim, without tide height or gaps.
+function drawUniformWater(c, glow = 0) {
+  const pi = Math.PI;
+  c.save();
+  function trace() {
+    c.beginPath();
+    c.arc(0, 0, 228, 0, 2 * pi);
+  }
+  c.strokeStyle = "rgba(149,246,233,.78)";
+  if (glow > 0) {
+    c.save();
+    trace();
+    c.clip();
+    const scale = c.getTransform().a;
+    const offset = c.canvas.width / scale + 300;
+    c.translate(-offset, 0);
+    c.shadowOffsetX = offset * scale;
+    c.globalCompositeOperation = "screen";
+    trace();
+    for (const [width, blur, opacity, color] of [
+      [16, 25, .24, "#35bdcb"],
+      [6, 10, .38, "#46dcd5"],
+      [2.5, 4, .48, "#80f6eb"]
+    ]) {
+      c.lineWidth = width;
+      c.shadowBlur = blur * scale;
+      c.shadowColor = color;
+      c.globalAlpha = Math.min(1, glow * opacity);
+      c.stroke();
+    }
+    c.restore();
+  }
+  trace();
+  c.lineWidth = 1.7;
+  c.stroke();
+  c.restore();
+}

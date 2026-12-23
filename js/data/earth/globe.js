@@ -297,37 +297,68 @@ function limbLight(elevation) {
   return t * t * (3 - 2 * t);
 }
 
-function moonOrbitPosition(date, lat, lon, radius) {
-  const moon = SunCalc.getMoonPosition(date, lat, lon);
-  const light = SunCalc.getMoonIllumination(date);
-  const alt = moon.altitude, az = moon.azimuth;
-  // SunCalc azimuth is measured from south, positive toward west.
-  const east = -Math.sin(az) * Math.cos(alt);
-  const north = -Math.cos(az) * Math.cos(alt);
-  const up = Math.sin(alt);
+function limbPoint(angle, lat, lon) {
   const basis = globeBasis(lat, lon);
-  const dir = [
-    east * basis.east[0] + north * basis.north[0] + up * basis.center[0],
-    east * basis.east[1] + north * basis.north[1] + up * basis.center[1],
-    east * basis.east[2] + north * basis.north[2] + up * basis.center[2]
+  const east = Math.cos(angle), north = -Math.sin(angle);
+  return [
+    east * basis.east[0] + north * basis.north[0],
+    east * basis.east[1] + north * basis.north[1],
+    east * basis.east[2] + north * basis.north[2]
   ];
-  let x = dir[0] * basis.east[0] + dir[1] * basis.east[1] + dir[2] * basis.east[2];
-  let y = dir[0] * basis.north[0] + dir[1] * basis.north[1] + dir[2] * basis.north[2];
-  const z = dir[0] * basis.center[0] + dir[1] * basis.center[1] + dir[2] * basis.center[2];
-  const rho = Math.hypot(x, y);
-  if (rho < 0.08) {
-    x = 0.08;
-    y = 0;
-  }
-  const span = Math.hypot(x, y) || 1;
-  const orbit = radius * 1.14;
+}
+
+function limbLightAt(angle, date, lat, lon) {
+  return limbLight(solarElevationVector(limbPoint(angle, lat, lon), sunVector(new Date(date))));
+}
+
+const MOON_ORBIT_SCALE = 1.2;
+
+function moonEquatorial(date) {
+  const d = globeDays(date);
+  const longitude = GLOBE_DEG * (218.316 + 13.176396 * d);
+  const anomaly = GLOBE_DEG * (134.963 + 13.064993 * d);
+  const latitude = GLOBE_DEG * (93.272 + 13.229350 * d);
+  const lambda = longitude + GLOBE_DEG * 6.289 * Math.sin(anomaly);
+  const beta = GLOBE_DEG * 5.128 * Math.sin(latitude);
   return {
-    x: x / span * orbit,
-    y: -y / span * orbit,
+    ra: Math.atan2(
+      Math.sin(lambda) * Math.cos(GLOBE_OBLIQUITY) - Math.tan(beta) * Math.sin(GLOBE_OBLIQUITY),
+      Math.cos(lambda)
+    ),
+    dec: Math.asin(Math.sin(beta) * Math.cos(GLOBE_OBLIQUITY) + Math.cos(beta) * Math.sin(GLOBE_OBLIQUITY) * Math.sin(lambda))
+  };
+}
+
+function moonVector(date) {
+  const moon = moonEquatorial(date);
+  const d = globeDays(date);
+  const sidereal = GLOBE_DEG * (280.16 + 360.9856235 * d);
+  const lon = wrapLongitude((sidereal - moon.ra) / GLOBE_DEG * -1);
+  const lat = moon.dec / GLOBE_DEG;
+  const phi = lat * GLOBE_DEG, lam = lon * GLOBE_DEG;
+  const cphi = Math.cos(phi);
+  return [cphi * Math.cos(lam), cphi * Math.sin(lam), Math.sin(phi)];
+}
+
+function moonOrbitPosition(date, lat, lon, radius) {
+  const moon = moonVector(date);
+  const sun = sunVector(new Date(date));
+  const light = SunCalc.getMoonIllumination(date);
+  const basis = globeBasis(lat, lon);
+  const orbit = radius * MOON_ORBIT_SCALE;
+  const east = moon[0] * basis.east[0] + moon[1] * basis.east[1] + moon[2] * basis.east[2];
+  const north = moon[0] * basis.north[0] + moon[1] * basis.north[1] + moon[2] * basis.north[2];
+  const z = moon[0] * basis.center[0] + moon[1] * basis.center[1] + moon[2] * basis.center[2];
+  return {
+    x: east * orbit,
+    y: -north * orbit,
     z,
     front: z >= 0,
+    scale: 1 + .12 * z,
     phase: light.phase,
-    fraction: light.fraction
+    fraction: light.fraction,
+    sunX: sun[0] * basis.east[0] + sun[1] * basis.east[1] + sun[2] * basis.east[2],
+    sunY: -(sun[0] * basis.north[0] + sun[1] * basis.north[1] + sun[2] * basis.north[2])
   };
 }
 

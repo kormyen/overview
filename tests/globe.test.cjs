@@ -427,7 +427,6 @@ test("map limb light tapers from day to night and the moon changes depth around 
   assert.ok(ctx.limbLight(-2) > ctx.limbLight(-10));
   const noon = new Date("2026-12-23T00:00:00Z");
   const moon = ctx.moonOrbitPosition(noon, -36.8485, 174.7633, 228);
-  assert.ok(Math.hypot(moon.x, moon.y) > 228);
   assert.equal(typeof moon.front, "boolean");
   const later = ctx.moonOrbitPosition(new Date(+noon + 6 * 3600000), -36.8485, 174.7633, 228);
   assert.ok(Math.hypot(later.x - moon.x, later.y - moon.y) > 8);
@@ -436,6 +435,70 @@ test("map limb light tapers from day to night and the moon changes depth around 
   assert.match(sky, /function drawOrbitMoon/);
   assert.match(sky, /if \(moonOrbit && !moonOrbit\.front\) drawOrbitMoon/);
   assert.match(sky, /if \(moonOrbit && moonOrbit\.front\) drawOrbitMoon/);
+});
+
+test("map mode draws a uniform cyan rim and clock mode keeps the tide curve", () => {
+  const sky = fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8");
+  const sea = fs.readFileSync(path.join(__dirname, "../js/draw/sea.js"), "utf8");
+  assert.match(sky, /if \(mapMode\) \{\s*drawUniformWater\(c, waterGlow\);/);
+  assert.match(sky, /drawSkyTide\(c, a, clock, tide \? series : null/);
+  assert.match(sea, /function drawUniformWater/);
+  assert.match(sea, /strokeStyle = "rgba\(149,246,233,\.78\)"/);
+  assert.doesNotMatch(sea.slice(sea.indexOf("function drawUniformWater")), /tideGradient|series\.height|rollingHeight/);
+});
+
+test("map moon crosses the earth disc on the near side and stays behind on the far side", () => {
+  const radius = 228;
+  const date = new Date("2026-12-23T00:00:00Z");
+  const sub = ctx.moonVector(date);
+  const lat = Math.asin(sub[2]) * 180 / Math.PI;
+  const lon = Math.atan2(sub[1], sub[0]) * 180 / Math.PI;
+  assert.ok(SunCalc.getMoonPosition(date, lat, lon).altitude > 1.4);
+  const overhead = ctx.moonOrbitPosition(date, lat, lon, radius);
+  assert.equal(overhead.front, true);
+  assert.ok(Math.hypot(overhead.x, overhead.y) < 1);
+  const crossed = ctx.moonOrbitPosition(date, lat, lon + 28, radius);
+  assert.equal(crossed.front, true);
+  assert.ok(Math.hypot(crossed.x, crossed.y) > 40);
+  assert.ok(Math.hypot(crossed.x, crossed.y) < radius);
+  const behind = ctx.moonOrbitPosition(date, -lat, lon + 180, radius);
+  assert.equal(behind.front, false);
+  assert.ok(Math.hypot(behind.x, behind.y) < radius);
+  let previous = null;
+  for (let hour = 0; hour <= 24; hour++) {
+    const moon = ctx.moonOrbitPosition(new Date(+date + hour * 3600000), -36.8485, 174.7633, radius);
+    const rho = Math.hypot(moon.x, moon.y);
+    assert.ok(rho <= radius * 1.2 + 1e-6);
+    if (previous) assert.ok(Math.hypot(moon.x - previous.x, moon.y - previous.y) < radius * .7);
+    previous = moon;
+  }
+  const home = ctx.moonOrbitPosition(date, -36.8485, 174.7633, radius);
+  const turned = ctx.moonOrbitPosition(date, -36.8485, 174.7633 - 40, radius);
+  assert.ok(Math.hypot(turned.x - home.x, turned.y - home.y) > 8);
+  assert.ok(Math.abs(Math.hypot(home.x, home.y) - radius * 1.14) > 8);
+});
+
+test("lit limb glow samples a continuous mask instead of segmented strokes", () => {
+  const sky = fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8");
+  const limb = sky.slice(sky.indexOf("function limbGradient"), sky.indexOf("function dial"));
+  assert.match(limb, /createConicGradient/);
+  assert.match(limb, /destination-in/);
+  assert.match(limb, /limbLightAt/);
+  assert.doesNotMatch(limb, /for \(let i = 0; i < 180; i\+\+\)/);
+  assert.doesNotMatch(limb, /shadowBlur/);
+  const date = new Date("2026-12-23T17:45:00Z");
+  let previous = ctx.limbLightAt(0, date, -36.8485, 174.7633);
+  let maxStep = 0, night = 1, day = 0;
+  for (let i = 1; i <= 720; i++) {
+    const light = ctx.limbLightAt(i / 720 * Math.PI * 2, date, -36.8485, 174.7633);
+    maxStep = Math.max(maxStep, Math.abs(light - previous));
+    night = Math.min(night, light);
+    day = Math.max(day, light);
+    previous = light;
+  }
+  assert.ok(maxStep < .05);
+  assert.equal(night, 0);
+  assert.ok(day > .8);
 });
 
 test("timeline scrubbing still advances the same UTC instant after a zone change", () => {

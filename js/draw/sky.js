@@ -46,7 +46,7 @@ function DrawSky(shared, refresh) {
   const stars = new NightSky();
   const marks = new DialLayer();
   const globe = new DrawGlobe();
-  let dragBase, dragBaseKey;
+  let dragBase, dragBaseKey, limbGlow, limbGlowKey;
   this.hideWeather = () => {
     clouds.hide();
     if (weather.target) weather = new WeatherFade();
@@ -308,59 +308,83 @@ function DrawSky(shared, refresh) {
       glow(trackRadius * Math.cos(head), trackRadius * Math.sin(head), 88, "61,167,255", strength * .85);
       c.restore();
     }
-    function drawOrbitMoon(c, moon, phase, light, gain) {
+    function drawOrbitMoon(c, moon, light, gain, earthRadius) {
       c.save();
+      if (!moon.front) {
+        c.beginPath();
+        c.rect(-width, -height, width * 2, height * 2);
+        c.arc(0, 0, earthRadius, 0, 2 * pi, true);
+        c.clip("evenodd");
+      }
       c.translate(moon.x, moon.y);
-      const radius = moon.front ? 9 : 7;
-      c.globalAlpha = moon.front ? 1 : .72;
+      const radius = (moon.front ? 9.2 : 7.4) * (moon.scale || 1);
+      c.globalAlpha = moon.front ? 1 : .78;
       glow(0, 0, radius * 3.2, "171,201,238", .35 * light * gain);
       dot(0, 0, radius, "#46505c");
       if (moon.fraction > .02) {
         c.save();
-        if (phase > 0.5 !== Number(settings.latitude.value) > 0) c.scale(-1, 1);
+        c.rotate(Math.atan2(moon.sunY, moon.sunX));
         c.beginPath();
-        c.arc(0, 0, radius, pi / 2, 1.5 * pi);
-        const phaseCos = Math.cos(2 * pi * phase);
-        for (let y = -radius; y <= radius; y += 0.25)
-          c.lineTo(-phaseCos * Math.sqrt(Math.max(0, radius * radius - y * y)), y);
+        c.arc(0, 0, radius, -pi / 2, pi / 2);
+        const phaseCos = 1 - 2 * moon.fraction;
+        for (let y = radius; y >= -radius; y -= 0.25)
+          c.lineTo(phaseCos * Math.sqrt(Math.max(0, radius * radius - y * y)), y);
         c.fillStyle = "#d2dfef";
         c.fill();
         c.restore();
       }
       c.restore();
     }
+    function limbGradient(target, date, lat, lon) {
+      const gradient = target.createConicGradient(0, 0, 0);
+      const stops = 180;
+      for (let i = 0; i <= stops; i++) {
+        const light = limbLightAt(i / stops * 2 * pi, date, lat, lon);
+        gradient.addColorStop(i / stops, `rgba(255,${176 + 50 * light},${78 + 70 * light},${light})`);
+      }
+      return gradient;
+    }
     function drawLitLimb(c, date, lat, lon, zoom) {
       const radius = GLOBE_RADIUS * zoom;
-      const sun = sunVector(new Date(date));
-      const basis = globeBasis(lat, lon);
+      const reach = 34;
+      const extent = radius + reach;
+      const scale = Math.min(2, Math.abs(c.getTransform().a) || 1);
+      const size = Math.max(2, Math.min(768, Math.ceil(extent * 2 * scale)));
+      const key = [Math.round(+date / 1000), lat.toFixed(4), lon.toFixed(4), zoom.toFixed(3), size].join("/");
+      if (limbGlowKey !== key) {
+        limbGlow ??= document.createElement("canvas");
+        if (limbGlow.width !== size) limbGlow.width = limbGlow.height = size;
+        const layer = limbGlow.getContext("2d");
+        layer.setTransform(size / (extent * 2), 0, 0, size / (extent * 2), size / 2, size / 2);
+        layer.clearRect(-extent, -extent, extent * 2, extent * 2);
+        const bloom = layer.createRadialGradient(0, 0, Math.max(0, radius - 1.5), 0, 0, radius + reach);
+        bloom.addColorStop(0, "rgba(255,214,140,0)");
+        bloom.addColorStop(.05, "rgba(255,206,124,.95)");
+        bloom.addColorStop(.18, "rgba(255,176,82,.52)");
+        bloom.addColorStop(.46, "rgba(255,150,64,.16)");
+        bloom.addColorStop(1, "rgba(255,132,48,0)");
+        layer.fillStyle = bloom;
+        layer.beginPath();
+        layer.arc(0, 0, radius + reach, 0, 2 * pi);
+        layer.arc(0, 0, Math.max(0, radius - 1.2), 0, 2 * pi, true);
+        layer.fill("evenodd");
+        layer.globalCompositeOperation = "destination-in";
+        layer.fillStyle = limbGradient(layer, date, lat, lon);
+        layer.fillRect(-extent, -extent, extent * 2, extent * 2);
+        limbGlowKey = key;
+      }
       c.save();
       c.beginPath();
       c.rect(-width, -height, width * 2, height * 2);
       c.arc(0, 0, radius, 0, 2 * pi, true);
       c.clip("evenodd");
-      c.lineCap = "round";
       c.globalCompositeOperation = "screen";
-      for (let i = 0; i < 180; i++) {
-        const a0 = i / 180 * pi * 2, a1 = (i + 1) / 180 * pi * 2;
-        const sample = angle => {
-          const east = Math.cos(angle), north = -Math.sin(angle);
-          const point = [
-            east * basis.east[0] + north * basis.north[0],
-            east * basis.east[1] + north * basis.north[1],
-            east * basis.east[2] + north * basis.north[2]
-          ];
-          return limbLight(solarElevationVector(point, sun));
-        };
-        const light = (sample(a0) + sample(a1)) / 2;
-        if (light < .02) continue;
-        c.beginPath();
-        c.arc(0, 0, radius, a0, a1);
-        c.strokeStyle = `rgba(255,${176 + 50 * light},${78 + 70 * light},${.18 + .55 * light})`;
-        c.lineWidth = 2.2 + 5 * light;
-        c.shadowColor = `rgba(255,186,82,${.35 + .5 * light})`;
-        c.shadowBlur = 8 + 16 * light;
-        c.stroke();
-      }
+      c.drawImage(limbGlow, -extent, -extent, extent * 2, extent * 2);
+      c.strokeStyle = limbGradient(c, date, lat, lon);
+      c.lineWidth = 2.4;
+      c.beginPath();
+      c.arc(0, 0, radius + .4, 0, 2 * pi);
+      c.stroke();
       c.restore();
     }
     function dial() {
@@ -606,6 +630,10 @@ function DrawSky(shared, refresh) {
     const waterGlow = gain * (1 - depth) * (1 + .16 * Math.sin(seconds * .93));
     const paintWater = () => {
       if (!(tide || waves)) return;
+      if (mapMode) {
+        drawUniformWater(c, waterGlow);
+        return;
+      }
       if (tideCache?.scene !== scene || tideCache.rotation !== rotation) tideCache = {scene, rotation};
       drawSkyTide(c, a, clock, tide ? series : null, tide && scene.example, waves,
         waterGlow, settings.tide.value, false, scene.marineRows, tideCache);
@@ -690,16 +718,16 @@ function DrawSky(shared, refresh) {
     const globeLat = this.globeLocation?.lat ?? scene.lat;
     const globeLon = this.globeLocation?.lon ?? scene.lon;
     const globeZoom = this.globeZoom || 1;
-    const fadeEnd = globeFadeRange(this.globeStyle?.mask, this.globeStyle?.fade)[1];
+    const earthRadius = GLOBE_RADIUS * globeZoom;
     const moonOrbit = mapMode && Number.isFinite(globeLat) && Number.isFinite(globeLon)
-      ? moonOrbitPosition(clock.currentDate, globeLat, globeLon, GLOBE_RADIUS * Math.min(globeZoom, fadeEnd))
+      ? moonOrbitPosition(clock.currentDate, globeLat, globeLon, earthRadius)
       : null;
-    if (moonOrbit && !moonOrbit.front) drawOrbitMoon(c, moonOrbit, moonPhase, moonLight, gain);
+    if (moonOrbit && !moonOrbit.front) drawOrbitMoon(c, moonOrbit, moonLight, gain, earthRadius);
     if (mapMode && Number.isFinite(globeLat) && Number.isFinite(globeLon))
       globe.display(c, clock.currentDate, globeLat, globeLon, false, this.globeZoom || 1, this.globeStyle);
     if (mapMode && Number.isFinite(globeLat) && Number.isFinite(globeLon))
       drawLitLimb(c, clock.currentDate, globeLat, globeLon, globeZoom);
-    if (moonOrbit && moonOrbit.front) drawOrbitMoon(c, moonOrbit, moonPhase, moonLight, gain);
+    if (moonOrbit && moonOrbit.front) drawOrbitMoon(c, moonOrbit, moonLight, gain, earthRadius);
     paintWater();
     if (settings.wind.value) {
       const start = performance.now();
