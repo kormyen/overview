@@ -22,7 +22,8 @@ function moonWindow(clock, lat, lon) {
     const times = SunCalc.getMoonTimes(new Date((clock.day + delta) * DAY_MS), lat, lon, true);
     for (const type of ["rise", "set"]) {
       if (!times[type]) continue;
-      const wall = wallTime(times[type], clock.zone);
+      const wall = clock.solarOffset == null ? wallTime(times[type], clock.zone)
+        : new Date(+times[type] + clock.solarOffset * 60000);
       if (Math.floor(+wall / DAY_MS) === clock.day)
         crossings.push({type, minute: dayFraction(wall) * 1440});
     }

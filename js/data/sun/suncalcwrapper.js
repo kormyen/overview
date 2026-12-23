@@ -2,10 +2,11 @@
 
 function SunCalcWrapper() {
   this.updateGregorian = (clock, lat, lon) => {
-    const key = [clock.day, clock.zone, lat, lon].join("/");
+    const key = [clock.day, clock.zone, clock.solarOffset, lat, lon].join("/");
     if (this.key === key) return;
     const times = SunCalc.getTimes(clock.noon, lat, lon);
-    const fraction = date => dayFraction(wallTime(date, clock.zone));
+    const fraction = date => dayFraction(clock.solarOffset == null ? wallTime(date, clock.zone)
+      : new Date(+date + clock.solarOffset * 60000));
     const altitude = SunCalc.getPosition(times.solarNoon, lat, lon).altitude * 180 / Math.PI;
     this.result = [
       ["nightEnd", "night", -18, .95],

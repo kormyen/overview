@@ -106,7 +106,7 @@ function DrawSky(shared, refresh) {
     const moonLight = (.035 + .965 * illuminated) * lunarGlow;
     const uvGlow = showUV ? skyEase(uv / 10) * gain / 1.5 : 0;
     const reuseKey = this.dragging ?
-      [clock.zone, Math.floor(scene.t), width, height, scale, scene.kind, paused, lightweight].join("/") : null;
+      [width, height, scale, scene.kind, paused, lightweight].join("/") : null;
     const reused = !!(reuseKey && reuseKey === dragBaseKey && dragBase);
     c.save();
     c.translate(x, y);

@@ -25,3 +25,13 @@ function timezoneAt(lat, lon) {
   const i = (y * 360 + x) * 2;
   return TIMEZONE_NAMES[bytes[i] | bytes[i + 1] << 8] || "UTC";
 }
+
+// A short drag can leave a coarse coastal cell. Keep the previous civil zone
+// when the new cell is only a nautical Etc zone and the move stayed local.
+function releaseTimezone(lat, lon, previousZone, previousLat, previousLon) {
+  const zone = timezoneAt(lat, lon);
+  if (!previousZone || zone === previousZone || !zone.startsWith("Etc/") || previousZone.startsWith("Etc/"))
+    return zone;
+  const moved = Math.hypot(lat - previousLat, wrapLongitude(lon - previousLon));
+  return moved < 1.5 ? previousZone : zone;
+}

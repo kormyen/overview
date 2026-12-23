@@ -360,7 +360,17 @@ function Input(view) {
     drag = {debug, swipe, pill, globe, startX: event.clientX, touchX: event.clientX, touchY: event.clientY,
       id: event.pointerId, point: globe ? globeOffset(event) : dialPoint(event), moved: false, guideFade: 1,
       lat: view.location?.lat, lon: view.location?.lon};
-    if (globe) setCursor("grabbing");
+    if (globe) {
+      const radius = view.dial.globeRadius;
+      const scale = radius / 228;
+      const point = drag.point;
+      drag.grab = unprojectOrtho(point.x / scale, point.y / scale, drag.lat, drag.lon, 228) ||
+        {lat: drag.lat, lon: drag.lon};
+      drag.startLon = drag.lon;
+      const zone = settings.zone.value || Intl.DateTimeFormat().resolvedOptions().timeZone;
+      drag.startOffset = solarOffsetMinutes(view.timeData.currentDate, zone);
+      setCursor("grabbing");
+    }
     last = performance.now();
     view.refresh();
   }
@@ -389,11 +399,15 @@ function Input(view) {
       if (!drag.moved && Math.hypot(next.x - prev.x, next.y - prev.y) < 3) return;
       beginDrag();
       const skyScale = view.dial.globeRadius / 228;
-      const panned = panGlobe(drag.lat, drag.lon, (next.x - prev.x) / skyScale, (next.y - prev.y) / skyScale, 228);
-      drag.lat = panned.lat;
-      drag.lon = panned.lon;
+      const center = centerForGrab(drag.grab, next.x / skyScale, next.y / skyScale, 228);
+      drag.lat = center.lat;
+      drag.lon = center.lon;
       drag.point = next;
-      view.globePreview = {lat: drag.lat, lon: drag.lon, zone: timezoneAt(drag.lat, drag.lon)};
+      view.globePreview = {
+        lat: drag.lat, lon: drag.lon,
+        solarOffset: dragSolarOffset(drag.startOffset, drag.startLon, drag.lon),
+        zone: timezoneAt(drag.lat, drag.lon)
+      };
       view.refresh();
       return;
     }
@@ -465,7 +479,7 @@ function Input(view) {
     settings.longitude.setValue(nextLon);
     settings.latitude.save();
     settings.longitude.save();
-    const zone = timezoneAt(nextLat, nextLon);
+    const zone = releaseTimezone(nextLat, nextLon, settings.zone.value, view.location?.lat, view.location?.lon);
     if (![...settings.zone.options].some(option => option.value === zone))
       settings.zone.add(new Option(zone.replaceAll("_", " "), zone));
     settings.zone.value = zone;

@@ -62,7 +62,7 @@ function ClockReadout(reduced) {
 
   this.update = (clock, series, scene, location) => {
     info.hidden = !series;
-    const wall = wallTime(clock.currentDate, clock.zone);
+    const wall = clockWall(clock);
     const time = hm(wall);
     if (clockTime.dateTime !== time) clockTime.dateTime = time;
     rollTime(time.replace(":", ""), clock.travelRate || 0, time);

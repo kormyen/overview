@@ -9,7 +9,7 @@ const ctx = vm.createContext({console, Math, Date});
 for (const file of ["data/earth/globe", "data/earth/timezones", "data/earth/timezone", "data/time/timegregorian"]) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file + ".js"), "utf8"), ctx);
 }
-vm.runInContext("Object.assign(this, {TimeGregorian, wallTime})", ctx);
+vm.runInContext("Object.assign(this, {TimeGregorian, wallTime, clockWall})", ctx);
 
 const AUCKLAND = [-36.8485, 174.7633];
 const FIJI = [-18.1416, 178.4419];
@@ -88,8 +88,44 @@ test("globe pan follows the pointer and stays on the sphere", () => {
   assert.ok(next.lon >= -180 && next.lon <= 180);
 });
 
+test("north-up grab keeps the touched point under the pointer", () => {
+  const radius = 228;
+  for (const [lat0, lon0, glat, glon] of [
+    [0, 0, 0, 8],
+    [-36.85, 174.76, -38, 178],
+    [60, 10, 58, 16]
+  ]) {
+    const start = ctx.projectOrtho(glat, glon, lat0, lon0, radius);
+    for (const [dx, dy] of [[0, 0], [25, 0], [0, 25], [40, 30], [-30, 20]]) {
+      const center = ctx.centerForGrab({lat: glat, lon: glon}, start.x + dx, start.y + dy, radius);
+      const point = ctx.projectOrtho(glat, glon, center.lat, center.lon, radius);
+      assert.ok(Math.hypot(point.x - (start.x + dx), point.y - (start.y + dy)) < 1.5);
+    }
+  }
+});
+
+test("drag solar time moves continuously with longitude and release can snap to Auckland", () => {
+  const instant = new Date("2026-12-23T07:11:00Z");
+  const start = ctx.solarOffsetMinutes(instant, "Pacific/Auckland");
+  assert.equal(start, 13 * 60);
+  const nudged = ctx.dragSolarOffset(start, 174.76, 174.76 - 3);
+  assert.ok(Math.abs(nudged - (start - 12)) < 1e-9);
+  const clock = new ctx.TimeGregorian(instant);
+  clock.offset = 0;
+  clock.update("Pacific/Auckland", +instant, nudged);
+  assert.equal(+clock.currentDate, +instant);
+  const wall = ctx.clockWall(clock);
+  assert.equal(wall.getUTCHours(), 19);
+  assert.equal(wall.getUTCMinutes(), 59);
+  clock.update("Pacific/Auckland", +instant, null);
+  assert.equal(ctx.wallTime(clock.currentDate, clock.zone).getUTCHours(), 20);
+  assert.equal(ctx.timezoneAt(-36.8485, 174.7633), "Pacific/Auckland");
+});
+
 test("offline timezone lookup finds Auckland, London, New York and Tokyo", () => {
   assert.equal(ctx.timezoneAt(-36.8485, 174.7633), "Pacific/Auckland");
+  assert.equal(ctx.releaseTimezone(-37.52, 173.65, "Pacific/Auckland", -36.8485, 174.7633), "Pacific/Auckland");
+  assert.equal(ctx.releaseTimezone(-41.3, -147, "Pacific/Auckland", -36.8485, 174.7633), "Etc/GMT+10");
   assert.equal(ctx.timezoneAt(51.5074, -0.1278), "Europe/London");
   assert.equal(ctx.timezoneAt(40.7128, -74.006), "America/New_York");
   assert.equal(ctx.timezoneAt(35.6762, 139.6503), "Asia/Tokyo");
