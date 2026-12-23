@@ -102,51 +102,27 @@ function unprojectOrtho(x, y, lat0, lon0, radius) {
   return {lat: lat / GLOBE_DEG, lon: wrapLongitude(lon)};
 }
 
-function clampPointerToGlobe(x, y, radius) {
-  const dist = Math.hypot(x, y);
-  if (dist <= radius * .999 || dist === 0) return {x, y};
-  const scale = radius * .999 / dist;
-  return {x: x * scale, y: y * scale};
-}
-
-// Keep a north-up centre that places the grabbed coordinate under the pointer.
-function centerForGrab(grab, x, y, radius) {
-  ({x, y} = clampPointerToGlobe(x, y, radius));
-  let px = x / radius, py = -y / radius;
-  const phi = grab.lat * GLOBE_DEG;
-  const cosPhi = Math.cos(phi), sinPhi = Math.sin(phi);
-  if (Math.abs(cosPhi) < 1e-5) {
-    const lat = clampLatitude(grab.lat - py * 45);
-    return {lat, lon: wrapLongitude(grab.lon)};
-  }
-  const maxX = Math.abs(cosPhi);
-  if (Math.abs(px) > maxX) px = Math.sign(px || 1) * maxX;
-  const base = Math.asin(Math.max(-1, Math.min(1, px / cosPhi)));
-  let best = null;
-  for (const dLon of [base, Math.PI - base]) {
-    const A = sinPhi, B = cosPhi * Math.cos(dLon);
-    const h = Math.hypot(A, B) || 1;
-    const c = Math.max(-1, Math.min(1, py / h));
-    const alpha = Math.atan2(B, A);
-    for (const sign of [1, -1]) {
-      const phi0 = sign * Math.acos(c) - alpha;
-      if (phi0 < -Math.PI / 2 - 1e-6 || phi0 > Math.PI / 2 + 1e-6) continue;
-      const lat = phi0 / GLOBE_DEG;
-      const lon = wrapLongitude(grab.lon - dLon / GLOBE_DEG);
-      const point = projectOrtho(grab.lat, grab.lon, lat, lon, radius);
-      const err = Math.hypot(point.x - x, point.y - y);
-      if (point.z >= -1e-6 && (!best || err < best.err)) best = {lat, lon, err};
-    }
-  }
-  return best ? {lat: best.lat, lon: best.lon} : {lat: grab.lat, lon: grab.lon};
-}
-
 function solarOffsetMinutes(date, zone) {
   return (wallTime(date, zone) - date) / 60000;
 }
 
-function dragSolarOffset(startOffset, startLon, lon) {
-  return startOffset + wrapLongitude(lon - startLon) * 4;
+// About 150° of longitude when the finger crosses the globe diameter.
+function globeDegreesPerPixel(radius) {
+  return 150 / Math.max(1, radius * 2);
+}
+
+// Screen-axis pan from the drag start. Horizontal motion changes longitude only.
+function panGlobeLinear(startLat, startLon, dx, dy, degPerPx) {
+  const deltaLon = -dx * degPerPx;
+  return {
+    lat: Math.max(-85, Math.min(85, startLat + dy * degPerPx)),
+    lon: wrapLongitude(startLon + deltaLon),
+    deltaLon
+  };
+}
+
+function dragSolarOffset(startOffset, deltaLon) {
+  return startOffset + deltaLon * 4;
 }
 
 // Drag the globe so the surface follows the pointer. dx/dy are canvas pixels, y down.

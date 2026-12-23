@@ -361,12 +361,11 @@ function Input(view) {
       id: event.pointerId, point: globe ? globeOffset(event) : dialPoint(event), moved: false, guideFade: 1,
       lat: view.location?.lat, lon: view.location?.lon};
     if (globe) {
-      const radius = view.dial.globeRadius;
-      const scale = radius / 228;
-      const point = drag.point;
-      drag.grab = unprojectOrtho(point.x / scale, point.y / scale, drag.lat, drag.lon, 228) ||
-        {lat: drag.lat, lon: drag.lon};
+      drag.startLat = drag.lat;
       drag.startLon = drag.lon;
+      drag.startClientX = event.clientX;
+      drag.startClientY = event.clientY;
+      drag.degPerPx = globeDegreesPerPixel(view.dial.globeRadius);
       const zone = settings.zone.value || Intl.DateTimeFormat().resolvedOptions().timeZone;
       drag.startOffset = solarOffsetMinutes(view.timeData.currentDate, zone);
       setCursor("grabbing");
@@ -393,19 +392,18 @@ function Input(view) {
 
   function move(event) {
     if (drag.globe) {
-      const next = globeOffset(event);
-      if (!next || !Number.isFinite(drag.lat) || !Number.isFinite(drag.lon)) return;
-      const prev = drag.point;
-      if (!drag.moved && Math.hypot(next.x - prev.x, next.y - prev.y) < 3) return;
+      if (!Number.isFinite(drag.startLat) || !Number.isFinite(drag.startLon)) return;
+      const dx = event.clientX - drag.startClientX;
+      const dy = event.clientY - drag.startClientY;
+      if (!drag.moved && Math.hypot(dx, dy) < 3) return;
       beginDrag();
-      const skyScale = view.dial.globeRadius / 228;
-      const center = centerForGrab(drag.grab, next.x / skyScale, next.y / skyScale, 228);
-      drag.lat = center.lat;
-      drag.lon = center.lon;
-      drag.point = next;
+      const next = panGlobeLinear(drag.startLat, drag.startLon, dx, dy, drag.degPerPx);
+      drag.lat = next.lat;
+      drag.lon = next.lon;
+      drag.deltaLon = next.deltaLon;
       view.globePreview = {
         lat: drag.lat, lon: drag.lon,
-        solarOffset: dragSolarOffset(drag.startOffset, drag.startLon, drag.lon),
+        solarOffset: dragSolarOffset(drag.startOffset, drag.deltaLon),
         zone: timezoneAt(drag.lat, drag.lon)
       };
       view.refresh();
@@ -442,17 +440,23 @@ function Input(view) {
 
   canvas.addEventListener("pointerleave", leaveHover);
   window.addEventListener("resize", leaveHover);
+  let handledPointer;
   function pointerMove(event) {
+    if (handledPointer === event) return;
+    handledPointer = event;
     if (!drag) return updateHover(event);
     if (event.pointerId !== drag?.id) return;
-    for (const sample of event.getCoalescedEvents?.() || []) move(sample);
-    move(event);
+    if (event.cancelable) event.preventDefault();
+    const samples = event.getCoalescedEvents?.();
+    move(samples?.length ? samples[samples.length - 1] : event);
   }
   function release(event) {
+    if (handledPointer === event) return;
+    handledPointer = event;
     if (event.pointerId !== drag?.id) return;
-    if (event.type === "pointerup") {
+    if (event.type === "pointerup" || event.type === "pointercancel") {
       move(event);
-      if (!drag.pill && !drag.debug && !drag.moved && !view.debug?.open && toggle.getAttribute("aria-expanded") !== "true") {
+      if (event.type === "pointerup" && !drag.pill && !drag.debug && !drag.moved && !view.debug?.open && toggle.getAttribute("aria-expanded") !== "true") {
         leaveHover();
         dismissed = !dismissed;
         controlsFade = {start: performance.now(), from: controlsOpacity};
@@ -464,7 +468,8 @@ function Input(view) {
     if (!reduced.matches && opacity)
       releasedGuide = {...drag, released, opacity, offset: drag.swipe ? rulerOffset(drag, released) : 0};
     const debug = drag.debug;
-    if (event.type === "pointerup" && drag.globe && drag.moved) commitGlobe(drag.lat, drag.lon);
+    if ((event.type === "pointerup" || event.type === "pointercancel") && drag.globe && drag.moved)
+      commitGlobe(drag.lat, drag.lon);
     else view.globePreview = null;
     setCursor("");
     if (event.type !== "pointerup" || reduced.matches || debug) speed = 0;
@@ -498,8 +503,14 @@ function Input(view) {
     target.addEventListener("pointermove", pointerMove);
     target.addEventListener("pointerup", release);
     target.addEventListener("pointercancel", release);
-    target.addEventListener("lostpointercapture", release);
   }
+  // Keep tracking after the finger leaves the globe or the canvas.
+  window.addEventListener("pointermove", pointerMove, {passive: false});
+  window.addEventListener("pointerup", release);
+  window.addEventListener("pointercancel", release);
+  canvas.addEventListener("touchmove", event => {
+    if (drag?.globe) event.preventDefault();
+  }, {passive: false});
   window.addEventListener("blur", stop);
 
   this.advance = timestamp => {

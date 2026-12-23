@@ -88,27 +88,46 @@ test("globe pan follows the pointer and stays on the sphere", () => {
   assert.ok(next.lon >= -180 && next.lon <= 180);
 });
 
-test("north-up grab keeps the touched point under the pointer", () => {
-  const radius = 228;
-  for (const [lat0, lon0, glat, glon] of [
-    [0, 0, 0, 8],
-    [-36.85, 174.76, -38, 178],
-    [60, 10, 58, 16]
-  ]) {
-    const start = ctx.projectOrtho(glat, glon, lat0, lon0, radius);
-    for (const [dx, dy] of [[0, 0], [25, 0], [0, 25], [40, 30], [-30, 20]]) {
-      const center = ctx.centerForGrab({lat: glat, lon: glon}, start.x + dx, start.y + dy, radius);
-      const point = ctx.projectOrtho(glat, glon, center.lat, center.lon, radius);
-      assert.ok(Math.hypot(point.x - (start.x + dx), point.y - (start.y + dy)) < 1.5);
-    }
+test("horizontal drag changes only longitude and vertical drag changes only latitude", () => {
+  const degPerPx = ctx.globeDegreesPerPixel(140);
+  for (const lat of [0, -36.8, 60]) {
+    const east = ctx.panGlobeLinear(lat, 174.76, 40, 0, degPerPx);
+    const west = ctx.panGlobeLinear(lat, 174.76, -40, 0, degPerPx);
+    assert.equal(east.lat, lat);
+    assert.equal(west.lat, lat);
+    assert.ok(east.deltaLon < 0);
+    assert.ok(west.deltaLon > 0);
+    assert.equal(east.lon, ctx.wrapLongitude(174.76 + east.deltaLon));
+    assert.equal(west.lon, ctx.wrapLongitude(174.76 + west.deltaLon));
   }
+  const north = ctx.panGlobeLinear(-36.8, 174.76, 0, 30, degPerPx);
+  const south = ctx.panGlobeLinear(-36.8, 174.76, 0, -30, degPerPx);
+  assert.equal(north.lon, 174.76);
+  assert.equal(south.lon, 174.76);
+  assert.ok(north.lat > -36.8);
+  assert.ok(south.lat < -36.8);
+  assert.equal(ctx.panGlobeLinear(80, 10, 0, 400, degPerPx).lat, 85);
+  assert.equal(ctx.panGlobeLinear(-80, 10, 0, -400, degPerPx).lat, -85);
+});
+
+test("crossing the antimeridian keeps longitude and drag time continuous", () => {
+  const degPerPx = 0.5;
+  const startLon = 174.8;
+  const crossed = ctx.panGlobeLinear(-36.8, startLon, -20.4, 0, degPerPx);
+  assert.ok(crossed.lon < 0);
+  assert.ok(Math.abs(crossed.deltaLon - 10.2) < 1e-9);
+  const start = 13 * 60;
+  const before = ctx.dragSolarOffset(start, 5);
+  const after = ctx.dragSolarOffset(start, crossed.deltaLon);
+  assert.ok(after > before);
+  assert.ok(after - start < 60);
 });
 
 test("drag solar time moves continuously with longitude and release can snap to Auckland", () => {
   const instant = new Date("2026-12-23T07:11:00Z");
   const start = ctx.solarOffsetMinutes(instant, "Pacific/Auckland");
   assert.equal(start, 13 * 60);
-  const nudged = ctx.dragSolarOffset(start, 174.76, 174.76 - 3);
+  const nudged = ctx.dragSolarOffset(start, -3);
   assert.ok(Math.abs(nudged - (start - 12)) < 1e-9);
   const clock = new ctx.TimeGregorian(instant);
   clock.offset = 0;
