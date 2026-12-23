@@ -1,0 +1,27 @@
+"use strict";
+
+function timezoneBytes() {
+  if (timezoneBytes.cache) return timezoneBytes.cache;
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const clean = TIMEZONE_GRID.replace(/=+$/, "");
+  const bytes = new Uint8Array(clean.length * 3 / 4);
+  let out = 0;
+  for (let i = 0; i < clean.length; i += 4) {
+    const n = alphabet.indexOf(clean[i]) << 18 | alphabet.indexOf(clean[i + 1]) << 12 |
+      (clean[i + 2] ? alphabet.indexOf(clean[i + 2]) : 0) << 6 |
+      (clean[i + 3] ? alphabet.indexOf(clean[i + 3]) : 0);
+    bytes[out++] = n >> 16;
+    if (clean[i + 2]) bytes[out++] = n >> 8 & 255;
+    if (clean[i + 3]) bytes[out++] = n & 255;
+  }
+  return timezoneBytes.cache = bytes;
+}
+
+// Offline IANA lookup from a 1° grid. Cell centres match the bundled table.
+function timezoneAt(lat, lon) {
+  const bytes = timezoneBytes();
+  const x = Math.min(359, Math.max(0, Math.floor(wrapLongitude(lon) + 180)));
+  const y = Math.min(179, Math.max(0, Math.floor(90 - lat)));
+  const i = (y * 360 + x) * 2;
+  return TIMEZONE_NAMES[bytes[i] | bytes[i + 1] << 8] || "UTC";
+}

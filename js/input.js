@@ -393,7 +393,7 @@ function Input(view) {
       drag.lat = panned.lat;
       drag.lon = panned.lon;
       drag.point = next;
-      view.globePreview = {lat: drag.lat, lon: drag.lon};
+      view.globePreview = {lat: drag.lat, lon: drag.lon, zone: timezoneAt(drag.lat, drag.lon)};
       view.refresh();
       return;
     }
@@ -465,7 +465,11 @@ function Input(view) {
     settings.longitude.setValue(nextLon);
     settings.latitude.save();
     settings.longitude.save();
-    localStorage.setItem("settingZone", settings.zone.value);
+    const zone = timezoneAt(nextLat, nextLon);
+    if (![...settings.zone.options].some(option => option.value === zone))
+      settings.zone.add(new Option(zone.replaceAll("_", " "), zone));
+    settings.zone.value = zone;
+    localStorage.setItem("settingZone", zone);
     settings.chartDatum.setValue("");
     settings.chartDatum.save();
     if (settings.geolocation.value) {

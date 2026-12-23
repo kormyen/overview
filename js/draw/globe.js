@@ -5,11 +5,11 @@ const GLOBE_COAST_FADE = [.38, .86];
 const GLOBE_TWILIGHT_FADE = [.1, .62];
 
 const TWILIGHT_FILL = {
-  day: [255, 196, 122, .055],
-  civil: [255, 168, 112, .048],
-  nautical: [214, 214, 226, .032],
-  astronomical: [92, 118, 158, .038],
-  night: [28, 38, 78, .05]
+  day: [255, 196, 122, .16],
+  civil: [255, 168, 112, .13],
+  nautical: [214, 214, 226, .09],
+  astronomical: [92, 118, 158, .11],
+  night: [28, 38, 78, .13]
 };
 
 function twilightFill(elevation) {
@@ -36,10 +36,10 @@ function DrawGlobe() {
   let twilight, twilightKey, coast, coastKey;
 
   function coastStroke(elevation) {
-    if (elevation > TWILIGHT_DAY) return "rgba(255,236,206,.7)";
-    if (elevation > TWILIGHT_CIVIL) return "rgba(255,214,176,.56)";
-    if (elevation > TWILIGHT_NIGHT) return "rgba(214,226,240,.42)";
-    return "rgba(186,206,228,.34)";
+    if (elevation > TWILIGHT_DAY) return "rgba(255,236,206,.88)";
+    if (elevation > TWILIGHT_CIVIL) return "rgba(255,214,176,.74)";
+    if (elevation > TWILIGHT_NIGHT) return "rgba(214,226,240,.58)";
+    return "rgba(186,206,228,.46)";
   }
 
   function paintTwilight(date, lat, lon, radius, scale) {
@@ -140,10 +140,10 @@ function DrawGlobe() {
       Math.cos(sun.lat * GLOBE_DEG)
     ];
     const contours = [
-      [TWILIGHT_DAY, "rgba(255,214,160,.14)"],
-      [TWILIGHT_CIVIL, "rgba(255,186,140,.1)"],
-      [TWILIGHT_NAUTICAL, "rgba(210,220,236,.08)"],
-      [TWILIGHT_NIGHT, "rgba(150,172,210,.08)"]
+      [TWILIGHT_DAY, "rgba(255,214,160,.28)"],
+      [TWILIGHT_CIVIL, "rgba(255,186,140,.22)"],
+      [TWILIGHT_NAUTICAL, "rgba(210,220,236,.16)"],
+      [TWILIGHT_NIGHT, "rgba(150,172,210,.16)"]
     ];
     c.save();
     c.lineWidth = Math.max(.45, radius / 360);

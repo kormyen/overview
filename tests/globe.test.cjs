@@ -6,7 +6,10 @@ const vm = require("node:vm");
 const SunCalc = require("../js/lib/suncalc.js");
 
 const ctx = vm.createContext({console, Math, Date});
-vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/data/earth/globe.js"), "utf8"), ctx);
+for (const file of ["data/earth/globe", "data/earth/timezones", "data/earth/timezone", "data/time/timegregorian"]) {
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file + ".js"), "utf8"), ctx);
+}
+vm.runInContext("Object.assign(this, {TimeGregorian, wallTime})", ctx);
 
 const AUCKLAND = [-36.8485, 174.7633];
 const FIJI = [-18.1416, 178.4419];
@@ -76,4 +79,61 @@ test("globe pan follows the pointer and stays on the sphere", () => {
   assert.ok(next.lat > AUCKLAND[0]);
   assert.ok(Math.abs(next.lat) <= 90);
   assert.ok(next.lon >= -180 && next.lon <= 180);
+});
+
+test("offline timezone lookup finds Auckland, London, New York and Tokyo", () => {
+  assert.equal(ctx.timezoneAt(-36.8485, 174.7633), "Pacific/Auckland");
+  assert.equal(ctx.timezoneAt(51.5074, -0.1278), "Europe/London");
+  assert.equal(ctx.timezoneAt(40.7128, -74.006), "America/New_York");
+  assert.equal(ctx.timezoneAt(35.6762, 139.6503), "Asia/Tokyo");
+});
+
+test("changing zone updates local time without moving the UTC instant", () => {
+  const instant = Date.parse("2026-12-23T07:11:00Z");
+  const clock = new ctx.TimeGregorian(new Date(instant));
+  clock.offset = 0;
+  const now = instant;
+  clock.update("Pacific/Auckland", now);
+  const utc = +clock.currentDate;
+  const auckland = ctx.wallTime(clock.currentDate, clock.zone);
+  assert.equal(auckland.getUTCHours(), 20);
+  assert.equal(auckland.getUTCMinutes(), 11);
+  clock.update(ctx.timezoneAt(51.5074, -0.1278), now);
+  assert.equal(+clock.currentDate, utc);
+  const london = ctx.wallTime(clock.currentDate, clock.zone);
+  assert.equal(london.getUTCHours(), 7);
+  assert.equal(london.getUTCMinutes(), 11);
+  clock.update(ctx.timezoneAt(40.7128, -74.006), now);
+  assert.equal(+clock.currentDate, utc);
+  assert.equal(ctx.wallTime(clock.currentDate, clock.zone).getUTCHours(), 2);
+  clock.update(ctx.timezoneAt(35.6762, 139.6503), now);
+  assert.equal(+clock.currentDate, utc);
+  assert.equal(ctx.wallTime(clock.currentDate, clock.zone).getUTCHours(), 16);
+  clock.update("Pacific/Auckland", now);
+  assert.equal(+clock.currentDate, utc);
+  assert.equal(ctx.wallTime(clock.currentDate, clock.zone).getUTCHours(), 20);
+});
+
+test("London and New York keep daylight-saving offsets on the displayed clock", () => {
+  const winter = Date.parse("2026-12-23T12:00:00Z");
+  const summer = Date.parse("2026-07-23T12:00:00Z");
+  const hour = (instant, zone) => ctx.wallTime(new Date(instant), zone).getUTCHours();
+  assert.equal(hour(winter, "Europe/London"), 12);
+  assert.equal(hour(summer, "Europe/London"), 13);
+  assert.equal(hour(winter, "America/New_York"), 7);
+  assert.equal(hour(summer, "America/New_York"), 8);
+  assert.equal(hour(winter, "Pacific/Auckland"), 1);
+  assert.equal(ctx.wallTime(new Date(winter), "Pacific/Auckland").getUTCDate(), 24);
+});
+
+test("timeline scrubbing still advances the same UTC instant after a zone change", () => {
+  const instant = Date.parse("2026-12-23T07:11:00Z");
+  const clock = new ctx.TimeGregorian(new Date(instant));
+  clock.offset = 0;
+  clock.update("Europe/London", instant);
+  const before = +clock.currentDate;
+  clock.offset += 3600000;
+  clock.update("Europe/London", instant);
+  assert.equal(+clock.currentDate, before + 3600000);
+  assert.equal(ctx.wallTime(clock.currentDate, clock.zone).getUTCHours(), 8);
 });

@@ -100,14 +100,15 @@ function Overview() {
     const started = performance.now();
     const active = input.advance(timestamp);
     const now = Date.now();
-    clock.update(settings.zone.value || undefined, now);
+    const globePreview = this.globePreview;
+    clock.update(globePreview?.zone || settings.zone.value || undefined, now);
     const coordinate = (field, limit) => {
       const value = Number(field.value);
       return Number.isFinite(value) && Math.abs(value) <= limit ? value : field.defaultValue;
     };
     const lat = coordinate(settings.latitude, 90), lon = coordinate(settings.longitude, 180);
     this.location = {lat, lon};
-    const globe = this.globePreview || this.location;
+    const globe = globePreview || this.location;
     sky.globeLocation = globe;
     this.animationPaused = settings.lowPerformance.value || (quality.paused && enabled);
     this.lightAnimation = enabled && quality.light && !this.animationPaused;
@@ -118,13 +119,13 @@ function Overview() {
       dirty = false;
       lastSecond = second;
       lastMinute = debug.minute;
-      sun.updateGregorian(clock, lat, lon);
-      forecast.update(lat, lon, now, invalidate, editing || debug.active);
+      sun.updateGregorian(clock, globe.lat, globe.lon);
+      if (!globePreview) forecast.update(lat, lon, now, invalidate, editing || debug.active);
       preview.hidden = debug.open || editing || !debug.active;
       if (debug.index === "extreme") preview.textContent = "Preview · " + debug.extreme + " · Return to clock";
       else if (debug.active) preview.textContent = SKY_EXAMPLES[debug.index] + " · Return to clock";
       const key = !debug.active && settings.tide.value ? settings.stormglassKey.value.trim() : "";
-      if (!editing && !debug.active) {
+      if (!globePreview && !editing && !debug.active) {
         tide.updateTides(lat, lon, key, now)?.then(invalidate);
       }
       const matching = key && tide.key === key && tide.location === [Number(lat), Number(lon)].join(",");
@@ -132,7 +133,7 @@ function Overview() {
       const status = tide.status || "";
       if (settings.tideStatus.textContent !== status) settings.tideStatus.textContent = status;
       scene = debug.active ? debug.scene() :
-        events.current(clock, lat, lon, sun.result, forecast, now);
+        events.current(clock, globe.lat, globe.lon, sun.result, forecast, now);
       const message = debug.active ? "" :
         scene.simulated ? (forecast.status || "This date is outside the forecast. Weather is simulated.") :
         scene.saved ? "Showing the last forecast saved on this device." :

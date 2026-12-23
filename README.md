@@ -37,7 +37,7 @@ Try dragging the Sun around until it sets. Then go back a few months and see how
 
 ## Reading the clock
 
-Noon is on the left. Midnight is on the right. The Sun or Moon tells you the time. The centre of the dial is a north-up globe of your location, with daylight and twilight on the Earth at the time you are viewing. Drag the middle of the globe to choose another place.
+Noon is on the left. Midnight is on the right. The Sun or Moon tells you the time. The centre of the dial is a north-up globe of your location, with daylight and twilight on the Earth at the time you are viewing. Drag the middle of the globe to choose another place. The clock time follows that place as you drag.
 
 - **Gold** shows how much daylight you get. **Pale blue** shows when the Moon is up. The dots mark where each rises and sets.
 - **Wind** ribbons point downwind. Longer ones mean more wind. Rain streaks show when you might get wet.
@@ -47,7 +47,7 @@ The little numbers beside UV, temperature, rain and visibility are the day’s h
 
 ## Where am I?
 
-The clock starts in central Auckland. No account or API key needed. Drag the globe, or open **Settings → Weather and location**, to choose another place. Turn on **Forecasts for custom coordinates** for local weather. Dragging the globe keeps the current time zone.
+The clock starts in central Auckland. No account or API key needed. Drag the globe, or open **Settings → Weather and location**, to choose another place. Turn on **Forecasts for custom coordinates** for local weather. Dragging the globe updates the local time and saves that place’s time zone.
 
 If you go too far into the future or the past, the clock makes up the weather. Look for **Simulated** under the date.
 
