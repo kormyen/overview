@@ -157,7 +157,7 @@ function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = 
     // As on the sunlight arc, only the blurred light of the wide strokes
     // reaches the canvas. The glow follows the same fade as the fine core.
     c.save();
-    // Clip the bloom to the water side. Stroke the outer edge separately.
+    // Clip the cyan bloom inward, toward the Earth centre. Stroke the rim separately.
     trace();
     c.clip();
     const scale = c.getTransform().a;

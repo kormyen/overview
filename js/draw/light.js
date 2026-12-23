@@ -25,7 +25,7 @@ class LightSky {
     return c;
   }
 
-  illuminate(x, y, daylight, strength) {
+  illuminate(x, y, daylight, strength, rim = 0) {
     const c = this.canvas.getContext("2d");
     c.setTransform(this.canvas.width / this.width, 0, 0, this.canvas.height / this.height,
       this.canvas.width / 2, this.canvas.height / 2);
@@ -33,6 +33,7 @@ class LightSky {
     const color = daylight ? "255,193,103" : "154,202,255";
     light.addColorStop(0, "rgba(" + color + "," + .18 * strength + ")");
     light.addColorStop(1, "rgba(" + color + ",0)");
+    this.rim = rim;
   }
 
   draw(now, clouds, particles, snow) {
@@ -42,6 +43,12 @@ class LightSky {
     c.drawImage(this.base, -width / 2, -height / 2, width, height);
     c.save();
     c.globalAlpha = .5 + .5 * Math.sin(t * 1.3);
+    if (this.rim > 0) {
+      c.beginPath();
+      c.rect(-width / 2, -height / 2, width, height);
+      c.arc(0, 0, this.rim, 0, Math.PI * 2, true);
+      c.clip("evenodd");
+    }
     c.fillStyle = this.light;
     c.fillRect(-width / 2, -height / 2, width, height);
     c.restore();

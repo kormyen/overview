@@ -30,7 +30,7 @@ function drawHourMarks(c, shared, a, t, band, minimal) {
     c.globalAlpha = skyTickOpacity(d, special, part, minimal);
     c.fillStyle = skyTickColor(q, t, band);
     shared.applyGraduationShadow(c);
-    c.fillRect(179, -0.92, part ? 4.4 : q % 24 ? 9 : 13, 1.84);
+    c.fillRect(228, -0.92, part ? 4.4 : q % 24 ? 9 : 13, 1.84);
     c.restore();
   }
 }

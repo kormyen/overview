@@ -139,6 +139,15 @@ function DrawSky(shared, refresh) {
 
     const px = SKY_TRACK_RADIUS * Math.cos(a(t)),
       py = SKY_TRACK_RADIUS * Math.sin(a(t));
+    function outsideRim(paint) {
+      c.save();
+      c.beginPath();
+      c.rect(-width, -height, width * 2, height * 2);
+      c.arc(0, 0, SKY_TRACK_RADIUS, 0, 2 * pi, true);
+      c.clip("evenodd");
+      paint();
+      c.restore();
+    }
     function background() {
       const ex = SKY_TRACK_RADIUS * Math.cos(a(edge)),
         ey = SKY_TRACK_RADIUS * Math.sin(a(edge));
@@ -170,8 +179,10 @@ function DrawSky(shared, refresh) {
       // Screen the broad gold halo over the blue sky to keep the edges luminous.
       c.save();
       c.globalCompositeOperation = "screen";
-      glow(px, py, 365, "255,162,82", 0.32 * light * gain * sunBloom * glisten);
-      glow(px, py, 168, "255,175,66", 0.43 * light * gain * sunBloom * glisten);
+      outsideRim(() => {
+        glow(px, py, 365, "255,162,82", 0.32 * light * gain * sunBloom * glisten);
+        glow(px, py, 168, "255,175,66", 0.43 * light * gain * sunBloom * glisten);
+      });
       c.restore();
       if (uvGlow) {
         glow(px * 1.43, py * 1.43, 188, "157,95,255", .32 * uvGlow);
@@ -179,8 +190,10 @@ function DrawSky(shared, refresh) {
         glow(px * 1.17, py * 1.17, 81, "255,147,54", .44 * uvGlow);
       }
       if (sunWeight < 1) {
-        glow(px, py, 370, "84,151,255", (1 - sunWeight) * gain * moonLight * (1 - depth) * (0.14 + 0.34 * night));
-        glow(px, py, 109, "176,216,255", (1 - sunWeight) * gain * moonLight * (1 - depth) * (0.23 + 0.29 * night));
+        outsideRim(() => {
+          glow(px, py, 370, "84,151,255", (1 - sunWeight) * gain * moonLight * (1 - depth) * (0.14 + 0.34 * night));
+          glow(px, py, 109, "176,216,255", (1 - sunWeight) * gain * moonLight * (1 - depth) * (0.23 + 0.29 * night));
+        });
       }
 
       const [red, green, blue, alpha, storm] = scene.extreme && !scene.extreme.window ? scene.extreme.tint : weather.tint;
@@ -294,6 +307,19 @@ function DrawSky(shared, refresh) {
       c.restore();
     }
     function dial() {
+      const dialSpace = c.getTransform();
+      function glowOutside(paint) {
+        c.save();
+        const here = c.getTransform();
+        c.setTransform(dialSpace);
+        c.beginPath();
+        c.rect(-width, -height, width * 2, height * 2);
+        c.arc(0, 0, SKY_TRACK_RADIUS, 0, 2 * pi, true);
+        c.clip("evenodd");
+        c.setTransform(here);
+        paint();
+        c.restore();
+      }
       const {sun, moons} = tracks.at(clock, scene);
       const start = sun.centre - sun.length / 2;
       // Keep the forecast peak during the day. Ease its offset to zero
@@ -325,6 +351,11 @@ function DrawSky(shared, refresh) {
           if (blur && !(light * gain)) continue;
           c.save();
           if (blur) {
+            // Keep the warm arc bloom outside the Earth rim.
+            c.beginPath();
+            c.rect(-width, -height, width * 2, height * 2);
+            c.arc(0, 0, SKY_TRACK_RADIUS, 0, 2 * pi, true);
+            c.clip("evenodd");
             // Draw the source outside the canvas so only its soft shadow is visible.
             const scale = c.getTransform().a;
             const offset = width + 400;
@@ -375,7 +406,7 @@ function DrawSky(shared, refresh) {
           // Keep the solid moon dot on the gold line without a blue halo there.
           const clearance = Math.abs(arcDelta(sun.centre, minute)) - sun.length / 2;
           const fade = track === sun || !sun.length ? 1 : skyEase(clearance / 20);
-          glow(x, y, halo, rgb, strength * fade);
+          outsideRim(() => glow(x, y, halo, rgb, strength * fade));
           dot(x, y, 1.6, color);
           c.restore();
         }
@@ -394,7 +425,7 @@ function DrawSky(shared, refresh) {
       if (shadow && kind === "blood") {
         drawMoon();
         c.rotate(-.42);
-        glow(0, 0, 58, "255,131,52", depth * .72 * gain * lunarGlow);
+        glowOutside(() => glow(0, 0, 58, "255,131,52", depth * .72 * gain * lunarGlow));
         c.save();
         // Clip Earth's curved shadow to the lunar disc.
         c.beginPath();
@@ -410,9 +441,11 @@ function DrawSky(shared, refresh) {
       } else if (shadow && kind === "eclipse") {
         const r = markerRadius;
         c.rotate(-.48);
-        glow(0, 0, 90, "255,182,72", sunBloom * .48 * gain);
-        glow(0, 0, 44, "255,220,158", sunBloom * .66 * gain);
-        glow(0, 0, 23, "255,246,221", sunBloom * .84 * gain);
+        glowOutside(() => {
+          glow(0, 0, 90, "255,182,72", sunBloom * .48 * gain);
+          glow(0, 0, 44, "255,220,158", sunBloom * .66 * gain);
+          glow(0, 0, 23, "255,246,221", sunBloom * .84 * gain);
+        });
         // Paint the hot edge behind the occulting disc to keep its centre black.
         const corona = c.createRadialGradient(0, 0, r, 0, 0, r + 26);
         corona.addColorStop(0, "#ffed76");
@@ -421,12 +454,14 @@ function DrawSky(shared, refresh) {
         corona.addColorStop(.46, "#ef1b153c");
         corona.addColorStop(1, "#c80b1600");
         c.globalAlpha = depth * Math.min(1, gain * .75 * glisten);
-        dot(0, 0, r + 26, corona);
-        for (const [angle, size] of [[.26, 10], [1.92, 15], [2.36, 8], [4.71, 12]]) {
-          const x = (r + 1) * Math.cos(angle), y = (r + 1) * Math.sin(angle);
-          glow(x, y, size * glisten, "255,55,8", .88);
-          glow(x, y, size * .48, "255,213,66", .94);
-        }
+        glowOutside(() => {
+          dot(0, 0, r + 26, corona);
+          for (const [angle, size] of [[.26, 10], [1.92, 15], [2.36, 8], [4.71, 12]]) {
+            const x = (r + 1) * Math.cos(angle), y = (r + 1) * Math.sin(angle);
+            glow(x, y, size * glisten, "255,55,8", .88);
+            glow(x, y, size * .48, "255,213,66", .94);
+          }
+        });
         c.globalAlpha = 1;
         dot(0, 0, r + 1.25 * depth, "#ffb633");
         dot(0, 0, r + .72 * depth, "#fff8af");
@@ -449,10 +484,12 @@ function DrawSky(shared, refresh) {
           const amber = skyEase(dist / 90),
             noon = skyEase((dist - 80) / 310);
           const halo = [255, 143 + 43 * amber + 32 * noon, 73 + 17 * amber + 58 * noon];
-          glow(0, 0, 90, halo, .29 * gain * glisten);
-          glow(0, 0, 46, halo, .49 * gain * glisten);
-          glow(0, 0, 23, "255,233,196", .6 * gain * glisten);
-          glow(0, 0, 14, "255,247,224", 0.64 * gain);
+          glowOutside(() => {
+            glow(0, 0, 90, halo, .29 * gain * glisten);
+            glow(0, 0, 46, halo, .49 * gain * glisten);
+            glow(0, 0, 23, "255,233,196", .6 * gain * glisten);
+            glow(0, 0, 14, "255,247,224", 0.64 * gain);
+          });
           dot(
             0,
             0,
@@ -466,7 +503,7 @@ function DrawSky(shared, refresh) {
         }
       }
       function drawMoon() {
-        glow(0, 0, 54, "171,201,238", 0.65 * moonLight * gain * (1 - depth));
+        glowOutside(() => glow(0, 0, 54, "171,201,238", 0.65 * moonLight * gain * (1 - depth)));
         // Restore the usual shadow colour by 10% illumination on either crescent.
         const shade = skyEase(illuminated / .1);
         dot(0, 0, discRadius, `rgb(${71 * shade},${81 * shade},${92 * shade})`);
@@ -525,7 +562,7 @@ function DrawSky(shared, refresh) {
     if (lightweight) {
       lightSky ??= new LightSky(c.canvas);
       c = lightSky.prepare(width, height, scale);
-      lightSky.illuminate(px, py, day, (1 - blackout) * (day ? sunWeight : moonLight));
+      lightSky.illuminate(px, py, day, (1 - blackout) * (day ? sunWeight : moonLight), SKY_TRACK_RADIUS);
     }
     if (paused) {
       // Only the broad light gradients use half resolution. Keep point stars,
@@ -614,7 +651,7 @@ function DrawSky(shared, refresh) {
       const markKey = clock.travelRate || travelling ? null :
         [rotation, band.rise, band.set, band.missing, band.full, minimal,
           Math.floor(t / 15), Math.floor(t * 2)].join("/");
-      marks.draw(c, 0, 0, 194, markKey, target => drawHourMarks(target, shared, a, t, band, minimal));
+      marks.draw(c, 0, 0, 254, markKey, target => drawHourMarks(target, shared, a, t, band, minimal));
       dial();
     }
     if (clock.spinBlur) {

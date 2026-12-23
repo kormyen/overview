@@ -206,8 +206,14 @@ test("globe drag covers the clock above the lower swipe bar", () => {
 test("sun and moon track matches the outer tide circle radius", () => {
   const weather = fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8");
   const sea = fs.readFileSync(path.join(__dirname, "../js/draw/sea.js"), "utf8");
+  const graduations = fs.readFileSync(path.join(__dirname, "../js/draw/graduations.js"), "utf8");
   assert.match(weather, /const SKY_TRACK_RADIUS = 228;/);
   assert.match(sea, /c\.arc\(0, 0, 228, 0, 2 \* pi\);/);
+  assert.match(graduations, /c\.fillRect\(228, -0\.92,/);
+  assert.match(sea, /Clip the cyan bloom inward/);
+  const sky = fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8");
+  assert.match(sky, /Keep the warm arc bloom outside the Earth rim/);
+  assert.match(sky, /function glowOutside/);
 });
 
 test("pinch ratio clamps zoom and zoomed pan moves less per pixel", () => {
