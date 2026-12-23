@@ -402,7 +402,7 @@ function Input(view) {
   }
 
   function inGlobeDrag(event) {
-    if (!view.dial || !view.location) return false;
+    if (typeof readViewMode !== "function" || readViewMode() !== "map" || !view.dial || !view.location) return false;
     return !inSliderArea(event);
   }
 
@@ -511,7 +511,7 @@ function Input(view) {
     const onRuler = rulerBox && event.clientX >= rulerBox.left && event.clientX <= rulerBox.right &&
       event.clientY >= rulerBox.top && event.clientY <= rulerBox.bottom;
     const swipe = pill || onRuler || inSliderArea(event);
-    const globe = !swipe && !debug && !!view.location && !inSliderArea(event);
+    const globe = typeof readViewMode === "function" && readViewMode() === "map" && !swipe && !debug && !!view.location && !inSliderArea(event);
     if (hint && hint.swipe === swipe) hover = hint;
     // Keep the return animation running until the new gesture actually moves.
     if (swipe && returning?.swipe) releasedGuide = returning;

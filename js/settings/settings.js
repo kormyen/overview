@@ -143,6 +143,25 @@ function Settings()
       this.requestBrowserGeolocation();
     }
 
+    const viewTitle = new ElementH2();
+    viewTitle.setup(parent, "View");
+    const viewRow = document.createElement("div");
+    viewRow.className = "view-mode-switch";
+    viewRow.id = "settingsViewMode";
+    for (const mode of ["clock", "map"]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.mode = mode;
+      button.textContent = mode === "clock" ? "Clock" : "Map";
+      button.addEventListener("click", () => {
+        writeViewMode(mode);
+        syncViewMode();
+        window.dispatchEvent(new Event("viewModeChanged"));
+      });
+      viewRow.append(button);
+    }
+    parent.append(viewRow);
+
     // TIME OF DAY
     let titleTimeOfDay = new ElementH2();
     titleTimeOfDay.setup(parent, "Day");

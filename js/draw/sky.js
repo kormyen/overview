@@ -85,7 +85,9 @@ function DrawSky(shared, refresh) {
     const scale = shared.size.height / SKY_SIZE,
       width = (x * 2) / scale,
       height = (y * 2) / scale;
-    const rotation = (scene.example ? 0 : ((180 - degrees) * pi) / 180) + SKY_DIAL_TURN;
+    const mapMode = readViewMode() === "map";
+    const trackRadius = skyTrackRadius(mapMode ? "map" : "clock");
+    const rotation = (scene.example ? 0 : ((180 - degrees) * pi) / 180) + skyDialTurn(mapMode ? "map" : "clock");
     const a = (minute) => skyMinuteAngle(minute, rotation);
     const rise = band.rise * 1440,
       set = band.set * 1440;
@@ -137,20 +139,20 @@ function DrawSky(shared, refresh) {
       dot(x, y, r, g, target);
     }
 
-    const px = SKY_TRACK_RADIUS * Math.cos(a(t)),
-      py = SKY_TRACK_RADIUS * Math.sin(a(t));
+    const px = trackRadius * Math.cos(a(t)),
+      py = trackRadius * Math.sin(a(t));
     function outsideRim(paint) {
       c.save();
       c.beginPath();
       c.rect(-width, -height, width * 2, height * 2);
-      c.arc(0, 0, SKY_TRACK_RADIUS, 0, 2 * pi, true);
+      c.arc(0, 0, trackRadius, 0, 2 * pi, true);
       c.clip("evenodd");
       paint();
       c.restore();
     }
     function background() {
-      const ex = SKY_TRACK_RADIUS * Math.cos(a(edge)),
-        ey = SKY_TRACK_RADIUS * Math.sin(a(edge));
+      const ex = trackRadius * Math.cos(a(edge)),
+        ey = trackRadius * Math.sin(a(edge));
       c.fillStyle = "#2e3136";
       c.fillRect(-width / 2, -height / 2, width, height);
       function wash(rgb, k) {
@@ -201,13 +203,13 @@ function DrawSky(shared, refresh) {
       if (storm) {
         // Place the colour behind the storm, fading back to the sky across the dial.
         const reach = Math.min(width / Math.abs(Math.cos(a(t))), height / Math.abs(Math.sin(a(t)))) / 2;
-        const x = px * reach / SKY_TRACK_RADIUS, y = py * reach / SKY_TRACK_RADIUS;
+        const x = px * reach / trackRadius, y = py * reach / trackRadius;
         sky(x, y, "69,35,148", storm * .68);
         glow(x, y, Math.min(width, height) * .93, "133,58,239", storm * .64);
       }
       if (depth) {
         const solar = kind === "eclipse";
-        const gradient = c.createRadialGradient(px, py, 0, px, py, Math.hypot(width, height) / 2 + SKY_TRACK_RADIUS);
+        const gradient = c.createRadialGradient(px, py, 0, px, py, Math.hypot(width, height) / 2 + trackRadius);
         const colors = solar
           ? ["#060711", "#090a18", "#11132c", "#090b1c", "#020308"]
           : ["#ffac5e", "#da5034", "#8c1938", "#411335", "#130e32"];
@@ -299,11 +301,66 @@ function DrawSky(shared, refresh) {
         const tail = head - rate * f * 4.6;
         for (const [width, alpha] of [[42, .006], [19, .012], [6, .023], [2, .03]]) {
           c.globalAlpha = alpha * strength * (1 - .7 * f);
-          arc(SKY_TRACK_RADIUS, Math.min(head, tail), Math.max(head, tail), "#55bcff", width * (.35 + .65 * f));
+          arc(trackRadius, Math.min(head, tail), Math.max(head, tail), "#55bcff", width * (.35 + .65 * f));
         }
       }
       c.globalAlpha = 1;
-      glow(SKY_TRACK_RADIUS * Math.cos(head), SKY_TRACK_RADIUS * Math.sin(head), 88, "61,167,255", strength * .85);
+      glow(trackRadius * Math.cos(head), trackRadius * Math.sin(head), 88, "61,167,255", strength * .85);
+      c.restore();
+    }
+    function drawOrbitMoon(c, moon, phase, light, gain) {
+      c.save();
+      c.translate(moon.x, moon.y);
+      const radius = moon.front ? 9 : 7;
+      c.globalAlpha = moon.front ? 1 : .72;
+      glow(0, 0, radius * 3.2, "171,201,238", .35 * light * gain);
+      dot(0, 0, radius, "#46505c");
+      if (moon.fraction > .02) {
+        c.save();
+        if (phase > 0.5 !== Number(settings.latitude.value) > 0) c.scale(-1, 1);
+        c.beginPath();
+        c.arc(0, 0, radius, pi / 2, 1.5 * pi);
+        const phaseCos = Math.cos(2 * pi * phase);
+        for (let y = -radius; y <= radius; y += 0.25)
+          c.lineTo(-phaseCos * Math.sqrt(Math.max(0, radius * radius - y * y)), y);
+        c.fillStyle = "#d2dfef";
+        c.fill();
+        c.restore();
+      }
+      c.restore();
+    }
+    function drawLitLimb(c, date, lat, lon, zoom) {
+      const radius = GLOBE_RADIUS * zoom;
+      const sun = sunVector(new Date(date));
+      const basis = globeBasis(lat, lon);
+      c.save();
+      c.beginPath();
+      c.rect(-width, -height, width * 2, height * 2);
+      c.arc(0, 0, radius, 0, 2 * pi, true);
+      c.clip("evenodd");
+      c.lineCap = "round";
+      c.globalCompositeOperation = "screen";
+      for (let i = 0; i < 180; i++) {
+        const a0 = i / 180 * pi * 2, a1 = (i + 1) / 180 * pi * 2;
+        const sample = angle => {
+          const east = Math.cos(angle), north = -Math.sin(angle);
+          const point = [
+            east * basis.east[0] + north * basis.north[0],
+            east * basis.east[1] + north * basis.north[1],
+            east * basis.east[2] + north * basis.north[2]
+          ];
+          return limbLight(solarElevationVector(point, sun));
+        };
+        const light = (sample(a0) + sample(a1)) / 2;
+        if (light < .02) continue;
+        c.beginPath();
+        c.arc(0, 0, radius, a0, a1);
+        c.strokeStyle = `rgba(255,${176 + 50 * light},${78 + 70 * light},${.18 + .55 * light})`;
+        c.lineWidth = 2.2 + 5 * light;
+        c.shadowColor = `rgba(255,186,82,${.35 + .5 * light})`;
+        c.shadowBlur = 8 + 16 * light;
+        c.stroke();
+      }
       c.restore();
     }
     function dial() {
@@ -314,7 +371,7 @@ function DrawSky(shared, refresh) {
         c.setTransform(dialSpace);
         c.beginPath();
         c.rect(-width, -height, width * 2, height * 2);
-        c.arc(0, 0, SKY_TRACK_RADIUS, 0, 2 * pi, true);
+        c.arc(0, 0, trackRadius, 0, 2 * pi, true);
         c.clip("evenodd");
         c.setTransform(here);
         paint();
@@ -327,7 +384,7 @@ function DrawSky(shared, refresh) {
       const uvHours = settings.uv.value && !scene.example ? hours : null;
       const offset = uvHours ? arcDelta(sunlightPeak(band), sunlightPeak(band, uvHours)) : 0;
       const peak = a(sun.centre + offset * skyEase(Math.min(t, 1440 - t) / 180));
-      const x0 = SKY_TRACK_RADIUS * Math.cos(peak), y0 = SKY_TRACK_RADIUS * Math.sin(peak);
+      const x0 = trackRadius * Math.cos(peak), y0 = trackRadius * Math.sin(peak);
       c.lineCap = "round";
       // The gold stroke is translucent. Leave its entire sector clear of blue.
       c.save();
@@ -335,8 +392,8 @@ function DrawSky(shared, refresh) {
       c.globalAlpha = .38 + .28 * night;
       for (const moon of moons) {
         for (const [from, to] of nightSegments(moon, sun)) {
-          arc(SKY_TRACK_RADIUS, a(from), a(to), "rgba(160,202,255,.13)", 3);
-          arc(SKY_TRACK_RADIUS, a(from), a(to), "rgba(221,239,255,.8)", .85);
+          arc(trackRadius, a(from), a(to), "rgba(160,202,255,.13)", 3);
+          arc(trackRadius, a(from), a(to), "rgba(221,239,255,.8)", .85);
         }
       }
       c.restore();
@@ -354,7 +411,7 @@ function DrawSky(shared, refresh) {
             // Keep the warm arc bloom outside the Earth rim.
             c.beginPath();
             c.rect(-width, -height, width * 2, height * 2);
-            c.arc(0, 0, SKY_TRACK_RADIUS, 0, 2 * pi, true);
+            c.arc(0, 0, trackRadius, 0, 2 * pi, true);
             c.clip("evenodd");
             // Draw the source outside the canvas so only its soft shadow is visible.
             const scale = c.getTransform().a;
@@ -381,7 +438,7 @@ function DrawSky(shared, refresh) {
             for (let i = 0; i <= 64; i++) {
               const f = i / 64;
               const angle = a(start) + f * span * 2 * pi;
-              const distance = Math.min(1, 2 * SKY_TRACK_RADIUS * Math.abs(Math.sin((angle - peak) / 2)) / 296);
+              const distance = Math.min(1, 2 * trackRadius * Math.abs(Math.sin((angle - peak) / 2)) / 296);
               let j = 1;
               while (falloff[j][0] < distance) j++;
               const [x, v] = falloff[j - 1], [end, target] = falloff[j];
@@ -391,7 +448,7 @@ function DrawSky(shared, refresh) {
           } else {
             for (const [s, v] of falloff) stop(s, v, light);
           }
-          arc(SKY_TRACK_RADIUS, a(start), a(start + sun.length), g, stroke);
+          arc(trackRadius, a(start), a(start + sun.length), g, stroke);
           c.restore();
         }
       function endpoints(track, color, halo, rgb, strength) {
@@ -400,7 +457,7 @@ function DrawSky(shared, refresh) {
           if (!alpha) continue;
           const minute = track.centre + side * track.length / 2;
           const angle = a(minute);
-          const x = SKY_TRACK_RADIUS * Math.cos(angle), y = SKY_TRACK_RADIUS * Math.sin(angle);
+          const x = trackRadius * Math.cos(angle), y = trackRadius * Math.sin(angle);
           c.save();
           c.globalAlpha *= alpha;
           // Keep the solid moon dot on the gold line without a blue halo there.
@@ -420,7 +477,7 @@ function DrawSky(shared, refresh) {
       }
       c.save();
       c.rotate(a(t));
-      c.translate(SKY_TRACK_RADIUS, 0);
+      c.translate(trackRadius, 0);
       c.rotate(-a(t));
       if (shadow && kind === "blood") {
         drawMoon();
@@ -562,7 +619,7 @@ function DrawSky(shared, refresh) {
     if (lightweight) {
       lightSky ??= new LightSky(c.canvas);
       c = lightSky.prepare(width, height, scale);
-      lightSky.illuminate(px, py, day, (1 - blackout) * (day ? sunWeight : moonLight), SKY_TRACK_RADIUS);
+      lightSky.illuminate(px, py, day, (1 - blackout) * (day ? sunWeight : moonLight), trackRadius);
     }
     if (paused) {
       // Only the broad light gradients use half resolution. Keep point stars,
@@ -632,8 +689,17 @@ function DrawSky(shared, refresh) {
     }
     const globeLat = this.globeLocation?.lat ?? scene.lat;
     const globeLon = this.globeLocation?.lon ?? scene.lon;
-    if (Number.isFinite(globeLat) && Number.isFinite(globeLon))
+    const globeZoom = this.globeZoom || 1;
+    const fadeEnd = globeFadeRange(this.globeStyle?.mask, this.globeStyle?.fade)[1];
+    const moonOrbit = mapMode && Number.isFinite(globeLat) && Number.isFinite(globeLon)
+      ? moonOrbitPosition(clock.currentDate, globeLat, globeLon, GLOBE_RADIUS * Math.min(globeZoom, fadeEnd))
+      : null;
+    if (moonOrbit && !moonOrbit.front) drawOrbitMoon(c, moonOrbit, moonPhase, moonLight, gain);
+    if (mapMode && Number.isFinite(globeLat) && Number.isFinite(globeLon))
       globe.display(c, clock.currentDate, globeLat, globeLon, false, this.globeZoom || 1, this.globeStyle);
+    if (mapMode && Number.isFinite(globeLat) && Number.isFinite(globeLon))
+      drawLitLimb(c, clock.currentDate, globeLat, globeLon, globeZoom);
+    if (moonOrbit && moonOrbit.front) drawOrbitMoon(c, moonOrbit, moonPhase, moonLight, gain);
     paintWater();
     if (settings.wind.value) {
       const start = performance.now();
@@ -644,15 +710,17 @@ function DrawSky(shared, refresh) {
     this.marker = null;
     if (settings.timeOfDay.value) {
       // End the drag guide at the visible rim, including in rotated previews.
-      this.marker = {angle: a(t), distance: (SKY_TRACK_RADIUS - markerRadius) * scale};
-      if (!scene.example && (clock.spinBlur || clock.trail)) travelTrail(clock.spinBlur || clock.trail);
-      const minimal = settings.minimalMarks.value;
-      // Only the nearby hour fades vary between quarter-hour boundaries.
-      const markKey = clock.travelRate || travelling ? null :
-        [rotation, band.rise, band.set, band.missing, band.full, minimal,
-          Math.floor(t / 15), Math.floor(t * 2)].join("/");
-      marks.draw(c, 0, 0, 254, markKey, target => drawHourMarks(target, shared, a, t, band, minimal));
-      dial();
+      this.marker = {angle: a(t), distance: (trackRadius - markerRadius) * scale};
+      if (!mapMode && !scene.example && (clock.spinBlur || clock.trail)) travelTrail(clock.spinBlur || clock.trail);
+      if (!mapMode) {
+        const minimal = settings.minimalMarks.value;
+        // Only the nearby hour fades vary between quarter-hour boundaries.
+        const markKey = clock.travelRate || travelling ? null :
+          [rotation, band.rise, band.set, band.missing, band.full, minimal,
+            Math.floor(t / 15), Math.floor(t * 2)].join("/");
+        marks.draw(c, 0, 0, 194, markKey, target => drawHourMarks(target, shared, a, t, band, minimal, 179));
+        dial();
+      }
     }
     if (clock.spinBlur) {
       spin ??= new DialBlur();

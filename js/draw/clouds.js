@@ -237,8 +237,8 @@ function CloudLayer(art) {
       sunset: .95, front: 0}[style] ?? .72;
     const alpha = intensity * (strength + (1 - strength) * rose);
     const size = Math.min(current.width, current.height) / SKY_SIZE;
-    const x = current.width / 2 + SKY_TRACK_RADIUS * size * Math.cos(angle);
-    const y = current.height / 2 + SKY_TRACK_RADIUS * size * Math.sin(angle);
+    const x = current.width / 2 + skyTrackRadius() * size * Math.cos(angle);
+    const y = current.height / 2 + skyTrackRadius() * size * Math.sin(angle);
     const next = alpha || moon ? [Math.round(moon * 255), Math.round(x), Math.round(y), Math.round(alpha * 255), Math.round(rose * 255), Math.round(uvGlow * 255)].join("/") : "off";
     if (next === lightKey && fade.progress === 1) return;
     lightKey = fade.progress === 1 ? next : null;

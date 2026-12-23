@@ -23,7 +23,7 @@ function drawRainbows(c, width, height, angle, scene, date, blackout, seconds, g
 let rainbowLayer;
 function drawRainbow(target, width, height, angle, opacity, seconds, glow, dot, opening = 1) {
   if (opacity <= 0) return;
-  const reach = Math.min(width / Math.abs(Math.cos(angle)), height / Math.abs(Math.sin(angle))) / 2 - SKY_TRACK_RADIUS;
+  const reach = Math.min(width / Math.abs(Math.cos(angle)), height / Math.abs(Math.sin(angle))) / 2 - skyTrackRadius();
   if (reach <= 0) return;
   // Apply one fade to the combined bands, bloom and sparkles. Keep the
   // mask off the main canvas so it cannot erase the sky or tide.
@@ -121,7 +121,7 @@ function drawRainbow(target, width, height, angle, opacity, seconds, glow, dot, 
 
   target.save();
   target.rotate(angle);
-  target.translate(SKY_TRACK_RADIUS, 0);
+  target.translate(skyTrackRadius(), 0);
   target.scale(1, .015 + .985 * skyEase(opening));
   target.globalAlpha *= .72 * opacity;
   target.drawImage(rainbowLayer, -42, -480 / scale, w / scale, 960 / scale);

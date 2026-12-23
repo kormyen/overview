@@ -101,8 +101,9 @@ function Overview() {
     const active = input.advance(timestamp);
     const now = Date.now();
     const globePreview = this.globePreview;
-    clock.update(globePreview?.zone || settings.zone.value || undefined, now,
-      globePreview?.solarOffset ?? null);
+    const mapMode = readViewMode() === "map";
+    clock.update(mapMode && globePreview?.zone || settings.zone.value || undefined, now,
+      mapMode ? globePreview?.solarOffset ?? null : null);
     const coordinate = (field, limit) => {
       const value = Number(field.value);
       return Number.isFinite(value) && Math.abs(value) <= limit ? value : field.defaultValue;
@@ -113,7 +114,7 @@ function Overview() {
     sky.globeLocation = globe;
     sky.globeZoom = globePreview?.zoom || this.globeZoom || 1;
     sky.globeStyle = this.globeStyle || readGlobeStyle(localStorage);
-    sky.dragging = !!globePreview;
+    sky.dragging = mapMode && !!globePreview;
     this.animationPaused = settings.lowPerformance.value || (quality.paused && enabled);
     this.lightAnimation = enabled && quality.light && !this.animationPaused;
     const cached = this.animationPaused || this.lightAnimation;
@@ -160,7 +161,7 @@ function Overview() {
         scene.kind, scene.shadow?.amount, editing, settings.year.value, settings.wind.value,
         settings.timeOfDay.value, settings.minimalMarks.value, settings.uv.value,
         settings.weather.value, settings.tide.value, settings.waves.value,
-        sky.globeZoom, sky.globeStyle.mask, sky.globeStyle.fade, sky.globeStyle.bands,
+        readViewMode(), sky.globeZoom, sky.globeStyle.mask, sky.globeStyle.fade, sky.globeStyle.bands,
         sky.globeStyle.filled, sky.globeStyle.opacity, sky.globeStyle.sunlight,
         sky.globeStyle.lineWidth, sky.globeStyle.dot].join("/") : null;
     let fading = false;

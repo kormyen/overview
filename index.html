@@ -92,6 +92,10 @@
     <div class="overview-settings-container" id="settingsContainer"></div>
   </dialog>
 
+  <div id="viewModeSwitch" class="view-mode-switch" role="group" aria-label="View mode">
+    <button type="button" data-mode="clock">Clock</button>
+    <button type="button" data-mode="map">Map</button>
+  </div>
   <button id="settingsToggle" aria-label="Settings" aria-controls="settingsDialog" aria-haspopup="dialog" aria-expanded="false">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
       <path d="M3 7h5m4 0h9M3 17h9m4 0h5"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="17" r="2"/>
@@ -222,6 +226,26 @@
     settings.setupState();
     var input = new Input(overview);
     overview.start(input);
+    window.syncViewMode = function() {
+      const mode = readViewMode();
+      document.body.dataset.viewMode = mode;
+      for (const button of document.querySelectorAll(".view-mode-switch button"))
+        button.setAttribute("aria-pressed", button.dataset.mode === mode ? "true" : "false");
+    };
+    document.getElementById("viewModeSwitch").addEventListener("click", event => {
+      const button = event.target.closest("button[data-mode]");
+      if (!button) return;
+      writeViewMode(button.dataset.mode);
+      syncViewMode();
+      overview.globePreview = null;
+      overview.refresh();
+    });
+    window.addEventListener("viewModeChanged", () => {
+      syncViewMode();
+      overview.globePreview = null;
+      overview.refresh();
+    });
+    syncViewMode();
   </script>
 </body>
 </html>

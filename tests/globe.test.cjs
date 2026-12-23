@@ -5,7 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const SunCalc = require("../js/lib/suncalc.js");
 
-const ctx = vm.createContext({console, Math, Date});
+const ctx = vm.createContext({console, Math, Date, SunCalc});
 for (const file of ["data/earth/globe", "data/earth/timezones", "data/earth/timezone", "data/time/timegregorian"]) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file + ".js"), "utf8"), ctx);
 }
@@ -195,7 +195,7 @@ test("globe fade is half opaque on the tide ring and gone past it", () => {
 
 test("globe drag covers the clock above the lower swipe bar", () => {
   const input = fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8");
-  assert.match(input, /function inGlobeDrag\(event\) \{\s*if \(!view\.dial \|\| !view\.location\) return false;\s*return !inSliderArea\(event\);/);
+  assert.match(input, /readViewMode\(\) !== "map"/);
   assert.doesNotMatch(input, /globeDragRadius/);
   const fade = (rho) => ctx.globeFade(rho, .72, 1.28);
   assert.equal(fade(1.28), 0);
@@ -222,9 +222,10 @@ test("sun and moon track matches the outer tide circle radius", () => {
   const weather = fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8");
   const sea = fs.readFileSync(path.join(__dirname, "../js/draw/sea.js"), "utf8");
   const graduations = fs.readFileSync(path.join(__dirname, "../js/draw/graduations.js"), "utf8");
-  assert.match(weather, /const SKY_TRACK_RADIUS = 228;/);
+  assert.match(weather, /const SKY_TRACK_RADIUS = 145;/);
+  assert.match(weather, /const MAP_TRACK_RADIUS = 228;/);
   assert.match(sea, /c\.arc\(0, 0, 228, 0, 2 \* pi\);/);
-  assert.match(graduations, /c\.fillRect\(228, -0\.92,/);
+  assert.match(graduations, /c\.fillRect\(radius, -0\.92,/);
   assert.match(sea, /Clip the cyan bloom inward/);
   const sky = fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8");
   assert.match(sky, /Keep the warm arc bloom outside the Earth rim/);
@@ -395,6 +396,46 @@ test("London and New York keep daylight-saving offsets on the displayed clock", 
   assert.equal(hour(summer, "America/New_York"), 8);
   assert.equal(hour(winter, "Pacific/Auckland"), 1);
   assert.equal(ctx.wallTime(new Date(winter), "Pacific/Auckland").getUTCDate(), 24);
+});
+
+test("view mode defaults to map and clock restores the original dial geometry", () => {
+  const weather = fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8");
+  const sky = fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8");
+  const input = fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8");
+  assert.match(weather, /getItem\("settingViewMode"\) === "clock" \? "clock" : "map"/);
+  assert.match(weather, /mode === "clock" \? SKY_TRACK_RADIUS : MAP_TRACK_RADIUS/);
+  assert.match(weather, /mode === "clock" \? 0 : SKY_DIAL_TURN/);
+  assert.match(sky, /if \(!mapMode\) \{/);
+  assert.match(sky, /drawHourMarks\(target, shared, a, t, band, minimal, 179\)/);
+  assert.match(sky, /if \(mapMode && Number\.isFinite\(globeLat\)/);
+  assert.match(input, /readViewMode\(\) === "map"/);
+  const store = {data: {}, getItem(key) { return this.data[key] ?? null; }, setItem(key, value) { this.data[key] = String(value); }};
+  vm.runInContext(weather, ctx);
+  assert.equal(ctx.readViewMode(store), "map");
+  assert.equal(ctx.writeViewMode("clock", store), "clock");
+  assert.equal(ctx.readViewMode(store), "clock");
+  assert.equal(ctx.skyTrackRadius("clock"), 145);
+  assert.equal(ctx.skyTrackRadius("map"), 228);
+  assert.equal(ctx.skyDialTurn("clock"), 0);
+});
+
+test("map limb light tapers from day to night and the moon changes depth around the earth", () => {
+  assert.equal(ctx.limbLight(12), 1);
+  assert.equal(ctx.limbLight(-12), 0);
+  const twilight = ctx.limbLight(-6);
+  assert.ok(twilight > 0 && twilight < 1);
+  assert.ok(ctx.limbLight(-2) > ctx.limbLight(-10));
+  const noon = new Date("2026-12-23T00:00:00Z");
+  const moon = ctx.moonOrbitPosition(noon, -36.8485, 174.7633, 228);
+  assert.ok(Math.hypot(moon.x, moon.y) > 228);
+  assert.equal(typeof moon.front, "boolean");
+  const later = ctx.moonOrbitPosition(new Date(+noon + 6 * 3600000), -36.8485, 174.7633, 228);
+  assert.ok(Math.hypot(later.x - moon.x, later.y - moon.y) > 8);
+  const sky = fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8");
+  assert.match(sky, /function drawLitLimb/);
+  assert.match(sky, /function drawOrbitMoon/);
+  assert.match(sky, /if \(moonOrbit && !moonOrbit\.front\) drawOrbitMoon/);
+  assert.match(sky, /if \(moonOrbit && moonOrbit\.front\) drawOrbitMoon/);
 });
 
 test("timeline scrubbing still advances the same UTC instant after a zone change", () => {

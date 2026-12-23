@@ -291,6 +291,46 @@ function panGlobe(lat, lon, dx, dy, radius) {
   };
 }
 
+function limbLight(elevation) {
+  // Night limb stays dark. Twilight rises smoothly into full daylight.
+  const t = Math.max(0, Math.min(1, (elevation + 12) / 18));
+  return t * t * (3 - 2 * t);
+}
+
+function moonOrbitPosition(date, lat, lon, radius) {
+  const moon = SunCalc.getMoonPosition(date, lat, lon);
+  const light = SunCalc.getMoonIllumination(date);
+  const alt = moon.altitude, az = moon.azimuth;
+  // SunCalc azimuth is measured from south, positive toward west.
+  const east = -Math.sin(az) * Math.cos(alt);
+  const north = -Math.cos(az) * Math.cos(alt);
+  const up = Math.sin(alt);
+  const basis = globeBasis(lat, lon);
+  const dir = [
+    east * basis.east[0] + north * basis.north[0] + up * basis.center[0],
+    east * basis.east[1] + north * basis.north[1] + up * basis.center[1],
+    east * basis.east[2] + north * basis.north[2] + up * basis.center[2]
+  ];
+  let x = dir[0] * basis.east[0] + dir[1] * basis.east[1] + dir[2] * basis.east[2];
+  let y = dir[0] * basis.north[0] + dir[1] * basis.north[1] + dir[2] * basis.north[2];
+  const z = dir[0] * basis.center[0] + dir[1] * basis.center[1] + dir[2] * basis.center[2];
+  const rho = Math.hypot(x, y);
+  if (rho < 0.08) {
+    x = 0.08;
+    y = 0;
+  }
+  const span = Math.hypot(x, y) || 1;
+  const orbit = radius * 1.14;
+  return {
+    x: x / span * orbit,
+    y: -y / span * orbit,
+    z,
+    front: z >= 0,
+    phase: light.phase,
+    fraction: light.fraction
+  };
+}
+
 function skyMinuteAngle(minute, rotation = 0) {
   return minute * Math.PI / 720 + Math.PI / 2 + rotation;
 }
