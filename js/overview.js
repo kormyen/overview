@@ -110,27 +110,27 @@ function Overview() {
     };
     const lat = coordinate(settings.latitude, 90), lon = coordinate(settings.longitude, 180);
     this.location = {lat, lon};
-    const globe = globePreview || this.location;
+    const globe = mapMode ? (globePreview || this.location) : this.location;
     sky.globeLocation = globe;
-    sky.globeZoom = globePreview?.zoom || this.globeZoom || 1;
+    sky.globeZoom = mapMode ? (globePreview?.zoom || this.globeZoom || 1) : 1;
     sky.globeStyle = this.globeStyle || readGlobeStyle(localStorage);
     sky.dragging = mapMode && !!globePreview;
     this.animationPaused = settings.lowPerformance.value || (quality.paused && enabled);
     this.lightAnimation = enabled && quality.light && !this.animationPaused;
     const cached = this.animationPaused || this.lightAnimation;
     const second = Math.floor(+clock.currentDate / 1000);
-    const update = dirty || second !== lastSecond || clock.travelRate || clock.jumping || debug.minute !== lastMinute || !!globePreview;
+    const update = dirty || second !== lastSecond || clock.travelRate || clock.jumping || debug.minute !== lastMinute || (mapMode && !!globePreview);
     if (update) {
       dirty = false;
       lastSecond = second;
       lastMinute = debug.minute;
       sun.updateGregorian(clock, globe.lat, globe.lon);
-      if (!globePreview) forecast.update(lat, lon, now, invalidate, editing || debug.active);
+      if (!mapMode || !globePreview) forecast.update(lat, lon, now, invalidate, editing || debug.active);
       preview.hidden = debug.open || editing || !debug.active;
       if (debug.index === "extreme") preview.textContent = "Preview · " + debug.extreme + " · Return to clock";
       else if (debug.active) preview.textContent = SKY_EXAMPLES[debug.index] + " · Return to clock";
       const key = !debug.active && settings.tide.value ? settings.stormglassKey.value.trim() : "";
-      if (!globePreview && !editing && !debug.active) {
+      if ((!mapMode || !globePreview) && !editing && !debug.active) {
         tide.updateTides(lat, lon, key, now)?.then(invalidate);
       }
       const matching = key && tide.key === key && tide.location === [Number(lat), Number(lon)].join(",");

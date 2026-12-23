@@ -228,8 +228,31 @@ test("sun and moon track matches the outer tide circle radius", () => {
   assert.match(graduations, /c\.fillRect\(radius, -0\.92,/);
   assert.match(sea, /Clip the cyan bloom inward/);
   const sky = fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8");
-  assert.match(sky, /Keep the warm arc bloom outside the Earth rim/);
-  assert.match(sky, /function glowOutside/);
+  assert.match(sky, /if \(!mapMode\) \{\s*paint\(\);\s*return;/);
+  assert.doesNotMatch(sky, /function glowOutside/);
+  assert.doesNotMatch(sky, /Keep the warm arc bloom outside the Earth rim/);
+});
+
+test("clock mode restores main sun glow, cloud fade, year ring and paint order", () => {
+  const sky = fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8");
+  const clouds = fs.readFileSync(path.join(__dirname, "../js/draw/clouds.js"), "utf8");
+  const shared = fs.readFileSync(path.join(__dirname, "../js/draw/drawshared.js"), "utf8");
+  const staticWeather = fs.readFileSync(path.join(__dirname, "../js/draw/static.js"), "utf8");
+  const overview = fs.readFileSync(path.join(__dirname, "../js/overview.js"), "utf8");
+  const input = fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8");
+  assert.match(sky, /glow\(0, 0, 90, halo, \.29 \* gain \* glisten\)/);
+  assert.match(sky, /glow\(x, y, halo, rgb, strength \* fade\)/);
+  assert.match(sky, /mapMode \? trackRadius : 0/);
+  assert.match(sky, /if \(!mapMode && settings\.wind\.value\)/);
+  assert.match(sky, /if \(mapMode\) \{\s*paintWater\(\);/);
+  assert.match(clouds, /readViewMode\(\) === "map"\s*\? cloudEdge\(d\) : skyEase\(\(d - 63\) \/ 210\)/);
+  assert.match(clouds, /skyEase\(\(d - 95\) \/ 172\)/);
+  assert.match(staticWeather, /readViewMode\(\) === "map"\) softenCloudMask/);
+  assert.match(shared, /readViewMode\(\) === "map" \? 180 : 90/);
+  assert.match(overview, /const globe = mapMode \? \(globePreview \|\| this\.location\) : this\.location;/);
+  assert.match(overview, /clock\.update\(mapMode && globePreview\?\.zone/);
+  assert.match(input, /readViewMode\(\) !== "map"/);
+  assert.match(input, /readViewMode\(\) === "map" && !swipe/);
 });
 
 test("pinch ratio clamps zoom and zoomed pan moves less per pixel", () => {

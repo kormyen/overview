@@ -67,7 +67,7 @@ class StaticWeather {
       c.fillStyle = mask;
       c.fillRect(0, 0, width, height);
       c.globalCompositeOperation = "source-over";
-      softenCloudMask(c, width, height);
+      if (typeof readViewMode === "function" && readViewMode() === "map") softenCloudMask(c, width, height);
       ctx.drawImage(scratch, 0, 0);
     }
     ctx.restore();

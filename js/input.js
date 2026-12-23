@@ -127,6 +127,10 @@ function Input(view) {
   }
 
   function stepSettle(timestamp) {
+    if (typeof readViewMode === "function" && readViewMode() !== "map") {
+      settle = null;
+      return;
+    }
     if (!settle) return;
     const elapsed = timestamp - settle.start;
     const offset = settleOffset(settle.from, settle.to, elapsed, settle.duration);
@@ -697,6 +701,10 @@ function Input(view) {
   window.addEventListener("blur", stop);
 
   function stepCoast(timestamp) {
+    if (typeof readViewMode === "function" && readViewMode() !== "map") {
+      coast = null;
+      return;
+    }
     if (!coast) return;
     const dt = Math.min(32, Math.max(0, timestamp - coast.last));
     coast.last = timestamp;

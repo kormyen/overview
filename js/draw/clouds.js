@@ -129,7 +129,8 @@ function cloudPixel(data, i, style, x, y, d, cover, live = false, seconds = null
   }
   const u = x/130 + 4.7, v = y/130 + 3.2;
   const n = cloudField(u, v) + growth;
-  const edge = cloudEdge(d);
+  const edge = typeof readViewMode === "function" && readViewMode() === "map"
+    ? cloudEdge(d) : skyEase((d - 63) / 210);
   let tone = .72, warm = 0, opacity;
   if (style === "gold" || style === "silver") {
     // Erode the silhouette and sample density towards the light for self-shadow.
@@ -586,7 +587,8 @@ function CloudPainter() {
           image.data[i] = 192 - 24 * dark;
           image.data[i + 1] = 216 - 113 * dark;
           image.data[i + 2] = 240 + 15 * dark;
-          image.data[i + 3] = 215 * density * folds * cloudEdge(d);
+          image.data[i + 3] = 215 * density * folds * (typeof readViewMode === "function" && readViewMode() === "map"
+            ? cloudEdge(d) : skyEase((d - 95) / 172));
         }
       }
     };
