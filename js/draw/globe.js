@@ -65,6 +65,7 @@ function DrawGlobe() {
 
   function paintTwilight(date, lat, lon, radius, scale, fast, zoom, style) {
     const fadeRange = globeFadeRange(style.mask, style.fade);
+    const extent = radius / GLOBE_RADIUS;
     const detail = fast ? .55 : Math.min(2, scale);
     const size = Math.max(2, Math.round(radius * 2 * detail));
     const key = [date / 1000 | 0, lat.toFixed(fast ? 3 : 4), lon.toFixed(fast ? 3 : 4), size, fast ? 1 : 0, zoom.toFixed(3),
@@ -80,11 +81,11 @@ function DrawGlobe() {
     const mid = size / 2;
     const r = mid - .5;
     for (let j = 0; j < size; j++) {
-      const sy = -((j + .5 - mid) / r) * fadeRange[1];
+      const sy = -((j + .5 - mid) / r) * extent;
       for (let i = 0; i < size; i++) {
-        const sx = ((i + .5 - mid) / r) * fadeRange[1];
+        const sx = ((i + .5 - mid) / r) * extent;
         const visible = sx * sx + sy * sy;
-        if (visible > fadeRange[1] * fadeRange[1]) continue;
+        if (visible > extent * extent) continue;
         const nx = sx / zoom, ny = sy / zoom;
         const rho2 = nx * nx + ny * ny;
         if (rho2 > 1) continue;
@@ -275,7 +276,8 @@ function DrawGlobe() {
     style = globeStyleOrDefault(style);
     const fadeRange = globeFadeRange(style.mask, style.fade);
     const visibleRadius = GLOBE_RADIUS;
-    const fadeRadius = visibleRadius * fadeRange[1];
+    // Clip beyond the fade end so the mask reaches zero before any edge.
+    const fadeRadius = visibleRadius * Math.max(fadeRange[1] + 0.16, 1.78);
     const radius = visibleRadius * clampGlobeZoom(zoom);
     const scale = Math.abs(c.getTransform().a) || 1;
     c.save();

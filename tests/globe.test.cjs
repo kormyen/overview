@@ -193,18 +193,23 @@ test("globe fade is half opaque on the tide ring and gone past it", () => {
   assert.equal(fade(.7), 1);
   assert.ok(Math.abs(fade(1) - .5) < 1e-12);
   assert.equal(fade(1.28), 0);
+  assert.equal(fade(1.44), 0);
 });
 
-test("globe gestures use the sun and moon circle radius", () => {
-  const size = 390;
-  const radius = size * 145 / 550;
-  assert.ok(Math.hypot(radius - 0.5, 0) <= radius);
-  assert.ok(Math.hypot(radius + 0.5, 0) > radius);
+test("globe drag covers the clock above the lower swipe bar", () => {
+  const input = fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8");
+  assert.match(input, /function inGlobeDrag\(event\) \{\s*if \(!view\.dial \|\| !view\.location\) return false;\s*return !inSliderArea\(event\);/);
+  assert.doesNotMatch(input, /globeDragRadius/);
+  const fade = (rho) => ctx.globeFade(rho, .72, 1.28);
+  assert.equal(fade(1.28), 0);
+  assert.equal(fade(1.44), 0);
+  assert.equal(fade(1.78), 0);
 });
 
 test("pinch ratio clamps zoom and zoomed pan moves less per pixel", () => {
   assert.equal(ctx.pinchZoom(1, 40, 120), 3);
-  assert.equal(ctx.pinchZoom(1, 40, 400), 7);
+  assert.equal(ctx.pinchZoom(1, 40, 400), 10);
+  assert.equal(ctx.clampGlobeZoom(12), 10);
   assert.equal(ctx.pinchZoom(3, 90, 10), 1);
   const one = ctx.globeDegreesPerPixel(140, 1);
   const three = ctx.globeDegreesPerPixel(140, 3);

@@ -107,7 +107,7 @@ function solarOffsetMinutes(date, zone) {
 }
 
 const GLOBE_ZOOM_MIN = 1;
-const GLOBE_ZOOM_MAX = 7;
+const GLOBE_ZOOM_MAX = 10;
 
 function clampGlobeZoom(zoom) {
   return Math.max(GLOBE_ZOOM_MIN, Math.min(GLOBE_ZOOM_MAX, zoom));

@@ -356,8 +356,8 @@ function Input(view) {
   }
 
   function inGlobeDrag(event) {
-    const point = globeOffset(event);
-    return !!point && Math.hypot(point.x, point.y) <= view.dial.globeDragRadius;
+    if (!view.dial || !view.location) return false;
+    return !inSliderArea(event);
   }
 
   function publishGlobe() {
@@ -441,7 +441,7 @@ function Input(view) {
     const onRuler = rulerBox && event.clientX >= rulerBox.left && event.clientX <= rulerBox.right &&
       event.clientY >= rulerBox.top && event.clientY <= rulerBox.bottom;
     const swipe = pill || onRuler || inSliderArea(event);
-    const globe = !swipe && !debug && inGlobeDrag(event);
+    const globe = !swipe && !debug && !!view.location && !inSliderArea(event);
     if (hint && hint.swipe === swipe) hover = hint;
     // Keep the return animation running until the new gesture actually moves.
     if (swipe && returning?.swipe) releasedGuide = returning;
