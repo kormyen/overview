@@ -1,3 +1,14 @@
+// Browser geolocation is the device's current position. Prefer that device's
+// IANA zone when the settings list includes it; otherwise follow device time.
+function applyDeviceTimeZone(zone)
+{
+  const name = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const options = zone.options ? Array.from(zone.options, option => option.value) : null;
+  zone.value = name && (!options || options.includes(name)) ? name : "";
+  localStorage.setItem("settingZone", zone.value);
+  return zone.value;
+}
+
 function Settings()
 {
   this.container;
@@ -58,7 +69,7 @@ function Settings()
     const weather = subpage("weatherLocation", "Weather and location");
     const weatherPage = weather.page;
     this.showWeatherPage = weather.show;
-    new ElementLabel().setup(weatherPage, "The clock starts in central Auckland with live weather. For another location, set your coordinates and time zone and enable forecasts for custom coordinates. No key required.");
+    new ElementLabel().setup(weatherPage, "The clock starts in central Auckland with live weather. For another location, choose it on the map or set the time zone and enable forecasts for custom coordinates. No key required.");
 
     const labs = new ElementButton();
     labs.setup(parent, "Labs");
@@ -74,6 +85,15 @@ function Settings()
     let titleGeolocation = new ElementH2();
     titleGeolocation.setup(weatherPage, "Geolocation");
 
+    this.locationRow = new ElementButton();
+    this.locationRow.setup(weatherPage, "Location", () => this.locationPicker.open());
+    this.locationRow.button.id = "locationToggle";
+    this.locationRow.button.setAttribute("aria-haspopup", "dialog");
+    this.locationRow.button.setAttribute("aria-controls", "locationDialog");
+    this.locationSummary = document.createElement("span");
+    this.locationSummary.className = "location-summary";
+    this.locationRow.button.append(this.locationSummary);
+
     this.latitude = new ElementText();
     this.latitude.setup(weatherPage, "Latitude", "settingLatitude", globals.DEFAULT_LATITUDE, {
       min: -90,
@@ -86,6 +106,8 @@ function Settings()
       max: 180
     });
     this.settings.push(this.longitude);
+    this.latitude.hide();
+    this.longitude.hide();
 
     this.geolocation = new ElementCheckbox();
     this.geolocation.setup(weatherPage, "Use browser location", "settingGeolocation", false, "getBrowserGeolocation");
@@ -104,6 +126,7 @@ function Settings()
     this.zone.value = localStorage.getItem("settingZone") ?? (defaultCity ? AUCKLAND.zone : "");
     zone.append(this.zone);
     weatherPage.append(zone);
+    this.zone.addEventListener("change", () => this.refreshLocationRow());
 
     new ElementH2().setup(weatherPage, "Forecasts");
     option("forecast", "Online forecasts", true, weatherPage);
@@ -213,7 +236,25 @@ function Settings()
     resetButton.setup(parent, "RESET", ()=>{ this.resetDefaults(); });
 
     // SETUP
+    this.locationPicker = new LocationPicker(this);
+    this.refreshLocationRow();
     this.hideSettings();
+  }
+
+  this.applyZone = function(zone)
+  {
+    if (zone && ![...this.zone.options].some(option => option.value === zone))
+      this.zone.add(new Option(zone.replaceAll("_", " "), zone));
+    this.zone.value = zone || "";
+    localStorage.setItem("settingZone", this.zone.value);
+  }
+
+  this.refreshLocationRow = function()
+  {
+    if (!this.locationSummary) return;
+    const lat = Number(this.latitude.value);
+    const lon = Number(this.longitude.value);
+    this.locationSummary.textContent = formatMapLocation(lat, lon, this.zone.value);
   }
 
   this.setupState = function()
@@ -264,11 +305,14 @@ function Settings()
       this.longitude.setValue(coords.longitude);
       this.latitude.save();
       this.longitude.save();
+      applyDeviceTimeZone(this.zone);
+      this.refreshLocationRow();
     }, failed);
   }
 
   this.hideSettings = function()
   {
+    this.locationPicker?.cancel();
     this.dialog.close();
     this.showWeatherPage(false);
     this.showCredits(false);
@@ -311,5 +355,6 @@ function Settings()
     }
     this.zone.value = AUCKLAND.zone;
     this.saveSettings();
+    this.refreshLocationRow();
   }
 }

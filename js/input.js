@@ -38,7 +38,7 @@ function Input(view) {
   }
   function updateHover(event) {
     if (event.pointerType !== "mouse" || event.buttons || !view.dial || jump || fade || speed ||
-        settings.dialog?.open || timeline.open || view.debug?.open) return leaveHover();
+        settings.dialog?.open || settings.locationPicker?.dialog.open || timeline.open || view.debug?.open) return leaveHover();
     const swipe = inSliderArea(event);
     if (swipe) {
       if (!rulerBox) return leaveHover();
@@ -268,7 +268,7 @@ function Input(view) {
   now.addEventListener("click", reset);
   canvas.addEventListener("dblclick", () => { if (!view.debug?.active) reset(); });
   window.addEventListener("keydown", event => {
-    if (event.repeat || timeline.open || settings.dialog?.open) return;
+    if (event.repeat || timeline.open || settings.dialog?.open || settings.locationPicker?.dialog.open) return;
     if (view.debug?.active) {
       if (event.key === "Escape") view.debug.setOpen(false);
       if (event.key === "ArrowLeft") view.debug.step(-1);
@@ -295,7 +295,7 @@ function Input(view) {
   // Trackpads already send momentum events. Accumulate each delta once per frame.
   function scrollTime(event) {
     if (drag || event.ctrlKey || event.metaKey || event.altKey || timeline.open ||
-        settings.dialog?.open || view.debug?.open) return;
+        settings.dialog?.open || settings.locationPicker?.dialog.open || view.debug?.open) return;
     const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
     if (!delta) return;
     event.preventDefault();

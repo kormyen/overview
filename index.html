@@ -56,6 +56,8 @@
   <script src="js/settings/elementH1.js"></script>
   <script src="js/settings/elementH2.js"></script>
   <script src="js/settings/elementLabel.js"></script>
+  <script src="js/settings/worldmap.js"></script>
+  <script src="js/settings/locationpicker.js"></script>
   <script src="js/playback.js"></script>
   <script src="js/rolling.js"></script>
   <script src="js/readout.js"></script>
@@ -114,6 +116,34 @@
     </div>
     <button id="extremePreview" hidden>Full preview</button>
   </section>
+  <dialog class="clock-card map-card" id="locationDialog" aria-labelledby="locationTitle">
+    <header class="map-toolbar">
+      <h2 id="locationTitle" class="visually-hidden">Choose location</h2>
+      <label class="map-search">
+        <input id="locationSearch" type="search" placeholder="Search city or tap map" autocomplete="off" spellcheck="false">
+        <div id="locationResults" hidden></div>
+      </label>
+      <button type="button" id="locationGeolocate" aria-label="Use current location">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7">
+          <circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v3.2M12 17.3v3.2M3.5 12h3.2M17.3 12h3.2"/>
+        </svg>
+      </button>
+      <button type="button" id="closeLocation" aria-label="Close location picker">×</button>
+    </header>
+    <p id="locationStatus" hidden></p>
+    <div id="locationMap">
+      <svg id="locationSvg" viewBox="0 0 720 360" role="img" aria-label="World map"></svg>
+      <div id="locationLatGuide"></div>
+      <div id="locationPin" aria-hidden="true"></div>
+      <div id="locationTooltip"></div>
+    </div>
+    <footer class="map-footer">
+      <p>Click anywhere or drag pin</p>
+      <button type="button" id="cancelLocation">Cancel</button>
+      <button type="button" id="confirmLocation">Confirm</button>
+    </footer>
+  </dialog>
+
   <dialog class="clock-card" id="timeline" aria-labelledby="timelineTitle">
     <header><h2 id="timelineTitle">Timeline</h2><button id="closeTimeline" aria-label="Close timeline" autofocus>×</button></header>
     <p id="timelineLocation"></p>
