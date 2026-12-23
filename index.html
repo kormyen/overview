@@ -103,6 +103,7 @@
       <button id="debugEvents" aria-pressed="true">Events</button>
       <button id="debugExtreme" aria-pressed="false">Extreme</button>
       <button id="debugClouds" aria-pressed="false">Clouds</button>
+      <button id="debugGlobe" aria-pressed="false">Globe</button>
       <button id="closeLabs" aria-label="Close Labs">×</button>
     </div>
     <details id="performancePanel">
@@ -118,6 +119,27 @@
       <button id="debugNext" aria-label="Next style">›</button>
     </div>
     <button id="extremePreview" hidden>Full preview</button>
+    <div id="globeControls" hidden>
+      <label>Mask size <output id="globeMaskValue"></output>
+        <input id="globeMask" type="range" min="0.9" max="1.6" step="0.01">
+      </label>
+      <label>Fade distance <output id="globeFadeValue"></output>
+        <input id="globeFade" type="range" min="0.08" max="0.9" step="0.01">
+      </label>
+      <label>Map opacity <output id="globeOpacityValue"></output>
+        <input id="globeOpacity" type="range" min="0" max="1" step="0.01">
+      </label>
+      <label>Sunlight opacity <output id="globeSunlightValue"></output>
+        <input id="globeSunlight" type="range" min="0" max="1" step="0.01">
+      </label>
+      <label>Line width <output id="globeLineValue"></output>
+        <input id="globeLine" type="range" min="0.5" max="3" step="0.1">
+      </label>
+      <label class="globe-toggle"><input id="globeBands" type="checkbox"> Twilight bands</label>
+      <label class="globe-toggle"><input id="globeDot" type="checkbox"> Center dot</label>
+      <label class="globe-toggle"><input id="globeFilled" type="checkbox"> Filled landmasses</label>
+      <button id="globeReset" type="button">Reset to defaults</button>
+    </div>
   </section>
   <dialog class="clock-card" id="timeline" aria-labelledby="timelineTitle">
     <header><h2 id="timelineTitle">Timeline</h2><button id="closeTimeline" aria-label="Close timeline" autofocus>×</button></header>

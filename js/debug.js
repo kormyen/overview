@@ -41,7 +41,7 @@ class SkyDebug {
       };
       this.extremes.append(button);
     }
-    this.tabs = ["Events", "Extreme", "Clouds"].map(category => {
+    this.tabs = ["Events", "Extreme", "Clouds", "Globe"].map(category => {
       const button = document.getElementById("debug" + category);
       button.onclick = () => {
         this.category = category;
@@ -57,6 +57,57 @@ class SkyDebug {
     });
     document.getElementById("debugPrev").onclick = () => this.step(-1);
     document.getElementById("debugNext").onclick = () => this.step(1);
+    this.setupGlobeControls();
+  }
+
+  setupGlobeControls() {
+    const mask = document.getElementById("globeMask");
+    const fade = document.getElementById("globeFade");
+    const opacity = document.getElementById("globeOpacity");
+    const bands = document.getElementById("globeBands");
+    const filled = document.getElementById("globeFilled");
+    const sunlight = document.getElementById("globeSunlight");
+    const line = document.getElementById("globeLine");
+    const dot = document.getElementById("globeDot");
+    const show = style => {
+      mask.value = style.mask;
+      fade.value = style.fade;
+      opacity.value = style.opacity;
+      bands.checked = style.bands;
+      filled.checked = style.filled;
+      sunlight.value = style.sunlight;
+      line.value = style.lineWidth;
+      dot.checked = style.dot;
+      document.getElementById("globeMaskValue").textContent = style.mask.toFixed(2) + "× tide ring";
+      document.getElementById("globeFadeValue").textContent = style.fade.toFixed(2);
+      document.getElementById("globeOpacityValue").textContent = Math.round(style.opacity * 100) + "%";
+      document.getElementById("globeSunlightValue").textContent = Math.round(style.sunlight * 100) + "%";
+      document.getElementById("globeLineValue").textContent = style.lineWidth.toFixed(1) + " px";
+    };
+    const apply = () => {
+      const style = {
+        mask: clampGlobeMask(mask.value),
+        fade: clampGlobeFadeDistance(fade.value),
+        opacity: clampGlobeOpacity(opacity.value),
+        bands: bands.checked,
+        filled: filled.checked,
+        sunlight: clampGlobeOpacity(sunlight.value),
+        lineWidth: clampGlobeLineWidth(line.value),
+        dot: dot.checked
+      };
+      writeGlobeStyle(localStorage, style);
+      if (window.overview) window.overview.globeStyle = style;
+      show(style);
+      this.refresh();
+    };
+    for (const input of [mask, fade, opacity, bands, filled, sunlight, line, dot]) input.oninput = apply;
+    document.getElementById("globeReset").onclick = () => {
+      const style = resetGlobeStyle(localStorage);
+      if (window.overview) window.overview.globeStyle = style;
+      show(style);
+      this.refresh();
+    };
+    show(readGlobeStyle(localStorage));
   }
 
   get active() { return this.open || this.index != null; }
@@ -117,6 +168,7 @@ class SkyDebug {
     this.tabs.forEach(button => button.setAttribute("aria-pressed", String(button.id === "debug" + this.category)));
     this.events.hidden = this.category !== "Events";
     this.extremes.hidden = this.preview.hidden = this.category !== "Extreme";
+    document.getElementById("globeControls").hidden = this.category !== "Globe";
     for (const button of this.extremes.children)
       button.setAttribute("aria-pressed", String(button.textContent === this.extreme));
     this.picker.hidden = !this.events.hidden;

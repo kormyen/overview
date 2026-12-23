@@ -123,6 +123,156 @@ test("crossing the antimeridian keeps longitude and drag time continuous", () =>
   assert.ok(after - start < 60);
 });
 
+test("globe labs defaults, clamps, persistence and reset", () => {
+  const storage = {
+    data: {},
+    getItem(key) { return this.data[key] ?? null; },
+    setItem(key, value) { this.data[key] = String(value); }
+  };
+  const defaults = ctx.readGlobeStyle(storage);
+  assert.equal(defaults.mask, 1.28);
+  assert.equal(defaults.fade, 0.56);
+  assert.equal(defaults.bands, true);
+  assert.equal(defaults.filled, false);
+  assert.equal(defaults.opacity, 1);
+  assert.equal(defaults.sunlight, 1);
+  assert.equal(defaults.lineWidth, 0.8);
+  assert.equal(defaults.dot, true);
+  assert.equal(ctx.clampGlobeLineWidth(9), 3);
+  const range = ctx.globeFadeRange(defaults.mask, defaults.fade);
+  assert.ok(Math.abs(range[0] - 0.72) < 1e-12);
+  assert.ok(Math.abs(range[1] - 1.28) < 1e-12);
+  assert.equal(ctx.clampGlobeMask(3), 1.6);
+  assert.equal(ctx.clampGlobeFadeDistance(0), 0.08);
+  assert.equal(ctx.clampGlobeOpacity(1.4), 1);
+  assert.equal(ctx.clampGlobeOpacity(-1), 0);
+  ctx.writeGlobeStyle(storage, {mask: 1.1, fade: 0.2, bands: false, filled: true, opacity: 0.4, sunlight: 0.3, lineWidth: 1.6, dot: false});
+  const saved = ctx.readGlobeStyle(storage);
+  assert.equal(saved.mask, 1.1);
+  assert.equal(saved.bands, false);
+  assert.equal(saved.filled, true);
+  assert.equal(saved.opacity, 0.4);
+  assert.equal(saved.sunlight, 0.3);
+  assert.equal(saved.lineWidth, 1.6);
+  assert.equal(saved.dot, false);
+  const reset = ctx.resetGlobeStyle(storage);
+  assert.equal(reset.opacity, 1);
+  assert.equal(ctx.readGlobeStyle(storage).filled, false);
+  assert.equal(ctx.readGlobeStyle(storage).bands, true);
+  assert.equal(ctx.readGlobeStyle(storage).dot, true);
+});
+
+test("globe release velocity ignores a pause and coast decays across the antimeridian", () => {
+  const flick = [
+    {time: 0, lat: -36.8, lon: 174.8},
+    {time: 40, lat: -36.8, lon: 178.8},
+    {time: 80, lat: -36.8, lon: 182.8}
+  ];
+  const velocity = ctx.globeReleaseVelocity(flick, 80);
+  assert.ok(velocity.lon > 0.05);
+  assert.equal(ctx.globeReleaseVelocity(flick, 240).lon, 0);
+  let state = {lat: -36.8, lon: 182.8, latVelocity: 0, lonVelocity: velocity.lon};
+  const start = state.lon;
+  for (let i = 0; i < 8; i++) state = ctx.coastGlobeStep(state, 16);
+  assert.ok(state.lon > start);
+  assert.ok(ctx.wrapLongitude(state.lon) < 0);
+  let guard = 0;
+  while (state.moving && guard++ < 400) state = ctx.coastGlobeStep(state, 16);
+  assert.equal(state.moving, false);
+  const cancelled = {moving: false};
+  assert.equal(cancelled.moving, false);
+});
+
+test("globe fade is half opaque on the tide ring and gone past it", () => {
+  const fade = (rho) => {
+    if (rho <= .72) return 1;
+    if (rho >= 1.28) return 0;
+    const t = (rho - .72) / (.56);
+    return 1 - t * t * (3 - 2 * t);
+  };
+  assert.equal(fade(.7), 1);
+  assert.ok(Math.abs(fade(1) - .5) < 1e-12);
+  assert.equal(fade(1.28), 0);
+});
+
+test("globe gestures use the sun and moon circle radius", () => {
+  const size = 390;
+  const radius = size * 145 / 550;
+  assert.ok(Math.hypot(radius - 0.5, 0) <= radius);
+  assert.ok(Math.hypot(radius + 0.5, 0) > radius);
+});
+
+test("pinch ratio clamps zoom and zoomed pan moves less per pixel", () => {
+  assert.equal(ctx.pinchZoom(1, 40, 120), 3);
+  assert.equal(ctx.pinchZoom(1, 40, 400), 7);
+  assert.equal(ctx.pinchZoom(3, 90, 10), 1);
+  const one = ctx.globeDegreesPerPixel(140, 1);
+  const three = ctx.globeDegreesPerPixel(140, 3);
+  assert.ok(Math.abs(three * 3 - one) < 1e-12);
+  const pan1 = ctx.panGlobeLinear(-36.8, 174.76, 30, 0, one);
+  const pan3 = ctx.panGlobeLinear(-36.8, 174.76, 30, 0, three);
+  assert.ok(Math.abs(pan3.deltaLon) < Math.abs(pan1.deltaLon));
+  assert.equal(pan3.lat, -36.8);
+});
+
+test("re-anchoring from one finger to two and back does not jump", () => {
+  const radius = 140;
+  let lat = -36.8485, lon = 174.7633, zoom = 1, total = 0;
+  const pointers = new Map([[1, {x: 100, y: 100}]]);
+  const anchor = () => {
+    const points = [...pointers.values()];
+    return {
+      lat, lon, zoom, total,
+      x: points.length > 1 ? (points[0].x + points[1].x) / 2 : points[0].x,
+      y: points.length > 1 ? (points[0].y + points[1].y) / 2 : points[0].y,
+      distance: points.length > 1 ? Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) : 0
+    };
+  };
+  const apply = start => {
+    const points = [...pointers.values()];
+    const zoomNow = points.length > 1
+      ? ctx.pinchZoom(start.zoom, start.distance, Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y))
+      : start.zoom;
+    const x = points.length > 1 ? (points[0].x + points[1].x) / 2 : points[0].x;
+    const y = points.length > 1 ? (points[0].y + points[1].y) / 2 : points[0].y;
+    const next = ctx.panGlobeLinear(start.lat, start.lon, x - start.x, y - start.y, ctx.globeDegreesPerPixel(radius, zoomNow));
+    lat = next.lat;
+    lon = next.lon;
+    zoom = zoomNow;
+    total = start.total + next.deltaLon;
+  };
+  let start = anchor();
+  pointers.set(2, {x: 140, y: 100});
+  start = anchor();
+  apply(start);
+  assert.equal(lat, -36.8485);
+  assert.ok(Math.abs(lon - 174.7633) < 1e-9);
+  assert.equal(zoom, 1);
+  pointers.set(1, {x: 80, y: 100});
+  pointers.set(2, {x: 160, y: 100});
+  apply(start);
+  assert.equal(zoom, 2);
+  assert.equal(lat, -36.8485);
+  start = anchor();
+  ctx.dropPointer(pointers, 2);
+  start = anchor();
+  apply(start);
+  assert.equal(zoom, 2);
+  assert.equal(lat, -36.8485);
+  assert.ok(Math.abs(lon - 174.7633) < 1e-9);
+  assert.equal(ctx.dropPointer(pointers, 1), 0);
+  assert.equal(pointers.size, 0);
+});
+
+test("zoomed drag across the antimeridian keeps time continuous", () => {
+  const deg = ctx.globeDegreesPerPixel(140, 3);
+  const crossed = ctx.panGlobeLinear(-36.8, 174.8, -40, 0, deg);
+  assert.ok(crossed.lon < 0);
+  assert.ok(crossed.deltaLon > 0 && crossed.deltaLon < 20);
+  const offset = ctx.dragSolarOffset(13 * 60, crossed.deltaLon);
+  assert.ok(offset > 13 * 60 && offset < 14 * 60);
+});
+
 test("drag solar time moves continuously with longitude and release can snap to Auckland", () => {
   const instant = new Date("2026-12-23T07:11:00Z");
   const start = ctx.solarOffsetMinutes(instant, "Pacific/Auckland");

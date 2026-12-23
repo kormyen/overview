@@ -110,6 +110,8 @@ function Overview() {
     this.location = {lat, lon};
     const globe = globePreview || this.location;
     sky.globeLocation = globe;
+    sky.globeZoom = globePreview?.zoom || this.globeZoom || 1;
+    sky.globeStyle = this.globeStyle || readGlobeStyle(localStorage);
     sky.dragging = !!globePreview;
     this.animationPaused = settings.lowPerformance.value || (quality.paused && enabled);
     this.lightAnimation = enabled && quality.light && !this.animationPaused;
@@ -147,7 +149,7 @@ function Overview() {
     const size = fitDial(!debug.active);
     this.dial = {x, y, height, rulerCenter: width > height && !debug.active ? rulerCenter : x,
       deadZone: size * .07, radius: size * 228 / SKY_SIZE,
-      globeRadius: size * 228 / SKY_SIZE, globeDragRadius: size * 168 / SKY_SIZE,
+      globeRadius: size * 228 / SKY_SIZE, globeDragRadius: size * SKY_TRACK_RADIUS / SKY_SIZE,
       swipeTop: y + size * 202 / SKY_SIZE};
     // The visible bitmap is the cache for stars, lighting, water, wind and
     // weather. Guide motion must not invalidate it or duplicate that bitmap.
@@ -156,7 +158,10 @@ function Overview() {
       [this.lightAnimation, minute, clock.offset, width, height, ratio, size, lat, lon, globe.lat, globe.lon, clock.zone, debug.minute,
         scene.kind, scene.shadow?.amount, editing, settings.year.value, settings.wind.value,
         settings.timeOfDay.value, settings.minimalMarks.value, settings.uv.value,
-        settings.weather.value, settings.tide.value, settings.waves.value].join("/") : null;
+        settings.weather.value, settings.tide.value, settings.waves.value,
+        sky.globeZoom, sky.globeStyle.mask, sky.globeStyle.fade, sky.globeStyle.bands,
+        sky.globeStyle.filled, sky.globeStyle.opacity, sky.globeStyle.sunlight,
+        sky.globeStyle.lineWidth, sky.globeStyle.dot].join("/") : null;
     let fading = false;
     const rebuild = !key || key !== staticKey;
     if (rebuild) {

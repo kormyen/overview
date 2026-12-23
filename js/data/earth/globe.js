@@ -106,9 +106,26 @@ function solarOffsetMinutes(date, zone) {
   return (wallTime(date, zone) - date) / 60000;
 }
 
-// About 150° of longitude when the finger crosses the globe diameter.
-function globeDegreesPerPixel(radius) {
-  return 150 / Math.max(1, radius * 2);
+const GLOBE_ZOOM_MIN = 1;
+const GLOBE_ZOOM_MAX = 7;
+
+function clampGlobeZoom(zoom) {
+  return Math.max(GLOBE_ZOOM_MIN, Math.min(GLOBE_ZOOM_MAX, zoom));
+}
+
+function pinchZoom(startZoom, startDistance, distance) {
+  if (!(startDistance > 1e-6) || !(distance >= 0)) return clampGlobeZoom(startZoom);
+  return clampGlobeZoom(startZoom * (distance / startDistance));
+}
+
+// About 150° of longitude when the finger crosses the globe diameter at 1×.
+function globeDegreesPerPixel(radius, zoom = 1) {
+  return 150 / Math.max(1, radius * 2 * clampGlobeZoom(zoom));
+}
+
+function dropPointer(pointers, id) {
+  pointers.delete(id);
+  return pointers.size;
 }
 
 // Screen-axis pan from the drag start. Horizontal motion changes longitude only.
@@ -123,6 +140,119 @@ function panGlobeLinear(startLat, startLon, dx, dy, degPerPx) {
 
 function dragSolarOffset(startOffset, deltaLon) {
   return startOffset + deltaLon * 4;
+}
+
+const GLOBE_STYLE_DEFAULTS = {
+  mask: 1.28,
+  fade: 0.56,
+  bands: true,
+  filled: false,
+  opacity: 1,
+  sunlight: 1,
+  lineWidth: 0.8,
+  dot: true
+};
+
+function clampGlobeLineWidth(value) {
+  return Math.max(0.5, Math.min(3, Number(value)));
+}
+
+const GLOBE_COAST_STOP = 0.012;
+const GLOBE_COAST_FRICTION = 0.0045;
+const GLOBE_COAST_MAX_SPEED = 0.28;
+
+function globeReleaseVelocity(samples, releasedAt) {
+  if (!samples?.length) return {lat: 0, lon: 0};
+  const latest = samples[samples.length - 1];
+  if (releasedAt - latest.time > 140) return {lat: 0, lon: 0};
+  const windowed = samples.filter(sample => releasedAt - sample.time <= 180);
+  if (windowed.length < 2) return {lat: 0, lon: 0};
+  const first = windowed[0], last = windowed[windowed.length - 1];
+  const dt = last.time - first.time;
+  if (dt < 8) return {lat: 0, lon: 0};
+  let lat = (last.lat - first.lat) / dt;
+  let lon = (last.lon - first.lon) / dt;
+  const speed = Math.hypot(lat, lon);
+  if (speed < 0.01) return {lat: 0, lon: 0};
+  if (speed > GLOBE_COAST_MAX_SPEED) {
+    lat *= GLOBE_COAST_MAX_SPEED / speed;
+    lon *= GLOBE_COAST_MAX_SPEED / speed;
+  }
+  return {lat, lon};
+}
+
+function coastGlobeStep(state, dt) {
+  const decay = Math.exp(-GLOBE_COAST_FRICTION * dt);
+  let latVelocity = state.latVelocity * decay;
+  let lonVelocity = state.lonVelocity * decay;
+  let lat = state.lat + latVelocity * dt;
+  let lon = state.lon + lonVelocity * dt;
+  if (lat > 85) { lat = 85; latVelocity = 0; }
+  if (lat < -85) { lat = -85; latVelocity = 0; }
+  const moving = Math.hypot(latVelocity, lonVelocity) >= GLOBE_COAST_STOP;
+  return {lat, lon, latVelocity, lonVelocity, moving};
+}
+
+function clampGlobeMask(value) {
+  return Math.max(0.9, Math.min(1.6, Number(value)));
+}
+
+function clampGlobeFadeDistance(value) {
+  return Math.max(0.08, Math.min(0.9, Number(value)));
+}
+
+function clampGlobeOpacity(value) {
+  return Math.max(0, Math.min(1, Number(value)));
+}
+
+function globeFadeRange(mask = GLOBE_STYLE_DEFAULTS.mask, fade = GLOBE_STYLE_DEFAULTS.fade) {
+  const end = clampGlobeMask(mask);
+  const width = Math.min(clampGlobeFadeDistance(fade), end - 0.2);
+  return [end - width, end];
+}
+
+function readGlobeStyle(storage) {
+  const read = (key, fallback) => {
+    const raw = storage?.getItem(key);
+    return raw == null || raw === "" ? fallback : raw;
+  };
+  const mask = clampGlobeMask(read("settingGlobeMask", GLOBE_STYLE_DEFAULTS.mask));
+  const fade = clampGlobeFadeDistance(read("settingGlobeFade", GLOBE_STYLE_DEFAULTS.fade));
+  return {
+    mask: Number.isFinite(mask) ? mask : GLOBE_STYLE_DEFAULTS.mask,
+    fade: Number.isFinite(fade) ? fade : GLOBE_STYLE_DEFAULTS.fade,
+    bands: read("settingGlobeBands", "true") !== "false",
+    filled: read("settingGlobeFilled", "false") === "true",
+    opacity: (() => {
+      const opacity = clampGlobeOpacity(read("settingGlobeOpacity", GLOBE_STYLE_DEFAULTS.opacity));
+      return Number.isFinite(opacity) ? opacity : GLOBE_STYLE_DEFAULTS.opacity;
+    })(),
+    sunlight: (() => {
+      const sunlight = clampGlobeOpacity(read("settingGlobeSunlight", GLOBE_STYLE_DEFAULTS.sunlight));
+      return Number.isFinite(sunlight) ? sunlight : GLOBE_STYLE_DEFAULTS.sunlight;
+    })(),
+    lineWidth: (() => {
+      const lineWidth = clampGlobeLineWidth(read("settingGlobeLineWidth", GLOBE_STYLE_DEFAULTS.lineWidth));
+      return Number.isFinite(lineWidth) ? lineWidth : GLOBE_STYLE_DEFAULTS.lineWidth;
+    })(),
+    dot: read("settingGlobeDot", "true") !== "false"
+  };
+}
+
+function writeGlobeStyle(storage, style) {
+  storage.setItem("settingGlobeMask", String(style.mask));
+  storage.setItem("settingGlobeFade", String(style.fade));
+  storage.setItem("settingGlobeBands", String(!!style.bands));
+  storage.setItem("settingGlobeFilled", String(!!style.filled));
+  storage.setItem("settingGlobeOpacity", String(style.opacity));
+  storage.setItem("settingGlobeSunlight", String(style.sunlight));
+  storage.setItem("settingGlobeLineWidth", String(style.lineWidth));
+  storage.setItem("settingGlobeDot", String(!!style.dot));
+}
+
+function resetGlobeStyle(storage) {
+  writeGlobeStyle(storage, GLOBE_STYLE_DEFAULTS);
+  return {...GLOBE_STYLE_DEFAULTS};
 }
 
 // Drag the globe so the surface follows the pointer. dx/dy are canvas pixels, y down.

@@ -91,14 +91,27 @@ function Input(view) {
   }
 
   let drag, turn = 0, previewDelta = 0, speed = 0, swipeDelta = 0, last = 0;
+  const pointers = new Map();
+  view.globeZoom = view.globeZoom || 1;
   const readout = new ClockReadout({
     get matches() { return reduced.matches || view.animationPaused || view.lightAnimation; }
   });
 
+  let coast = null;
+  function cancelCoast(settle) {
+    if (!coast) return;
+    const current = coast;
+    coast = null;
+    if (settle) commitGlobe(current.lat, wrapLongitude(current.lon));
+    else view.globePreview = null;
+  }
+
   function stop() {
+    cancelCoast(true);
     hover = undefined;
     releasedGuide = undefined;
     drag = undefined;
+    pointers.clear();
     view.globePreview = null;
     setCursor("");
     turn = previewDelta = speed = 0;
@@ -305,6 +318,15 @@ function Input(view) {
 
   // Trackpads already send momentum events. Accumulate each delta once per frame.
   function scrollTime(event) {
+    if (!drag && !event.ctrlKey && !event.metaKey && !event.altKey && !timeline.open &&
+        !settings.dialog?.open && !view.debug?.open && inGlobeDrag(event)) {
+      event.preventDefault();
+      cancelCoast(true);
+      const zoom = clampGlobeZoom((view.globeZoom || 1) * Math.exp(-event.deltaY * .002));
+      view.globeZoom = zoom;
+      view.refresh();
+      return;
+    }
     if (drag || event.ctrlKey || event.metaKey || event.altKey || timeline.open ||
         settings.dialog?.open || view.debug?.open) return;
     const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
@@ -338,7 +360,74 @@ function Input(view) {
     return !!point && Math.hypot(point.x, point.y) <= view.dial.globeDragRadius;
   }
 
+  function publishGlobe() {
+    view.globeZoom = drag.zoom;
+    view.globePreview = {
+      lat: drag.lat, lon: drag.lon, zoom: drag.zoom,
+      solarOffset: dragSolarOffset(drag.startOffset, drag.totalDeltaLon),
+      zone: timezoneAt(drag.lat, drag.lon)
+    };
+    view.refresh();
+  }
+
+  function anchorGlobe() {
+    const points = [...pointers.values()];
+    drag.startLat = drag.lat;
+    drag.startLon = drag.lon;
+    drag.startZoom = drag.zoom;
+    drag.baseDeltaLon = drag.totalDeltaLon || 0;
+    if (points.length >= 2) {
+      drag.startDistance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+      drag.startClientX = (points[0].x + points[1].x) / 2;
+      drag.startClientY = (points[0].y + points[1].y) / 2;
+    } else if (points.length === 1) {
+      drag.startDistance = 0;
+      drag.startClientX = points[0].x;
+      drag.startClientY = points[0].y;
+    }
+  }
+
+  function applyGlobeGesture() {
+    const points = [...pointers.values()];
+    if (!points.length || !Number.isFinite(drag.startLat) || !Number.isFinite(drag.startLon)) return;
+    let zoom = drag.startZoom;
+    let x = points[0].x, y = points[0].y;
+    if (points.length >= 2) {
+      zoom = pinchZoom(drag.startZoom, drag.startDistance, Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y));
+      x = (points[0].x + points[1].x) / 2;
+      y = (points[0].y + points[1].y) / 2;
+    }
+    const dx = x - drag.startClientX;
+    const dy = y - drag.startClientY;
+    if (!drag.moved && Math.hypot(dx, dy) < 3 && Math.abs(zoom - drag.startZoom) < .01) return;
+    beginDrag();
+    const next = panGlobeLinear(drag.startLat, drag.startLon, dx, dy, globeDegreesPerPixel(view.dial.globeRadius, zoom));
+    drag.lat = next.lat;
+    drag.lon = next.lon;
+    drag.zoom = zoom;
+    drag.totalDeltaLon = drag.baseDeltaLon + next.deltaLon;
+    if (points.length > 1) drag.pinched = true;
+    drag.samples ??= [];
+    const sample = {
+      time: performance.now(),
+      lat: drag.lat,
+      lon: drag.startLon + drag.totalDeltaLon
+    };
+    const previous = drag.samples[drag.samples.length - 1];
+    if (!previous || previous.lat !== sample.lat || previous.lon !== sample.lon) drag.samples.push(sample);
+    if (drag.samples.length > 12) drag.samples.shift();
+    publishGlobe();
+  }
+
   function pointerDown(event) {
+    cancelCoast(true);
+    if (drag?.globe && event.pointerType !== "mouse") {
+      pointers.set(event.pointerId, {x: event.clientX, y: event.clientY});
+      canvas.setPointerCapture?.(event.pointerId);
+      anchorGlobe();
+      event.preventDefault?.();
+      return;
+    }
     if (!event.isPrimary || event.button !== 0) return;
     const debug = !!view.debug?.active;
     if (!view.dial) return;
@@ -361,13 +450,15 @@ function Input(view) {
       id: event.pointerId, point: globe ? globeOffset(event) : dialPoint(event), moved: false, guideFade: 1,
       lat: view.location?.lat, lon: view.location?.lon};
     if (globe) {
-      drag.startLat = drag.lat;
-      drag.startLon = drag.lon;
-      drag.startClientX = event.clientX;
-      drag.startClientY = event.clientY;
-      drag.degPerPx = globeDegreesPerPixel(view.dial.globeRadius);
+      pointers.clear();
+      pointers.set(event.pointerId, {x: event.clientX, y: event.clientY});
+      drag.lat = drag.lat;
+      drag.lon = drag.lon;
+      drag.zoom = view.globeZoom || 1;
+      drag.totalDeltaLon = 0;
       const zone = settings.zone.value || Intl.DateTimeFormat().resolvedOptions().timeZone;
       drag.startOffset = solarOffsetMinutes(view.timeData.currentDate, zone);
+      anchorGlobe();
       setCursor("grabbing");
     }
     last = performance.now();
@@ -392,21 +483,9 @@ function Input(view) {
 
   function move(event) {
     if (drag.globe) {
-      if (!Number.isFinite(drag.startLat) || !Number.isFinite(drag.startLon)) return;
-      const dx = event.clientX - drag.startClientX;
-      const dy = event.clientY - drag.startClientY;
-      if (!drag.moved && Math.hypot(dx, dy) < 3) return;
-      beginDrag();
-      const next = panGlobeLinear(drag.startLat, drag.startLon, dx, dy, drag.degPerPx);
-      drag.lat = next.lat;
-      drag.lon = next.lon;
-      drag.deltaLon = next.deltaLon;
-      view.globePreview = {
-        lat: drag.lat, lon: drag.lon,
-        solarOffset: dragSolarOffset(drag.startOffset, drag.deltaLon),
-        zone: timezoneAt(drag.lat, drag.lon)
-      };
-      view.refresh();
+      if (pointers.has(event.pointerId))
+        pointers.set(event.pointerId, {x: event.clientX, y: event.clientY});
+      applyGlobeGesture();
       return;
     }
     if (drag.swipe) {
@@ -445,7 +524,7 @@ function Input(view) {
     if (handledPointer === event) return;
     handledPointer = event;
     if (!drag) return updateHover(event);
-    if (event.pointerId !== drag?.id) return;
+    if (drag.globe ? !pointers.has(event.pointerId) : event.pointerId !== drag?.id) return;
     if (event.cancelable) event.preventDefault();
     const samples = event.getCoalescedEvents?.();
     move(samples?.length ? samples[samples.length - 1] : event);
@@ -453,9 +532,18 @@ function Input(view) {
   function release(event) {
     if (handledPointer === event) return;
     handledPointer = event;
-    if (event.pointerId !== drag?.id) return;
+    if (drag?.globe) {
+      if (!pointers.has(event.pointerId)) return;
+      if (event.type === "pointerup" || event.type === "pointercancel") move(event);
+      dropPointer(pointers, event.pointerId);
+      if (pointers.size) {
+        anchorGlobe();
+        view.refresh();
+        return;
+      }
+    } else if (event.pointerId !== drag?.id) return;
     if (event.type === "pointerup" || event.type === "pointercancel") {
-      move(event);
+      if (!drag.globe) move(event);
       if (event.type === "pointerup" && !drag.pill && !drag.debug && !drag.moved && !view.debug?.open && toggle.getAttribute("aria-expanded") !== "true") {
         leaveHover();
         dismissed = !dismissed;
@@ -468,9 +556,28 @@ function Input(view) {
     if (!reduced.matches && opacity)
       releasedGuide = {...drag, released, opacity, offset: drag.swipe ? rulerOffset(drag, released) : 0};
     const debug = drag.debug;
-    if ((event.type === "pointerup" || event.type === "pointercancel") && drag.globe && drag.moved)
-      commitGlobe(drag.lat, drag.lon);
-    else view.globePreview = null;
+    if ((event.type === "pointerup" || event.type === "pointercancel") && drag.globe && drag.moved) {
+      const velocity = !drag.pinched && !reduced.matches && event.type === "pointerup"
+        ? globeReleaseVelocity(drag.samples, performance.now()) : {lat: 0, lon: 0};
+      if (velocity.lat || velocity.lon) {
+        coast = {
+          lat: drag.lat,
+          lon: drag.startLon + drag.totalDeltaLon,
+          latVelocity: velocity.lat,
+          lonVelocity: velocity.lon,
+          startLon: drag.startLon,
+          startOffset: drag.startOffset,
+          zoom: drag.zoom,
+          last: performance.now()
+        };
+        view.globePreview = {
+          lat: coast.lat, lon: wrapLongitude(coast.lon), zoom: coast.zoom,
+          solarOffset: dragSolarOffset(coast.startOffset, coast.lon - coast.startLon),
+          zone: timezoneAt(coast.lat, wrapLongitude(coast.lon))
+        };
+      } else commitGlobe(drag.lat, drag.lon);
+    } else view.globePreview = null;
+    pointers.clear();
     setCursor("");
     if (event.type !== "pointerup" || reduced.matches || debug) speed = 0;
     drag = undefined;
@@ -508,12 +615,37 @@ function Input(view) {
   window.addEventListener("pointermove", pointerMove, {passive: false});
   window.addEventListener("pointerup", release);
   window.addEventListener("pointercancel", release);
+  window.addEventListener("lostpointercapture", release);
   canvas.addEventListener("touchmove", event => {
     if (drag?.globe) event.preventDefault();
   }, {passive: false});
   window.addEventListener("blur", stop);
 
+  function stepCoast(timestamp) {
+    if (!coast) return;
+    const dt = Math.min(32, Math.max(0, timestamp - coast.last));
+    coast.last = timestamp;
+    const next = coastGlobeStep(coast, dt || 16);
+    coast.lat = next.lat;
+    coast.lon = next.lon;
+    coast.latVelocity = next.latVelocity;
+    coast.lonVelocity = next.lonVelocity;
+    if (!next.moving) {
+      const finished = coast;
+      coast = null;
+      commitGlobe(finished.lat, wrapLongitude(finished.lon));
+      return;
+    }
+    view.globePreview = {
+      lat: coast.lat, lon: wrapLongitude(coast.lon), zoom: coast.zoom,
+      solarOffset: dragSolarOffset(coast.startOffset, coast.lon - coast.startLon),
+      zone: timezoneAt(coast.lat, wrapLongitude(coast.lon))
+    };
+    view.refresh();
+  }
+
   this.advance = timestamp => {
+    stepCoast(timestamp);
     // Read before the frame writes. Mobile viewport changes can settle over
     // multiple frames after rotation or browser toolbar changes.
     if (rulerBox) measureRuler();

@@ -1,8 +1,10 @@
 "use strict";
 
 const GLOBE_RADIUS = 228;
-const GLOBE_COAST_FADE = [.38, .86];
-const GLOBE_TWILIGHT_FADE = [.1, .62];
+
+function globeStyleOrDefault(style) {
+  return style || GLOBE_STYLE_DEFAULTS;
+}
 
 const TWILIGHT_FILL = {
   day: [255, 196, 122, .16],
@@ -61,10 +63,12 @@ function DrawGlobe() {
     return "rgba(186,206,228,.46)";
   }
 
-  function paintTwilight(date, lat, lon, radius, scale, fast) {
+  function paintTwilight(date, lat, lon, radius, scale, fast, zoom, style) {
+    const fadeRange = globeFadeRange(style.mask, style.fade);
     const detail = fast ? .55 : Math.min(2, scale);
     const size = Math.max(2, Math.round(radius * 2 * detail));
-    const key = [date / 1000 | 0, lat.toFixed(fast ? 3 : 4), lon.toFixed(fast ? 3 : 4), size, fast ? 1 : 0].join("/");
+    const key = [date / 1000 | 0, lat.toFixed(fast ? 3 : 4), lon.toFixed(fast ? 3 : 4), size, fast ? 1 : 0, zoom.toFixed(3),
+      fadeRange.join(","), style.bands ? 1 : 0].join("/");
     if (twilightKey === key) return twilight;
     twilight ??= document.createElement("canvas");
     if (twilight.width !== size) twilight.width = twilight.height = size;
@@ -76,13 +80,15 @@ function DrawGlobe() {
     const mid = size / 2;
     const r = mid - .5;
     for (let j = 0; j < size; j++) {
-      const ny = -((j + .5 - mid) / r);
+      const sy = -((j + .5 - mid) / r) * fadeRange[1];
       for (let i = 0; i < size; i++) {
-        const nx = (i + .5 - mid) / r;
+        const sx = ((i + .5 - mid) / r) * fadeRange[1];
+        const visible = sx * sx + sy * sy;
+        if (visible > fadeRange[1] * fadeRange[1]) continue;
+        const nx = sx / zoom, ny = sy / zoom;
         const rho2 = nx * nx + ny * ny;
         if (rho2 > 1) continue;
-        const rho = Math.sqrt(rho2);
-        const fade = globeFade(rho, GLOBE_TWILIGHT_FADE[0], GLOBE_TWILIGHT_FADE[1]);
+        const fade = globeFade(Math.sqrt(visible), fadeRange[0], fadeRange[1]);
         if (!fade) continue;
         const z = Math.sqrt(Math.max(0, 1 - rho2));
         const point = [
@@ -90,9 +96,11 @@ function DrawGlobe() {
           z * basis.center[1] + nx * basis.east[1] + ny * basis.north[1],
           z * basis.center[2] + nx * basis.east[2] + ny * basis.north[2]
         ];
-        const fill = twilightFill(solarElevationVector(point, sun));
-        const edge = Math.min(1, (1 - rho) * r * .85);
-        const alpha = fill[3] * fade * edge;
+        const elevation = solarElevationVector(point, sun);
+        const fill = style.bands ? twilightFill(elevation)
+          : elevation > TWILIGHT_DAY ? TWILIGHT_FILL.day : TWILIGHT_FILL.night;
+        const edge = Math.min(1, (1 - Math.sqrt(rho2)) * r * .85);
+        const alpha = fill[3] * fade * edge * style.sunlight;
         const p = (j * size + i) * 4;
         data[p] = fill[0];
         data[p + 1] = fill[1];
@@ -105,14 +113,15 @@ function DrawGlobe() {
     return twilight;
   }
 
-  function drawCoastlines(c, date, lat, lon, radius, fast) {
+  function drawCoastlines(c, date, lat, lon, radius, fast, visibleRadius, style) {
+    const fadeRange = globeFadeRange(style.mask, style.fade);
     const sun = sunVector(new Date(date));
     const basis = globeBasis(lat, lon);
     const mesh = coastMesh();
     c.save();
     c.lineJoin = "round";
     c.lineCap = "round";
-    c.lineWidth = Math.max(.55, radius / 280);
+    c.lineWidth = style.lineWidth;
     const project = (ix, iy, iz) => ({
       x: radius * (ix * basis.east[0] + iy * basis.east[1] + iz * basis.east[2]),
       y: -radius * (ix * basis.north[0] + iy * basis.north[1] + iz * basis.north[2]),
@@ -127,21 +136,21 @@ function DrawGlobe() {
       };
       const add = (prev, next, nextLon) => {
         if (!(next.z > 0 && prev.z > 0 && Math.abs(nextLon - prev.lon) <= 180)) return flush();
-        const fade = globeFade(Math.hypot((next.x + prev.x) / 2, (next.y + prev.y) / 2) / radius,
-          GLOBE_COAST_FADE[0], GLOBE_COAST_FADE[1]);
+        const fade = globeFade(Math.hypot((next.x + prev.x) / 2, (next.y + prev.y) / 2) / visibleRadius,
+          fadeRange[0], fadeRange[1]) * style.opacity;
         if (fade <= .02) return flush();
         const elevation = fast ? 0 : solarElevationVector([
           (prev.ix + next.ix) / 2, (prev.iy + next.iy) / 2, (prev.iz + next.iz) / 2
         ], sun);
-        const style = fast ? "rgba(230,236,244,.72)" : coastStroke(elevation);
-        if (!drawing || style !== lastStyle || Math.abs(fade - lastAlpha) > .08) {
+        const stroke = fast ? "rgba(230,236,244,.72)" : coastStroke(elevation);
+        if (!drawing || stroke !== lastStyle || Math.abs(fade - lastAlpha) > .08) {
           flush();
           c.globalAlpha = fade;
-          c.strokeStyle = style;
+          c.strokeStyle = stroke;
           c.beginPath();
           c.moveTo(prev.x, prev.y);
           drawing = true;
-          lastStyle = style;
+          lastStyle = stroke;
           lastAlpha = fade;
         }
         c.lineTo(next.x, next.y);
@@ -159,11 +168,61 @@ function DrawGlobe() {
         add(prev, first, first.lon);
       }
       flush();
+      if (style.filled) fillLand(c, ring, project, sun, visibleRadius, fadeRange, style.opacity, fast);
     }
     c.restore();
   }
 
-  function drawContours(c, date, lat, lon, radius) {
+  function fillLand(c, ring, project, sun, visibleRadius, fadeRange, opacity, fast) {
+    const path = [];
+    const push = point => path.push(point);
+    let prev = null;
+    const consider = (point, lon) => {
+      point.lon = lon;
+      if (prev && Math.abs(lon - prev.lon) > 180) {
+        paintLand(c, path, sun, visibleRadius, fadeRange, opacity, fast);
+        path.length = 0;
+      } else if (prev && prev.z > 0 !== point.z > 0) {
+        const t = prev.z / (prev.z - point.z);
+        push({
+          x: prev.x + (point.x - prev.x) * t,
+          y: prev.y + (point.y - prev.y) * t,
+          z: 0,
+          ix: prev.ix + (point.ix - prev.ix) * t,
+          iy: prev.iy + (point.iy - prev.iy) * t,
+          iz: prev.iz + (point.iz - prev.iz) * t
+        });
+      }
+      if (point.z > 0 || (path.length && path[path.length - 1].z === 0)) push(point.z > 0 ? point : path[path.length - 1]);
+      if (point.z <= 0 && path.length) {
+        paintLand(c, path, sun, visibleRadius, fadeRange, opacity, fast);
+        path.length = 0;
+      }
+      prev = point;
+    };
+    for (let v = 0; v < ring.count; v++)
+      consider(project(ring.xyz[v * 3], ring.xyz[v * 3 + 1], ring.xyz[v * 3 + 2]), ring.lon[v]);
+    if (ring.count) consider(project(ring.xyz[0], ring.xyz[1], ring.xyz[2]), ring.lon[0]);
+    paintLand(c, path, sun, visibleRadius, fadeRange, opacity, fast);
+  }
+
+  function paintLand(c, path, sun, visibleRadius, fadeRange, opacity, fast) {
+    if (path.length < 3) return;
+    const mid = path[Math.floor(path.length / 2)];
+    const fade = globeFade(Math.hypot(mid.x, mid.y) / visibleRadius, fadeRange[0], fadeRange[1]) * opacity;
+    if (fade <= .02) return;
+    const elevation = fast ? 0 : solarElevationVector([mid.ix, mid.iy, mid.iz], sun);
+    c.globalAlpha = fade;
+    c.fillStyle = elevation > TWILIGHT_DAY ? "rgba(255,214,160,.28)" : "rgba(150,176,206,.22)";
+    c.beginPath();
+    c.moveTo(path[0].x, path[0].y);
+    for (let i = 1; i < path.length; i++) c.lineTo(path[i].x, path[i].y);
+    c.closePath();
+    c.fill();
+  }
+
+  function drawContours(c, date, lat, lon, radius, visibleRadius, style) {
+    const fadeRange = globeFadeRange(style.mask, style.fade);
     const sun = subsolarPoint(date);
     const origin = [
       Math.cos(sun.lat * GLOBE_DEG) * Math.cos(sun.lon * GLOBE_DEG),
@@ -176,14 +235,14 @@ function DrawGlobe() {
       -Math.sin(sun.lat * GLOBE_DEG) * Math.sin(sun.lon * GLOBE_DEG),
       Math.cos(sun.lat * GLOBE_DEG)
     ];
-    const contours = [
+    const contours = style.bands ? [
       [TWILIGHT_DAY, "rgba(255,214,160,.28)"],
       [TWILIGHT_CIVIL, "rgba(255,186,140,.22)"],
       [TWILIGHT_NAUTICAL, "rgba(210,220,236,.16)"],
       [TWILIGHT_NIGHT, "rgba(150,172,210,.16)"]
-    ];
+    ] : [[TWILIGHT_DAY, "rgba(255,214,160,.34)"]];
     c.save();
-    c.lineWidth = Math.max(.45, radius / 360);
+    c.lineWidth = Math.max(.45, visibleRadius / 360);
     for (const [elevation, color] of contours) {
       const delta = (90 - elevation) * GLOBE_DEG;
       const cd = Math.cos(delta), sd = Math.sin(delta);
@@ -199,7 +258,7 @@ function DrawGlobe() {
         const plat = Math.asin(Math.max(-1, Math.min(1, vz))) / GLOBE_DEG;
         const plon = Math.atan2(vy, vx) / GLOBE_DEG;
         const point = projectOrtho(plat, plon, lat, lon, radius);
-        const fade = globeFade(Math.hypot(point.x, point.y) / radius, GLOBE_TWILIGHT_FADE[0], GLOBE_TWILIGHT_FADE[1]);
+        const fade = globeFade(Math.hypot(point.x, point.y) / visibleRadius, fadeRange[0], fadeRange[1]);
         if (point.z > 0 && fade > .04) {
           if (!drawing) {
             c.moveTo(point.x, point.y);
@@ -212,36 +271,43 @@ function DrawGlobe() {
     c.restore();
   }
 
-  this.display = (c, date, lat, lon, fast = false) => {
-    const radius = GLOBE_RADIUS;
+  this.display = (c, date, lat, lon, fast = false, zoom = 1, style = GLOBE_STYLE_DEFAULTS) => {
+    style = globeStyleOrDefault(style);
+    const fadeRange = globeFadeRange(style.mask, style.fade);
+    const visibleRadius = GLOBE_RADIUS;
+    const fadeRadius = visibleRadius * fadeRange[1];
+    const radius = visibleRadius * clampGlobeZoom(zoom);
     const scale = Math.abs(c.getTransform().a) || 1;
     c.save();
     c.beginPath();
-    c.arc(0, 0, radius, 0, Math.PI * 2);
+    c.arc(0, 0, fadeRadius, 0, Math.PI * 2);
     c.clip();
     const wash = c.createRadialGradient(0, 0, 0, 0, 0, radius);
     wash.addColorStop(0, "rgba(255,255,255,.045)");
     wash.addColorStop(.55, "rgba(180,210,230,.02)");
     wash.addColorStop(1, "rgba(180,210,230,0)");
     c.fillStyle = wash;
-    c.fillRect(-radius, -radius, radius * 2, radius * 2);
-    const overlay = paintTwilight(+date, lat, lon, radius, scale, fast);
-    c.drawImage(overlay, -radius, -radius, radius * 2, radius * 2);
-    drawContours(c, date, lat, lon, radius);
+    c.fillRect(-fadeRadius, -fadeRadius, fadeRadius * 2, fadeRadius * 2);
+    const overlay = paintTwilight(+date, lat, lon, fadeRadius, scale, fast, radius / visibleRadius, style);
+    c.drawImage(overlay, -fadeRadius, -fadeRadius, fadeRadius * 2, fadeRadius * 2);
+    drawContours(c, date, lat, lon, radius, visibleRadius, style);
     const coastCache = [lat.toFixed(fast ? 3 : 4), lon.toFixed(fast ? 3 : 4), +date / 60000 | 0,
-      Math.round(scale * 100), fast ? 1 : 0].join("/");
+      Math.round(scale * 100), fast ? 1 : 0, radius.toFixed(2), fadeRange.join(","),
+      style.filled ? 1 : 0, style.opacity.toFixed(2), style.bands ? 1 : 0,
+      style.lineWidth.toFixed(2), style.sunlight.toFixed(2)].join("/");
     if (coastKey !== coastCache) {
       coast ??= document.createElement("canvas");
       const detail = fast ? 1 : Math.min(2, scale);
-      const size = Math.max(2, Math.round(radius * 2 * detail));
+      const size = Math.max(2, Math.round(fadeRadius * 2 * detail));
       if (coast.width !== size) coast.width = coast.height = size;
       const target = coast.getContext("2d");
-      target.setTransform(size / (radius * 2), 0, 0, size / (radius * 2), size / 2, size / 2);
-      target.clearRect(-radius, -radius, radius * 2, radius * 2);
-      drawCoastlines(target, date, lat, lon, radius, fast);
+      target.setTransform(size / (fadeRadius * 2), 0, 0, size / (fadeRadius * 2), size / 2, size / 2);
+      target.clearRect(-fadeRadius, -fadeRadius, fadeRadius * 2, fadeRadius * 2);
+      drawCoastlines(target, date, lat, lon, radius, fast, visibleRadius, style);
       coastKey = coastCache;
     }
-    c.drawImage(coast, -radius, -radius, radius * 2, radius * 2);
+    c.drawImage(coast, -fadeRadius, -fadeRadius, fadeRadius * 2, fadeRadius * 2);
+    if (style.dot !== false) {
     const glow = c.createRadialGradient(0, 0, 0, 0, 0, 7);
     glow.addColorStop(0, "rgba(255,248,230,.9)");
     glow.addColorStop(.35, "rgba(255,214,150,.35)");
@@ -254,6 +320,7 @@ function DrawGlobe() {
     c.beginPath();
     c.arc(0, 0, 1.35, 0, Math.PI * 2);
     c.fill();
+    }
     c.restore();
   };
 }
