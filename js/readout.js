@@ -117,7 +117,7 @@ function ClockReadout(reduced) {
       const event = series.event(i);
       if (seen.has(event.type)) continue;
       seen.add(event.type);
-      const tideWall = wallTime(new Date(event.time), clock.zone);
+      const tideWall = clockWallAt(clock, new Date(event.time));
       lines.push((event.estimated ? "≈ " : "") + (event.type === "high" ? "High " : "Low ") + ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][tideWall.getUTCDay()] + " " + hm(tideWall));
     }
     setText(info, lines[0] + "\n" + lines.slice(1).join("  \u00b7  "));

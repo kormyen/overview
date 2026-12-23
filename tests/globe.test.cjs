@@ -303,26 +303,51 @@ test("zoomed drag across the antimeridian keeps time continuous", () => {
   assert.ok(offset > 13 * 60 && offset < 14 * 60);
 });
 
-test("drag preview uses the IANA zone under the centre instead of solar offset", () => {
+test("drag preview uses a continuous longitude offset instead of IANA jumps", () => {
   const instant = new Date("2026-12-23T11:04:00Z");
   const clock = new ctx.TimeGregorian(instant);
   clock.offset = 0;
-  clock.update("Pacific/Auckland", +instant);
+  const auckland = ctx.solarOffsetMinutes(instant, "Pacific/Auckland");
+  clock.update("Pacific/Auckland", +instant, auckland);
   assert.equal(ctx.clockWall(clock).getUTCHours(), 0);
   assert.equal(ctx.clockWall(clock).getUTCMinutes(), 4);
-  clock.update("Australia/Sydney", +instant);
-  assert.equal(ctx.clockWall(clock).getUTCHours(), 22);
+  const moved = ctx.dragSolarOffset(auckland, -15);
+  clock.update("Pacific/Auckland", +instant, moved);
+  assert.equal(ctx.clockWall(clock).getUTCHours(), 23);
   assert.equal(ctx.clockWall(clock).getUTCMinutes(), 4);
-  clock.update("Asia/Tokyo", +instant);
-  assert.equal(ctx.clockWall(clock).getUTCHours(), 20);
-  clock.update("Pacific/Honolulu", +instant);
-  assert.equal(ctx.clockWall(clock).getUTCDate(), 23);
-  assert.equal(ctx.clockWall(clock).getUTCHours(), 1);
   const input = fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8");
   const overview = fs.readFileSync(path.join(__dirname, "../js/overview.js"), "utf8");
-  assert.match(input, /zone: releaseTimezone\(drag\.lat, drag\.lon, drag\.originZone, drag\.originLat, drag\.originLon\)/);
-  assert.match(overview, /clock\.update\(globePreview\?\.zone \|\| settings\.zone\.value \|\| undefined, now\)/);
-  assert.doesNotMatch(overview, /globePreview\?\.solarOffset/);
+  assert.match(input, /drag\.solarOffset = dragSolarOffset\(drag\.startOffset, drag\.totalDeltaLon\)/);
+  assert.match(overview, /globePreview\?\.solarOffset \?\? null/);
+});
+
+test("continuous drag time starts from the displayed Auckland offset and wraps the antimeridian", () => {
+  const instant = new Date("2026-12-23T17:45:00Z");
+  const start = ctx.solarOffsetMinutes(instant, "Pacific/Auckland");
+  assert.ok(Math.abs(start - 13 * 60) < 1);
+  const clock = new ctx.TimeGregorian(instant);
+  clock.offset = 0;
+  clock.update("Pacific/Auckland", +instant, start);
+  assert.equal(ctx.clockWall(clock).getUTCHours(), 6);
+  assert.equal(ctx.clockWall(clock).getUTCMinutes(), 45);
+  const crossed = ctx.panGlobeLinear(-36.8, 179.2, -8, 0, 0.5);
+  assert.ok(crossed.lon < 0);
+  const offset = ctx.dragSolarOffset(start, crossed.deltaLon);
+  assert.ok(Math.abs(offset - start - crossed.deltaLon * 4) < 1e-9);
+  assert.ok(Math.abs(offset - start) < 30);
+});
+
+test("settle ease takes the shortest offset and lands on the civil zone", () => {
+  assert.equal(ctx.shortestOffsetDelta(13 * 60, -10 * 60), 60);
+  assert.equal(ctx.shortestOffsetDelta(-10 * 60, 13 * 60), -60);
+  assert.equal(ctx.settleOffset(100, 160, 0), 100);
+  assert.equal(ctx.settleOffset(100, 160, 520), 160);
+  const mid = ctx.settleOffset(100, 160, 260);
+  assert.ok(mid > 100 && mid < 160);
+  const input = fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8");
+  assert.match(input, /function beginSettle/);
+  assert.match(input, /held\?\.solarOffset \?\? displayedOffset\(\)/);
+  assert.match(input, /solarOffset: view\.globePreview\?\.solarOffset \?\? settle\.from/);
 });
 
 test("offline timezone lookup finds Auckland, London, New York and Tokyo", () => {

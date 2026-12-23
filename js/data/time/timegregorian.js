@@ -39,9 +39,13 @@ function dayFraction(wall) {
   return ((+wall % DAY_MS + DAY_MS) % DAY_MS) / DAY_MS;
 }
 
+function clockWallAt(clock, date) {
+  if (clock.solarOffset == null) return wallTime(date, clock.zone);
+  return new Date(+date + clock.solarOffset * 60000);
+}
+
 function clockWall(clock) {
-  if (clock.solarOffset == null) return wallTime(clock.currentDate, clock.zone);
-  return new Date(+clock.currentDate + clock.solarOffset * 60000);
+  return clockWallAt(clock, clock.currentDate);
 }
 
 function TimeGregorian(start) {

@@ -69,12 +69,14 @@ class DialTracks {
     if (scene.example) return dailyTracks(scene.band, scene.moon);
     const direction = clock.currentDate < clock.noon ? -1 : 1;
     const {lat, lon} = scene;
-    const key = [clock.day, clock.zone, lat, lon, direction].join("/");
+    const key = [clock.day, clock.zone, clock.solarOffset, lat, lon, direction].join("/");
     if (this.key !== key) {
       const guess = new Date(+clock.noon + direction * DAY_MS);
       const day = clock.day + direction;
-      const noon = new Date(+guess + ((day + .5) * DAY_MS - wallTime(guess, clock.zone)));
-      const adjacent = {day, noon, zone: clock.zone};
+      const noon = clock.solarOffset == null
+        ? new Date(+guess + ((day + .5) * DAY_MS - wallTime(guess, clock.zone)))
+        : new Date((day + .5) * DAY_MS - clock.solarOffset * 60000);
+      const adjacent = {day, noon, zone: clock.zone, solarOffset: clock.solarOffset};
       const sun = new SunCalcWrapper();
       sun.updateGregorian(adjacent, lat, lon);
       this.today = dailyTracks(scene.band, scene.moon);

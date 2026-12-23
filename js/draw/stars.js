@@ -107,13 +107,16 @@ function starOpacity(star, p, start, span, night, px, py) {
 // through time without changing the star positions or the galactic plane.
 function fixedSkyFrame(opened = new Date()) {
   let frame, location;
-  return (lat, lon, zone) => {
-    const next = [lat, lon, zone].join("/");
+  return (lat, lon, zone, solarOffset = null) => {
+    const next = [lat, lon, zone, solarOffset].join("/");
     if (next !== location) {
-      const wall = wallTime(opened, zone);
+      const wall = solarOffset == null ? wallTime(opened, zone) : new Date(+opened + solarOffset * 60000);
       const midnight = Math.round(+wall / DAY_MS) * DAY_MS;
-      const guess = new Date(midnight + (+opened - wall));
-      const date = new Date(+guess + (midnight - wallTime(guess, zone)));
+      let date;
+      if (solarOffset == null) {
+        const guess = new Date(midnight + (+opened - wall));
+        date = new Date(+guess + (midnight - wallTime(guess, zone)));
+      } else date = new Date(midnight - solarOffset * 60000);
       frame = polarFrame(date, lat, lon);
       location = next;
     }
@@ -125,9 +128,9 @@ function NightSky() {
   const getFrame = fixedSkyFrame();
   let halo;
   let stars, galaxy, key, projected, previousFrame, previousRadius, visible;
-  this.draw = (c, zone, lat, lon, width, height, start, span, night, px, py, dot, glow, seconds = null, simplify = false) => {
+  this.draw = (c, zone, lat, lon, width, height, start, span, night, px, py, dot, glow, seconds = null, simplify = false, solarOffset = null) => {
     stars ??= starDirections(HYG_STARS);
-    const frame = getFrame(lat, lon, zone);
+    const frame = getFrame(lat, lon, zone, solarOffset);
     // Fit the furthest visible declination at the screen corners.
     const radius = Math.hypot(width, height) / (2 * Math.sqrt(1 + frame.cosLat));
     // Positions stay fixed while the Moon and twilight mask move.

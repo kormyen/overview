@@ -50,7 +50,7 @@ class SkyEvents {
     if (clock.currentYear < 1600 || clock.currentYear > 2400) return null;
     // Skip the expensive searches except near a new or full Moon.
     if (day ? Math.min(phase, 1 - phase) > 0.04 : Math.abs(phase - 0.5) > 0.04) return null;
-    const key = [clock.day, clock.zone, lat, lon, day].join("/");
+    const key = [clock.day, clock.zone, clock.solarOffset, lat, lon, day].join("/");
     if (this.key !== key) {
       const start = new Date(+clock.noon - DAY_MS);
       this.key = key;
@@ -81,7 +81,7 @@ class SkyEvents {
       t = clock.currentDayPercentage * 1440;
     const { day } = sunlightAt(band, t);
     const moonPhase = SunCalc.getMoonIllumination(clock.currentDate).phase;
-    const dayKey = [clock.day, clock.zone, lat, lon].join("/");
+    const dayKey = [clock.day, clock.zone, clock.solarOffset, lat, lon].join("/");
     if (this.dayKey !== dayKey) {
       this.moon = moonWindow(clock, lat, lon);
       this.dayKey = dayKey;

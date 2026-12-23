@@ -142,6 +142,20 @@ function dragSolarOffset(startOffset, deltaLon) {
   return startOffset + deltaLon * 4;
 }
 
+// Shortest signed correction from a continuous offset to the civil offset.
+function shortestOffsetDelta(from, to) {
+  let delta = to - from;
+  while (delta > 720) delta -= 1440;
+  while (delta < -720) delta += 1440;
+  return delta;
+}
+
+function settleOffset(from, to, elapsed, duration = 520) {
+  const t = Math.max(0, Math.min(1, elapsed / duration));
+  const eased = 1 - (1 - t) ** 3;
+  return from + shortestOffsetDelta(from, to) * eased;
+}
+
 const GLOBE_STYLE_DEFAULTS = {
   mask: 1.28,
   fade: 0.56,

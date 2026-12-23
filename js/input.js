@@ -98,6 +98,47 @@ function Input(view) {
   });
 
   let coast = null;
+  let settle = null;
+
+  function displayedOffset() {
+    if (settle) return view.globePreview?.solarOffset ?? settle.from;
+    if (view.globePreview?.solarOffset != null) return view.globePreview.solarOffset;
+    if (timeData.solarOffset != null) return timeData.solarOffset;
+    const zone = settings.zone.value || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return solarOffsetMinutes(timeData.currentDate || new Date(), zone);
+  }
+
+  function previewAt(lat, lon, zoom, solarOffset, extra = {}) {
+    return {lat, lon, zoom, solarOffset, ...extra};
+  }
+
+  function beginSettle(lat, lon, zoom, fromOffset) {
+    const zone = releaseTimezone(lat, wrapLongitude(lon), settings.zone.value, view.location?.lat, view.location?.lon);
+    const to = solarOffsetMinutes(timeData.currentDate || new Date(), zone);
+    const delta = shortestOffsetDelta(fromOffset, to);
+    if (reduced.matches || Math.abs(delta) < 0.02) {
+      settle = null;
+      commitGlobe(lat, lon);
+      return;
+    }
+    settle = {lat, lon, zoom, zone, from: fromOffset, to, delta, start: performance.now(), duration: 520};
+    view.globePreview = previewAt(lat, wrapLongitude(lon), zoom, fromOffset, {settling: true, zone});
+    view.refresh();
+  }
+
+  function stepSettle(timestamp) {
+    if (!settle) return;
+    const elapsed = timestamp - settle.start;
+    const offset = settleOffset(settle.from, settle.to, elapsed, settle.duration);
+    if (elapsed >= settle.duration) {
+      const finished = settle;
+      settle = null;
+      commitGlobe(finished.lat, finished.lon);
+      return;
+    }
+    view.globePreview = previewAt(settle.lat, wrapLongitude(settle.lon), settle.zoom, offset, {settling: true, zone: settle.zone});
+    view.refresh();
+  }
   function cancelCoast(settle) {
     if (!coast) return;
     const current = coast;
@@ -107,6 +148,11 @@ function Input(view) {
   }
 
   function stop() {
+    if (settle) {
+      const finished = settle;
+      settle = null;
+      commitGlobe(finished.lat, finished.lon);
+    }
     cancelCoast(true);
     hover = undefined;
     releasedGuide = undefined;
@@ -362,10 +408,8 @@ function Input(view) {
 
   function publishGlobe() {
     view.globeZoom = drag.zoom;
-    view.globePreview = {
-      lat: drag.lat, lon: drag.lon, zoom: drag.zoom,
-      zone: releaseTimezone(drag.lat, drag.lon, drag.originZone, drag.originLat, drag.originLon)
-    };
+    drag.solarOffset = dragSolarOffset(drag.startOffset, drag.totalDeltaLon);
+    view.globePreview = previewAt(drag.lat, drag.lon, drag.zoom, drag.solarOffset, {zone: drag.originZone});
     view.refresh();
   }
 
@@ -419,12 +463,18 @@ function Input(view) {
   }
 
   function liveGlobe() {
+    if (settle) return {
+      lat: settle.lat, lon: wrapLongitude(settle.lon), zoom: settle.zoom,
+      solarOffset: view.globePreview?.solarOffset ?? settle.from
+    };
     if (coast) return {
       lat: coast.lat, lon: wrapLongitude(coast.lon), zoom: coast.zoom,
-      originLat: coast.originLat, originLon: coast.originLon, originZone: coast.originZone
+      originLat: coast.originLat, originLon: coast.originLon, originZone: coast.originZone,
+      solarOffset: coast.solarOffset
     };
     if (view.globePreview) return {
-      lat: view.globePreview.lat, lon: view.globePreview.lon, zoom: view.globePreview.zoom
+      lat: view.globePreview.lat, lon: view.globePreview.lon, zoom: view.globePreview.zoom,
+      solarOffset: view.globePreview.solarOffset
     };
     return null;
   }
@@ -435,10 +485,11 @@ function Input(view) {
     const held = liveGlobe();
     if (coast) {
       coast = null;
-      view.globePreview = held ? {
-        lat: held.lat, lon: held.lon, zoom: held.zoom,
-        zone: releaseTimezone(held.lat, held.lon, held.originZone || settings.zone.value, held.originLat ?? held.lat, held.originLon ?? held.lon)
-      } : null;
+      view.globePreview = held ? previewAt(held.lat, held.lon, held.zoom, held.solarOffset) : null;
+    }
+    if (settle) {
+      settle = null;
+      view.globePreview = held ? previewAt(held.lat, held.lon, held.zoom, held.solarOffset) : null;
     }
     if (drag?.globe && event.pointerType !== "mouse") {
       pointers.set(event.pointerId, {x: event.clientX, y: event.clientY});
@@ -473,16 +524,15 @@ function Input(view) {
       pointers.set(event.pointerId, {x: event.clientX, y: event.clientY});
       drag.zoom = held?.zoom || view.globeZoom || 1;
       drag.totalDeltaLon = 0;
+      drag.startOffset = held?.solarOffset ?? displayedOffset();
+      drag.solarOffset = drag.startOffset;
       const zone = held?.originZone || settings.zone.value || Intl.DateTimeFormat().resolvedOptions().timeZone;
       drag.originLat = held?.originLat ?? drag.lat;
       drag.originLon = held?.originLon ?? drag.lon;
       drag.originZone = zone;
       anchorGlobe();
       view.globeZoom = drag.zoom;
-      view.globePreview = {
-        lat: drag.lat, lon: drag.lon, zoom: drag.zoom,
-        zone: releaseTimezone(drag.lat, drag.lon, drag.originZone, drag.originLat, drag.originLon)
-      };
+      view.globePreview = previewAt(drag.lat, drag.lon, drag.zoom, drag.solarOffset, {zone});
       setCursor("grabbing");
     } else if (held) commitGlobe(held.lat, held.lon);
     last = performance.now();
@@ -594,13 +644,13 @@ function Input(view) {
           originLon: drag.originLon,
           originZone: drag.originZone,
           zoom: drag.zoom,
-          last: performance.now()
+          last: performance.now(),
+          startOffset: drag.solarOffset,
+          solarOffset: drag.solarOffset,
+          coastStartLon: drag.startLon + drag.totalDeltaLon
         };
-        view.globePreview = {
-          lat: coast.lat, lon: wrapLongitude(coast.lon), zoom: coast.zoom,
-          zone: releaseTimezone(coast.lat, wrapLongitude(coast.lon), coast.originZone, coast.originLat, coast.originLon)
-        };
-      } else commitGlobe(drag.lat, drag.lon);
+        view.globePreview = previewAt(coast.lat, wrapLongitude(coast.lon), coast.zoom, coast.solarOffset);
+      } else beginSettle(drag.lat, drag.lon, drag.zoom, drag.solarOffset ?? displayedOffset());
     } else view.globePreview = null;
     pointers.clear();
     setCursor("");
@@ -655,21 +705,20 @@ function Input(view) {
     coast.lon = next.lon;
     coast.latVelocity = next.latVelocity;
     coast.lonVelocity = next.lonVelocity;
+    coast.solarOffset = dragSolarOffset(coast.startOffset, coast.lon - coast.coastStartLon);
     if (!next.moving) {
       const finished = coast;
       coast = null;
-      commitGlobe(finished.lat, wrapLongitude(finished.lon));
+      beginSettle(finished.lat, finished.lon, finished.zoom, finished.solarOffset);
       return;
     }
-    view.globePreview = {
-      lat: coast.lat, lon: wrapLongitude(coast.lon), zoom: coast.zoom,
-      zone: releaseTimezone(coast.lat, wrapLongitude(coast.lon), coast.originZone, coast.originLat, coast.originLon)
-    };
+    view.globePreview = previewAt(coast.lat, wrapLongitude(coast.lon), coast.zoom, coast.solarOffset);
     view.refresh();
   }
 
   this.advance = timestamp => {
     stepCoast(timestamp);
+    stepSettle(timestamp);
     // Read before the frame writes. Mobile viewport changes can settle over
     // multiple frames after rotation or browser toolbar changes.
     if (rulerBox) measureRuler();
@@ -730,7 +779,7 @@ function Input(view) {
     if (releasedGuide && timestamp - releasedGuide.released >= guideDuration) releasedGuide = undefined;
     const hovering = hover?.swipe && !reduced.matches && timestamp - hover.started < hoverDuration;
     if (!hovering && hover?.leaving) hover = undefined;
-    return !!jump || !!drag || !!speed || !!releasedGuide || !!controlsFade || !!hovering;
+    return !!jump || !!drag || !!speed || !!coast || !!settle || !!releasedGuide || !!controlsFade || !!hovering;
   };
 
   this.drawGuide = (c, marker) => {

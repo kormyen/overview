@@ -240,7 +240,7 @@ function DrawSky(shared, refresh) {
           py,
           dot,
           glow,
-          moving ? seconds : null, moving && quality.stars
+          moving ? seconds : null, moving && quality.stars, clock.solarOffset
         );
         cost.stars = performance.now() - start;
       }
