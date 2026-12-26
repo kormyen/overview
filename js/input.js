@@ -748,7 +748,7 @@ function Input(view) {
     timeData.travelRate = rate;
     // Jumps already use the speed of their easing curve. For direct input,
     // use elapsed time travel immediately, even within the first day.
-    if (mapMode && !timeData.jumping && !reduced.matches && !settings.isLowPerformance?.())
+    if (mapMode && !timeData.jumping && !reduced.matches && settings.quality !== "Low")
       timeData.spinBlur = speedBlur(rate, true);
     const fast = !!(jump || drag || speed) && Math.abs(rate) > 12000;
     // Keep the cloud optimisation independent of the visible trail.

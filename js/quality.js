@@ -13,12 +13,13 @@ class RenderQuality {
   retryDelay = 15000;
   interval = 1000 / 60;
 
-  constructor(automatic = true) {
-    this.automatic = automatic;
+  constructor(mode = "Automatic") {
+    this.mode = mode;
+    this.automatic = mode === "Automatic";
     this.reset();
   }
 
-  get light() { return this.level === 4; }
+  get light() { return this.mode === "Medium" || this.level === 4; }
 
   useLight(now) {
     // Retain the existing recovery steps for a gradual return to full motion.
@@ -145,7 +146,7 @@ class RenderQuality {
 
   // Carry the fractional interval forward on displays such as 75 Hz.
   skip(now, ambient, editing = false) {
-    if (this.paused || !ambient || (!editing && this.level < 4)) {
+    if (this.paused || !ambient || (!editing && !this.light)) {
       this.next = null;
       return false;
     }

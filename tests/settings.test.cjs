@@ -24,20 +24,25 @@ function load(timeZone = "Europe/London") {
   return {context, cache};
 }
 
-test("automatic quality hides both manual controls without losing their choices", () => {
-  const {context} = load();
-  const settings = new context.Settings();
-  settings.automaticQuality = {value: true};
-  settings.lowPerformance = {value: true, button: {}};
-  settings.constantAnimation = {value: false, button: {}};
-  for (const automatic of [true, false, true]) {
-    settings.automaticQuality.value = automatic;
-    settings.updateQualityControls();
-    assert.equal(settings.lowPerformance.button.hidden, automatic);
-    assert.equal(settings.constantAnimation.button.hidden, automatic);
-    assert.equal(settings.isLowPerformance(), !automatic);
-    assert.equal(settings.constantAnimation.value, false);
+test("quality defaults to Automatic and migrates saved animation settings", () => {
+  const {context, cache} = load();
+  const read = () => context.readQuality(context.localStorage);
+  assert.equal(read(), "Automatic");
+  cache.set("sky-automaticQuality", "false");
+  assert.equal(read(), "High");
+  cache.set("sky-lowPerformance", "true");
+  assert.equal(read(), "Low");
+  cache.set("sky-automaticQuality", "true");
+  assert.equal(read(), "Automatic");
+  cache.clear();
+  cache.set("sky-constantAnimation", "false");
+  assert.equal(read(), "Low");
+  for (const choice of ["Automatic", "High", "Medium", "Low"]) {
+    cache.set("sky-quality", choice);
+    assert.equal(read(), choice);
   }
+  cache.set("sky-quality", "unknown");
+  assert.equal(read(), "Low");
 });
 
 function field(value) {

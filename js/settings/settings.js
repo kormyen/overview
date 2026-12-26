@@ -9,6 +9,23 @@ function applyDeviceTimeZone(zone)
   return zone.value;
 }
 
+const qualityOptions = {
+  Automatic: "Adjusts animation to keep the clock responsive.",
+  High: "Simulates weather in full detail.",
+  Medium: "Uses simpler weather animations.",
+  Low: "Updates the sky without continuous animation."
+};
+
+function readQuality(storage) {
+  const choice = storage.getItem("sky-quality");
+  if (Object.hasOwn(qualityOptions, choice)) return choice;
+  const automatic = storage.getItem("sky-automaticQuality");
+  if (automatic === "true") return "Automatic";
+  if (storage.getItem("sky-lowPerformance") === "true" ||
+      storage.getItem("sky-constantAnimation") === "false") return "Low";
+  return automatic === "false" ? "High" : "Automatic";
+}
+
 function Settings()
 {
   this.container;
@@ -81,16 +98,26 @@ function Settings()
       box.setup(page, label, "sky-" + name, initial);
       this.settings.push(box);
     };
-    new ElementH2().setup(parent, "Quality");
-    option("automaticQuality", "Automatic Quality");
-    option("lowPerformance", "Low performance mode", false);
-    option("constantAnimation", "Constant animation");
-    // Keep manual choices from before the automatic switch was available.
-    if (localStorage.getItem(this.automaticQuality.id) === null &&
-        (this.lowPerformance.value || !this.constantAnimation.value))
-      this.automaticQuality.setValue(false);
-    this.automaticQuality.button.addEventListener("settingChecked", this.updateQualityControls);
-    this.updateQualityControls();
+    new ElementH2().setup(parent, "Display");
+    const quality = subpage("qualitySettings", "Quality");
+    this.showQualityPage = quality.show;
+    const current = document.createElement("span");
+    quality.link.append(current);
+    this.setQuality = choice => {
+      this.quality = choice;
+      current.textContent = choice;
+      for (const button of quality.page.children)
+        button.setAttribute("aria-pressed", String(button.value === choice));
+    };
+    for (const [choice, description] of Object.entries(qualityOptions)) {
+      const row = new ElementButton();
+      row.setup(quality.page, choice, () => this.setQuality(choice));
+      row.button.value = choice;
+      const detail = document.createElement("small");
+      detail.textContent = description;
+      row.button.append(detail);
+    }
+    this.setQuality(readQuality(localStorage));
 
     new ElementH2().setup(parent, "Data and tools");
     const weather = subpage("weatherLocation", "Weather and location", () => this.citySearch.clear());
@@ -336,18 +363,11 @@ function Settings()
     this.showWeatherPage(false);
     this.showCredits(false);
     this.showViewPage(false);
+    this.showQualityPage(false);
   }
-  this.isLowPerformance = function() { return !this.automaticQuality.value && this.lowPerformance.value; };
-
-  this.updateQualityControls = () => {
-    this.lowPerformance.button.hidden = this.constantAnimation.button.hidden = this.automaticQuality.value;
-  };
-
   this.showSettings = function()
   {
     if (!this.dialog.open) this.dialog.showModal();
-    
-    this.updateQualityControls();
   }
 
   this.saveSettings = function()
@@ -356,6 +376,7 @@ function Settings()
     {
       this.settings[i].save();      
     }
+    localStorage.setItem("sky-quality", this.quality);
     localStorage.setItem("settingZone", this.zone.value);
   }
 
@@ -376,7 +397,7 @@ function Settings()
         }
       }
     }
-    this.updateQualityControls();
+    this.setQuality("Automatic");
     writeViewMode("clock");
     overview.globeStyle = resetGlobeStyle(localStorage);
     overview.globeZoom = 1;

@@ -74,8 +74,7 @@ function DrawSky(shared, refresh) {
     if (weather.target) weather = new WeatherFade();
   };
 
-  this.animationEnabled = () => !reduced.matches && (settings.automaticQuality.value ||
-    (!settings.lowPerformance.value && settings.constantAnimation.value));
+  this.animationEnabled = () => !reduced.matches && settings.quality !== "Low";
 
   this.display = (c, x, y, clock, scene, series, degrees, quality, paused, lightweight = false, hdr) => {
     if (!lightweight && lightSky) {
@@ -299,11 +298,16 @@ function DrawSky(shared, refresh) {
           k = Math.max(0, Math.min(1, (v - 5) / 14)),
           alpha = 0.6 * k * k * (3 - 2 * k);
         if (!alpha || !Number.isFinite(d) || !(v > 0)) continue;
+        const x = 103 * Math.cos(u), y = 103 * Math.sin(u);
+        const angle = d * pi / 180, l = 5 + v * .63;
+        if (lightweight) lightSky.wind.push({
+          x, y, dx: -l * Math.sin(angle), dy: l * Math.cos(angle),
+          speed: .26 + .45 * k, phase: j * .37, alpha
+        });
         c.save();
-        c.translate(103 * Math.cos(u), 103 * Math.sin(u));
-        c.rotate((d * pi) / 180);
-        let l = 5 + v * 0.63,
-          ink = "#bde7de",
+        c.translate(x, y);
+        c.rotate(angle);
+        const ink = "#bde7de",
           phase = j * .381 + seconds * (.24 + .45 * k);
         c.globalAlpha = alpha;
         let g = c.createLinearGradient(0, -l, 0, l);

@@ -3,6 +3,7 @@
 // Keep the full-resolution clock and controls on top. Only composite the
 // changing sky at screen resolution, bounded on large and high-DPI screens.
 class LightSky {
+  wind = [];
   base = document.createElement("canvas");
   canvas = document.createElement("canvas");
 
@@ -12,6 +13,7 @@ class LightSky {
   }
 
   prepare(width, height, scale) {
+    this.wind.length = 0;
     const density = Math.min(scale, 1440 / Math.max(width, height));
     const w = Math.round(width * density), h = Math.round(height * density);
     for (const image of [this.base, this.canvas]) {
@@ -58,6 +60,23 @@ class LightSky {
     c.translate(this.cloudX, this.cloudY);
     clouds.draw(c, width + 10, height + 10);
     c.restore();
+    // Move a short highlight along each cached wind ribbon in its forecast direction.
+    if (this.wind.length) {
+      c.save();
+      c.strokeStyle = "#e0fff9";
+      c.lineWidth = 1.4;
+      c.lineCap = "round";
+      for (const {x, y, dx, dy, speed, phase, alpha} of this.wind) {
+        const f = (t * speed + phase) % 1;
+        const start = 1.6 * f - 1;
+        c.globalAlpha = alpha * Math.sin(Math.PI * f) ** 2;
+        c.beginPath();
+        c.moveTo(x + dx * start, y + dy * start);
+        c.lineTo(x + dx * (start + .4), y + dy * (start + .4));
+        c.stroke();
+      }
+      c.restore();
+    }
     if (!particles) return;
     // Two overlapping inward passes keep precipitation in its forecast
     // sector. Each pass fades out before its scale resets.

@@ -8,7 +8,7 @@ const RenderQuality = vm.runInNewContext(
 );
 
 test("manual quality skips startup probing and never reduces animation", () => {
-  const quality = new RenderQuality(false);
+  const quality = new RenderQuality("High");
   assert.equal(new StartupCheck().finished(0, quality), true);
   for (let now = 0; now < 30000; now += 80) {
     quality.record({clouds: 30}, 40);
@@ -19,6 +19,19 @@ test("manual quality skips startup probing and never reduces animation", () => {
   assert.equal(quality.effects.clouds, 0);
   assert.equal(quality.paused, false);
   assert.equal(quality.costs.clouds, undefined);
+});
+
+test("Medium limits ambient animation to 30 FPS and renders input immediately", () => {
+  const q = new RenderQuality("Medium");
+  assert.equal(q.light, true);
+  assert.equal(q.automatic, false);
+  assert.equal(q.skip(0, true), false);
+  assert.equal(q.skip(16, true), true);
+  assert.equal(q.skip(33, true), false);
+  assert.equal(q.skip(34, false), false);
+  for (let t = 0; t < 10000; t += 100) q.sample(t);
+  assert.equal(q.paused, false);
+  assert.equal(q.light, true);
 });
 
 function session() {

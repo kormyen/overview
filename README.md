@@ -39,7 +39,7 @@ Switch to **Clock** and try dragging the Sun around until it sets. Then go back 
 
 Overview opens in **Clock** and remembers your last view. Switch to **Map** and drag the north-up globe to explore daylight and twilight. Pinch or scroll to zoom. The time follows local time zones as you drag, using an offline one-degree grid. Check the time zone in Settings near coasts and borders.
 
-**Automatic Quality** is on by default in Settings. It reduces effects or pauses animation when frame rates drop and retries as performance improves. Turn it off to show **Low performance mode** and **Constant animation** and restore your manual choices. Existing manual overrides are preserved. Device motion preferences still apply.
+Choose **Settings → Quality** to change how the sky moves. **Automatic** adjusts effects to maintain the frame rate and restores them when performance improves. **High** runs the full simulation. **Medium** animates cached weather layers at up to 30 frames per second. **Low** shows a still image that updates with the time and forecast. The clock and controls stay interactive. Device motion preferences still apply.
 
 The sky follows the Sun’s height at the centre of the globe as you drag. Map keeps the UV reading without the coloured glow.
 

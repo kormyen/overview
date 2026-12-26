@@ -592,7 +592,16 @@ body:is(.dragging, .ruler-fading) :is(#settingsToggle, #viewModeSwitch) { displa
   background: rgba(255, 255, 255, 0.18);
 }
 
-#viewSettings button[aria-pressed=true]::after { content: "✓"; color: #9ed8cb; font-size: 18px; }
+[aria-controls="qualitySettings"] span { margin-left: auto; color: #c8d5e3; }
+#qualitySettings button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  padding-block: 12px;
+}
+#qualitySettings small { grid-column: 1; color: #c8d5e3; font-size: 13px; line-height: 1.35; }
+#qualitySettings button::after { grid-column: 2; grid-row: 1 / 3; }
+:is(#qualitySettings, #viewSettings) button[aria-pressed=true]::after { content: "✓"; color: #9ed8cb; font-size: 18px; }
 .settings-page:not([hidden]) { display: contents; }
 .clock-card header button { flex: 0 0 44px; }
 .panel-back:not([hidden]) { display: grid; place-items: center; padding: 0; }
@@ -601,7 +610,7 @@ body:is(.dragging, .ruler-fading) :is(#settingsToggle, #viewModeSwitch) { displa
 #settingsBack:not([hidden]) + #settingsTitle { font-size: 18px; }
 .overview-button[hidden] { display: none; }
 .settings-page > .overview-setting-h2:not(:first-child) { margin-top: 14px; }
-[aria-controls="weatherLocation"]::after, [aria-controls="dataSources"]::after, [aria-controls="viewSettings"]::after, #settingsTimeline::after, #debugToggle::after { content: "›"; font-size: 24px; }
+[aria-controls="qualitySettings"]::after, [aria-controls="weatherLocation"]::after, [aria-controls="dataSources"]::after, [aria-controls="viewSettings"]::after, #settingsTimeline::after, #debugToggle::after { content: "›"; font-size: 24px; }
 #dataSources:not([hidden]) { display: grid; gap: 12px; flex: none; padding-bottom: 16px; }
 #dataSources a { color: white; text-decoration: underline; }
 #debugPanel * { background: transparent; }

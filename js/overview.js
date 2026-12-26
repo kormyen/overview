@@ -21,7 +21,7 @@ function Overview() {
   const forecast = this.forecast = new SkyForecast();
   const events = new SkyEvents();
   const debug = this.debug = new SkyDebug(invalidate);
-  let quality = new RenderQuality(settings.automaticQuality.value);
+  let quality = new RenderQuality(settings.quality);
   const loading = document.getElementById("loading");
   let startup = new StartupCheck(), revealTimer;
   let ambient = false;
@@ -133,13 +133,13 @@ function Overview() {
     frame = null;
     if (document.hidden) return;
     const editing = state.mode === globals.MODE_SETTINGS;
-    const automatic = settings.automaticQuality.value;
-    if (automatic !== quality.automatic) {
+    if (settings.quality !== quality.mode) {
       const focused = quality.focused;
-      quality = new RenderQuality(automatic);
+      quality = new RenderQuality(settings.quality);
       quality.setFocused(focused, timestamp);
     }
-    const enabled = quality.automatic && sky.animationEnabled();
+    const motion = sky.animationEnabled();
+    const enabled = quality.automatic && motion;
     const probing = startup && enabled && quality.focused && !editing && !debug.active;
     if (probing && quality.light && quality.skip(timestamp, true)) {
       frame = requestAnimationFrame(draw);
@@ -148,7 +148,7 @@ function Overview() {
     if (startup && (!probing || startup.finished(timestamp, quality))) startup = null;
     if (editing || startup) quality.last = null;
     else if (enabled) quality.sample(timestamp, ambient, true);
-    else quality.reset();
+    else if (quality.automatic) quality.reset();
     if (!startup && quality.skip(timestamp, ambient, editing)) {
       frame = requestAnimationFrame(draw);
       return;
@@ -171,8 +171,8 @@ function Overview() {
     sky.globeZoom = mapMode ? (globePreview?.zoom || this.globeZoom || 1) : 1;
     sky.globeStyle = this.globeStyle;
     sky.dragging = mapMode && !!globePreview;
-    this.animationPaused = settings.isLowPerformance() || (quality.paused && enabled);
-    this.lightAnimation = enabled && quality.light && !this.animationPaused;
+    this.animationPaused = !motion || quality.paused;
+    this.lightAnimation = quality.light && !this.animationPaused;
     const cached = this.animationPaused || this.lightAnimation;
     const second = Math.floor(+clock.currentDate / 1000);
     const update = dirty || second !== lastSecond || clock.travelRate || clock.jumping || debug.minute !== lastMinute || (mapMode && !!globePreview);
