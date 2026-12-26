@@ -116,6 +116,21 @@ function mapPlayer(reduced = false) {
   return p;
 }
 
+test("panels block page zoom and allow single-finger scrolling", () => {
+  const {ctx} = player();
+  for (const id of ["timeline", "settingsDialog", "debugPanel"]) {
+    const panel = ctx.document.getElementById(id);
+    let prevented = 0;
+    const preventDefault = () => prevented++;
+    panel.ontouchstart({touches: [{}], preventDefault});
+    assert.equal(prevented, 0);
+    panel.ontouchstart({touches: [{}, {}], preventDefault});
+    assert.equal(prevented, 1);
+    panel.ongesturestart({preventDefault});
+    assert.equal(prevented, 2);
+  }
+});
+
 test("city search crosses the date line by the short route and only saves the destination", () => {
   const p = mapPlayer();
   const {settings, localStorage} = p.ctx;

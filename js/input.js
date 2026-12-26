@@ -243,11 +243,24 @@ function Input(view) {
     timeline.showModal();
     document.getElementById("timelineRows").scrollTop = 0;
   }
+  // Safari can keep the page zoom after a panel closes. Leave single-finger scrolling native.
+  for (const panel of [timeline, document.getElementById("settingsDialog"), document.getElementById("debugPanel")]) {
+    panel.addEventListener("gesturestart", event => event.preventDefault(), {passive: false});
+    panel.addEventListener("touchstart", event => {
+      if (event.touches.length > 1) event.preventDefault();
+    }, {passive: false});
+  }
   timelineToggle.onclick = openTimeline;
-  document.getElementById("settingsTimeline").onclick = event => {
+  const settingsTimeline = document.getElementById("settingsTimeline");
+  settingsTimeline.onclick = event => {
     event.stopPropagation();
     toggleSettings();
     openTimeline();
+  };
+  document.getElementById("timelineBack").onclick = () => {
+    timeline.close();
+    toggleSettings();
+    settingsTimeline.focus();
   };
   document.getElementById("closeTimeline").onclick = () => timeline.close();
 

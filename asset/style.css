@@ -86,17 +86,29 @@ html.sky-scroll::-webkit-scrollbar { display: none; }
 .overview-settings-container, #timelineRows {
   margin-right: calc(4px - var(--card-inset));
   padding-right: 16px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  color-scheme: dark;
+  margin-bottom: -16px;
 }
 .overview-settings-container {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 10px;
   background: transparent;
 }
+.clock-card, #debugPanel, .overview-settings-container, #timelineRows, #debugContent {
+  touch-action: pan-y;
+}
+.overview-settings-container, #timelineRows, #debugContent {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color-scheme: dark;
+  min-height: 0;
+  padding-block: 10px 16px;
+  scroll-padding-block: 10px 16px;
+  --panel-mask: linear-gradient(transparent, black 10px, black calc(100% - 16px), transparent);
+  -webkit-mask-image: var(--panel-mask);
+  mask-image: var(--panel-mask);
+}
+.clock-card { overflow: hidden; }
 .overview-settings-container * {
   font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", system-ui, sans-serif;
   background: transparent;
@@ -515,6 +527,8 @@ body:is(.dragging, .ruler-fading) #playback > button { opacity: 0; pointer-event
 
 #timeline *, .clock-card header, .clock-card header * { background: transparent; }
 .clock-card::backdrop {
+  /* Extend the overlay over the sky behind translucent browser bars. */
+  inset: calc(-1 * var(--sky-bleed, 0px)) 0;
   background: rgba(6, 10, 18, 0.38);
   backdrop-filter: blur(10px) saturate(120%);
   -webkit-backdrop-filter: blur(10px) saturate(120%);
@@ -546,17 +560,17 @@ body:is(.dragging, .ruler-fading) #playback > button { opacity: 0; pointer-event
 .clock-card header button, #timeline button { color: inherit; cursor: pointer; }
 .clock-card header button { width: 44px; height: 44px; font-size: 26px; border-radius: 50%; }
 #timeline p, #timeline time span { color: rgba(255, 255, 255, 0.62); }
-#timeline p { margin: 2px 0 15px; font-size: 11px; }
+#timeline p { margin: 2px 0 5px; font-size: 11px; }
 #timeline { --card-inset: clamp(10px, 10vw - 22px, 20px); }
 #timelineRows {
-  min-height: 0;
   max-height: 60dvh;
 }
 #timelineRows button {
   width: 100%;
   padding: 13px 2px;
   white-space: nowrap;
-  border-top: 1px solid #ffffff1c;
+  appearance: none;
+  border: 0;
   font-size: clamp(11px, 3.4vw, 15px);
   text-align: left;
 }
@@ -570,11 +584,16 @@ body:is(.dragging, .ruler-fading) #playback > button { opacity: 0; pointer-event
 
 body:is(.dragging, .ruler-fading) :is(#settingsToggle, #viewModeSwitch) { display: none; }
 
+#closeSettings:focus-visible, #closeTimeline:focus-visible {
+  outline: none;
+  background: rgba(255, 255, 255, 0.18);
+}
 .settings-page:not([hidden]) { display: contents; }
-#settingsDialog header button { flex: 0 0 44px; }
-#settingsTitle { flex: 1; font-size: 20px; }
+.clock-card header button { flex: 0 0 44px; }
+.panel-back:not([hidden]) { display: grid; place-items: center; padding: 0; }
+#settingsTitle, #timelineTitle { flex: 1; }
+#settingsTitle { font-size: 20px; }
 #settingsBack:not([hidden]) + #settingsTitle { font-size: 18px; }
-#settingsBack { margin-left: -12px; }
 .overview-button[hidden] { display: none; }
 [aria-controls="hdrSettings"]:disabled {
   justify-content: flex-start;
@@ -636,7 +655,13 @@ body:is(.dragging, .ruler-fading) :is(#settingsToggle, #viewModeSwitch) { displa
 #debugPanel #extremePreview { background: #ffffff12; }
 #debugPanel:has(#extremeButtons:not([hidden])) { width: min(320px, 94vw); }
 #debugPanel [hidden] { display: none; }
-#debugPanel { max-height: calc(100dvh - 84px - env(safe-area-inset-bottom)); overflow-y: auto; }
+#debugPanel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 84px - env(safe-area-inset-bottom));
+}
+#debugPanel > div { flex: none; }
+#debugContent { margin-bottom: -4px; }
 #debugPanel #eventButtons:not([hidden]) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

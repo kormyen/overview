@@ -93,7 +93,13 @@
   <script src="js/quality.js"></script>
   <script src="js/overview.js"></script>
   <dialog class="clock-card" id="settingsDialog" aria-labelledby="settingsTitle">
-    <header><button id="settingsBack" aria-label="Back to Settings" hidden>&lsaquo;</button><h2 id="settingsTitle">Settings</h2><button id="closeSettings" aria-label="Close settings" autofocus>×</button></header>
+    <header>
+      <button id="settingsBack" class="panel-back" aria-label="Back to Settings" hidden>
+        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4 7 10l6 6"/></svg>
+      </button>
+      <h2 id="settingsTitle">Settings</h2>
+      <button id="closeSettings" aria-label="Close settings" autofocus>×</button>
+    </header>
     <div class="overview-settings-container" id="settingsContainer">
       <div id="citySearch">
         <div class="overview-setting-label" id="locationSummary"></div>
@@ -122,22 +128,30 @@
       <button id="debugClouds" aria-pressed="false">Clouds</button>
       <button id="closeLabs" aria-label="Close Labs">×</button>
     </div>
-    <details id="performancePanel">
-      <summary id="renderStats">Performance</summary>
-      <canvas id="frameHistory" width="600" height="80" aria-label="Recent frames per second"></canvas>
-      <p id="effectTimes"></p>
-    </details>
-    <div id="eventButtons"></div>
-    <div id="extremeButtons" hidden></div>
-    <div id="stylePicker" hidden>
-      <button id="debugPrev" aria-label="Previous style">‹</button>
-      <output id="debugStyle" aria-live="polite"></output>
-      <button id="debugNext" aria-label="Next style">›</button>
-    </div>
-    <button id="extremePreview" hidden>Full preview</button>
+    <section id="debugContent">
+      <details id="performancePanel">
+        <summary id="renderStats">Performance</summary>
+        <canvas id="frameHistory" width="600" height="80" aria-label="Recent frames per second"></canvas>
+        <p id="effectTimes"></p>
+      </details>
+      <div id="eventButtons"></div>
+      <div id="extremeButtons" hidden></div>
+      <div id="stylePicker" hidden>
+        <button id="debugPrev" aria-label="Previous style">‹</button>
+        <output id="debugStyle" aria-live="polite"></output>
+        <button id="debugNext" aria-label="Next style">›</button>
+      </div>
+      <button id="extremePreview" hidden>Full preview</button>
+    </section>
   </section>
   <dialog class="clock-card" id="timeline" aria-labelledby="timelineTitle">
-    <header><h2 id="timelineTitle">Timeline</h2><button id="closeTimeline" aria-label="Close timeline" autofocus>×</button></header>
+    <header>
+      <button id="timelineBack" class="panel-back" aria-label="Back to Settings">
+        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4 7 10l6 6"/></svg>
+      </button>
+      <h2 id="timelineTitle">Timeline</h2>
+      <button id="closeTimeline" aria-label="Close timeline" autofocus>×</button>
+    </header>
     <p id="timelineLocation"></p>
     <div id="timelineRows"></div>
   </dialog>

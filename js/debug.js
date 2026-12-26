@@ -120,7 +120,7 @@ class SkyDebug {
     for (const button of this.extremes.children)
       button.setAttribute("aria-pressed", String(button.textContent === this.extreme));
     this.picker.hidden = this.category === "Events";
-    this.panel.scrollTop = 0;
+    document.getElementById("debugContent").scrollTop = 0;
     if (open && !this.picker.hidden) this.step(0);
     else this.refresh();
   }

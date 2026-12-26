@@ -38,6 +38,7 @@ function Overview() {
   }
   const theme = document.querySelector('meta[name="theme-color"]');
   let sample, nextTint = 0;
+  let dialogOpen = false;
 
   // Some mobile browsers tint both bars from a single page colour.
   function tintBrowser(now) {
@@ -57,6 +58,12 @@ function Overview() {
     const rgb = [0, 0, 0];
     for (let i = 0; i < pixels.length; i += 4) {
       for (let channel = 0; channel < 3; channel++) rgb[channel] += pixels[i + channel];
+    }
+    // Match the panel backdrop where the browser draws a solid bar.
+    if (dialogOpen) {
+      const alpha = matchMedia("(prefers-reduced-transparency: reduce)").matches ? .72 : .38;
+      for (const [i, shade] of [6, 10, 18].entries())
+        rgb[i] = rgb[i] * (1 - alpha) + shade * 64 * alpha;
     }
     const color = "#" + rgb.map(sum => Math.round(sum / 64).toString(16).padStart(2, "0")).join("");
     if (theme.content === color) return;
@@ -316,6 +323,13 @@ function Overview() {
     window.addEventListener("scroll", centreSky, {passive: true});
     window.addEventListener("pageshow", centreSky);
     document.addEventListener("close", centreSky, true);
+    const panels = document.querySelectorAll(".clock-card");
+    const panelTint = new MutationObserver(() => {
+      dialogOpen = document.querySelector(".clock-card[open]") !== null;
+      nextTint = 0;
+      tintBrowser(performance.now());
+    });
+    for (const panel of panels) panelTint.observe(panel, {attributes: true, attributeFilter: ["open"]});
     settings.container.addEventListener("input", invalidate);
     settings.container.addEventListener("change", invalidate);
     settings.container.addEventListener("click", invalidate);
