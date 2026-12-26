@@ -3,27 +3,27 @@
 // Equirectangular world map, 2 px per degree.
 const WORLD_MAP = {width: 720, height: 360};
 
-function wrapLongitude(lon) {
+function mapLongitude(lon) {
   const wrapped = ((Number(lon) + 180) % 360 + 360) % 360 - 180;
   return Math.round(wrapped * 1e10) / 1e10;
 }
 
-function clampLatitude(lat) {
+function mapLatitude(lat) {
   return Math.max(-90, Math.min(90, Number(lat)));
 }
 
 function projectMap(lat, lon, width = WORLD_MAP.width, height = WORLD_MAP.height) {
-  let wrapped = wrapLongitude(lon);
+  let wrapped = mapLongitude(lon);
   if (wrapped === -180 && Number(lon) > 0) wrapped = 180;
   const x = (wrapped + 180) / 360 * width;
-  const y = (90 - clampLatitude(lat)) / 180 * height;
+  const y = (90 - mapLatitude(lat)) / 180 * height;
   return {x, y};
 }
 
 function unprojectMap(x, y, width = WORLD_MAP.width, height = WORLD_MAP.height) {
   const raw = x / width * 360 - 180;
-  const lon = raw >= 180 ? 180 : wrapLongitude(raw);
-  const lat = clampLatitude(90 - y / height * 180);
+  const lon = raw >= 180 ? 180 : mapLongitude(raw);
+  const lat = mapLatitude(90 - y / height * 180);
   return {lat, lon};
 }
 
@@ -36,8 +36,8 @@ function formatMapLocation(lat, lon, zone) {
 
 function locationDraft(saved) {
   return {
-    lat: clampLatitude(saved.lat),
-    lon: wrapLongitude(saved.lon),
+    lat: mapLatitude(saved.lat),
+    lon: Number(saved.lon) === 180 ? 180 : mapLongitude(saved.lon),
     zone: saved.zone || "",
     name: saved.name || "",
     dirty: false
@@ -46,8 +46,8 @@ function locationDraft(saved) {
 
 function previewLocation(draft, lat, lon, extras = {}) {
   return {
-    lat: clampLatitude(lat),
-    lon: wrapLongitude(lon),
+    lat: mapLatitude(lat),
+    lon: Number(lon) === 180 ? 180 : mapLongitude(lon),
     zone: extras.zone != null ? extras.zone : draft.zone,
     name: extras.name != null ? extras.name : "",
     dirty: true
@@ -195,4 +195,3 @@ const WORLD_COAST_PATHS = [
   "M223.0 13.8L228.3 13.9L232.6 14.2L236.3 14.7L236.2 15.3L231.3 16.1L226.5 16.5L224.7 17.0L229.0 17.0L224.3 18.2L221.1 18.8L217.6 20.4L213.5 20.7L212.2 21.1L206.2 21.4L208.9 21.6L207.6 22.0L209.2 22.9L207.3 23.6L204.2 24.2L203.3 25.0L200.5 25.6L200.8 26.0L204.2 26.0L204.2 26.4L198.9 27.6L193.7 27.1L187.8 27.4L184.8 27.2L181.0 27.1L180.8 26.1L184.5 25.6L183.5 24.2L184.7 24.1L190.0 24.9L187.3 23.6L184.1 23.3L185.7 22.5L189.2 22.0L189.8 21.3L187.0 20.5L186.1 19.5L191.6 19.6L193.2 19.8L196.3 19.1L191.8 18.8L184.8 19.0L181.3 18.3L179.6 17.5L177.3 16.9L176.8 16.2L179.8 15.8L182.1 15.8L186.1 15.4L189.0 14.7L191.5 14.8L193.6 15.4L195.2 14.3L197.8 14.0L201.4 13.7L207.5 13.7L208.6 13.9L214.3 13.5L218.7 13.7L223.0 13.8Z",
   "M305.8 13.0L318.3 14.5L314.6 15.3L307.0 15.4L296.2 15.6L297.2 16.0L304.3 15.7L310.3 16.4L314.2 15.8L315.9 16.5L313.7 17.7L318.8 17.0L328.5 16.2L334.5 16.6L335.6 17.4L327.4 18.8L326.3 19.3L319.9 19.6L324.5 19.7L322.2 21.2L320.6 22.5L320.7 24.7L323.1 26.0L319.9 26.1L316.6 26.7L320.3 27.8L320.8 29.5L318.7 29.7L321.3 31.4L316.8 31.6L319.1 32.4L318.5 33.1L315.7 33.4L312.9 33.4L315.4 34.7L315.4 35.6L311.4 34.8L310.4 35.3L313.1 35.8L315.7 37.1L316.5 38.7L312.9 39.1L311.4 38.3L308.9 37.1L309.6 38.5L307.3 39.5L312.5 39.6L315.3 39.7L309.9 41.5L304.5 43.1L298.7 43.7L296.4 43.8L294.4 44.5L291.6 46.6L287.3 48.0L285.9 48.1L283.2 48.6L280.4 49.1L278.7 50.3L278.6 51.7L277.6 53.0L274.4 54.6L275.2 56.2L274.3 57.9L273.2 59.8L270.4 59.9L267.5 58.3L263.5 58.3L261.5 57.2L260.2 55.2L256.7 52.7L255.7 51.4L255.4 49.6L252.7 47.8L253.4 46.3L252.1 45.6L254.0 43.3L257.0 42.5L257.8 41.7L258.3 40.1L256.0 40.9L254.9 41.1L253.1 41.4L250.6 40.8L250.5 39.4L251.3 38.4L253.1 38.3L257.2 38.9L253.8 37.6L252.0 36.9L250.0 37.2L248.3 36.7L250.6 34.8L249.3 34.1L247.8 32.7L245.4 30.6L242.8 29.8L242.8 29.0L237.5 27.8L233.2 27.6L227.9 27.7L223.0 27.9L220.7 27.2L217.2 26.0L222.4 25.4L226.5 25.2L217.9 24.7L213.4 23.9L213.7 23.1L221.3 22.2L228.6 21.2L229.4 20.5L224.0 19.8L225.7 19.0L232.6 17.6L235.5 17.4L234.7 16.5L239.4 15.9L245.6 15.6L251.7 15.6L253.9 16.2L259.2 15.1L264.0 15.9L266.8 16.0L271.0 16.7L266.2 15.6L266.5 14.7L273.2 13.5L280.2 13.6L282.8 12.9L289.8 12.7L305.8 13.0Z",
 ];
-

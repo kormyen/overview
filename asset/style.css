@@ -622,7 +622,7 @@ body.eclipse-fade :is(#travel, #exitPreview, #settingsToggle[aria-expanded=false
   border: 0;
 }
 .map-card {
-  width: min(920px, 94vw);
+  width: min(920px, 94vw, max(280px, 184dvh - 340px));
   max-height: 92dvh;
   padding: 14px;
   gap: 10px;
@@ -637,7 +637,7 @@ body.eclipse-fade :is(#travel, #exitPreview, #settingsToggle[aria-expanded=false
   align-items: center;
   gap: 8px;
 }
-.map-card, .map-toolbar, .map-search, #locationResults {
+.map-toolbar, .map-search {
   overflow: visible;
 }
 .map-search {
@@ -654,7 +654,7 @@ body.eclipse-fade :is(#travel, #exitPreview, #settingsToggle[aria-expanded=false
   padding: 0 16px;
   color: rgba(255, 255, 255, 0.92);
   background: rgba(255, 255, 255, 0.08);
-  font-size: 15px;
+  font-size: 16px;
 }
 .map-search input::placeholder { color: rgba(255, 255, 255, 0.62); }
 #locationResults[hidden] { display: none; }
@@ -664,7 +664,10 @@ body.eclipse-fade :is(#travel, #exitPreview, #settingsToggle[aria-expanded=false
   right: 0;
   top: calc(100% + 6px);
   z-index: 3;
+  max-height: min(40dvh, 300px);
+  overflow-y: auto;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   padding: 6px;
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -674,7 +677,10 @@ body.eclipse-fade :is(#travel, #exitPreview, #settingsToggle[aria-expanded=false
   -webkit-backdrop-filter: blur(18px) saturate(135%);
 }
 #locationResults button {
-  overflow: visible;
+  width: 100%;
+  height: auto;
+  font-size: 14px;
+  overflow-wrap: anywhere;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 10px;
   padding: 10px 12px;
@@ -682,7 +688,7 @@ body.eclipse-fade :is(#travel, #exitPreview, #settingsToggle[aria-expanded=false
   color: rgba(255, 255, 255, 0.92);
   background: rgba(255, 255, 255, 0.08);
   cursor: pointer;
-  white-space: nowrap;
+  white-space: normal;
 }
 #locationResults button:hover { background: rgba(255, 255, 255, 0.12); }
 #locationGeolocate, #closeLocation {
@@ -709,9 +715,11 @@ body.eclipse-fade :is(#travel, #exitPreview, #settingsToggle[aria-expanded=false
 }
 #locationMap {
   position: relative;
-  flex: 1;
-  min-height: 220px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  flex: none;
+  aspect-ratio: 2;
+  width: 100%;
+  box-sizing: border-box;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
   border-radius: 16px;
   overflow: hidden;
   background: rgba(8, 12, 22, 0.28);
@@ -740,7 +748,7 @@ body.eclipse-fade :is(#travel, #exitPreview, #settingsToggle[aria-expanded=false
   position: absolute;
   width: 16px;
   height: 16px;
-  margin: -8px 0 0 -8px;
+  transform: translate(-50%, -50%);
   border: 2px solid white;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.18);
@@ -756,7 +764,8 @@ body.eclipse-fade :is(#travel, #exitPreview, #settingsToggle[aria-expanded=false
   color: rgba(255, 255, 255, 0.92);
   background: rgba(18, 24, 38, 0.72);
   font-size: 12px;
-  white-space: nowrap;
+  max-width: calc(50% - 40px);
+  overflow-wrap: anywhere;
   pointer-events: none;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -816,7 +825,7 @@ body.eclipse-fade :is(#travel, #exitPreview, #settingsToggle[aria-expanded=false
   }
 }
 @media (max-width: 560px) {
-  .map-card { width: min(100vw - 16px, 94vw); padding: 10px; }
+  .map-card { padding: 10px; }
   .map-footer { flex-wrap: wrap; }
   .map-footer p { flex: 1 0 100%; }
   #locationTooltip { font-size: 11px; }

@@ -16,7 +16,7 @@ class LocationPicker {
     this.draft = null;
     this.searchTimer = 0;
     this.searchAbort = null;
-    this.dragging = false;
+    this.pointer = null;
 
     this.svg.innerHTML = WORLD_COAST_PATHS.map(d => `<path d="${d}"/>`).join("");
     document.getElementById("locationGeolocate").onclick = () => this.locate();
@@ -28,11 +28,15 @@ class LocationPicker {
       this.cancel();
     });
     this.dialog.addEventListener("click", event => {
-      if (event.target === this.dialog) this.cancel();
+      if (event.target !== this.dialog) return;
+      const box = this.dialog.getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right ||
+          event.clientY < box.top || event.clientY > box.bottom) this.cancel();
     });
     this.search.addEventListener("input", () => this.queueSearch());
     this.search.addEventListener("keydown", event => {
       if (event.key === "Escape") {
+        event.preventDefault();
         event.stopPropagation();
         if (!this.results.hidden) this.hideResults();
         else this.cancel();
@@ -54,25 +58,30 @@ class LocationPicker {
   }
 
   open() {
+    this.clearPending();
     this.saved = this.currentSaved();
     this.draft = locationDraft(this.saved);
     this.search.value = "";
-    this.hideResults();
-    this.setStatus("");
     this.render();
     if (!this.dialog.open) this.dialog.showModal();
     this.search.focus({preventScroll: true});
   }
 
   cancel() {
+    this.clearPending();
     this.draft = cancelLocation(this.saved || this.currentSaved());
-    this.hideResults();
-    this.setStatus("");
+    this.pointer = null;
     if (this.dialog.open) this.dialog.close();
   }
 
   confirm() {
+    if (!this.draft.dirty) return this.cancel();
+    this.clearPending();
     const next = confirmLocation(this.draft);
+    if (this.settings.geolocation.value) {
+      this.settings.geolocation.setValue(false);
+      this.settings.geolocation.save();
+    }
     const moved = next.lat !== Number(this.settings.latitude.value) ||
       next.lon !== Number(this.settings.longitude.value);
     this.settings.latitude.setValue(next.lat);
@@ -86,54 +95,64 @@ class LocationPicker {
     this.settings.applyZone(next.zone);
     this.settings.refreshLocationRow();
     this.settings.container.dispatchEvent(new Event("change", {bubbles: true}));
-    this.hideResults();
+    this.pointer = null;
     if (this.dialog.open) this.dialog.close();
   }
 
+  clearPending() {
+    clearTimeout(this.searchTimer);
+    this.searchAbort?.abort();
+    this.searchAbort = null;
+    this.locationRequest = null;
+    this.hideResults();
+    this.setStatus("");
+  }
+
   locate() {
+    this.clearPending();
+    const request = this.locationRequest = {};
     this.setStatus("Finding your location…");
     if (!navigator.geolocation) {
       this.setStatus("Location is not available on this device.");
       return;
     }
     navigator.geolocation.getCurrentPosition(({coords}) => {
-      if (!this.dialog.open) return;
+      if (this.locationRequest !== request) return;
       const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || this.draft.zone;
+      this.search.value = "";
       this.draft = previewLocation(this.draft, coords.latitude, coords.longitude, {zone, name: ""});
       this.setStatus("");
       this.render();
     }, () => {
+      if (this.locationRequest !== request) return;
       this.setStatus("Location permission denied. The previous pin is unchanged.");
     });
   }
 
   queueSearch() {
-    clearTimeout(this.searchTimer);
+    this.clearPending();
     const query = this.search.value.trim();
-    if (query.length < 2) {
-      this.hideResults();
-      this.setStatus("");
-      return;
-    }
+    if (query.length < 2) return;
     this.searchTimer = setTimeout(() => this.searchCities(query), 280);
   }
 
   async searchCities(query) {
-    this.searchAbort?.abort();
     this.searchAbort = new AbortController();
+    const {signal} = this.searchAbort;
     this.setStatus("Searching…");
     try {
       const url = "https://geocoding-api.open-meteo.com/v1/search?" + new URLSearchParams({
         name: query, count: "5"
       });
-      const response = await fetch(url, {signal: this.searchAbort.signal, credentials: "omit"});
+      const response = await fetch(url, {signal, credentials: "omit"});
       if (!response.ok) throw new Error(String(response.status));
       const payload = await response.json();
+      if (signal.aborted) return;
       const results = Array.isArray(payload.results) ? payload.results : [];
       this.showResults(results);
       this.setStatus(results.length ? "" : "No cities found.");
     } catch (error) {
-      if (error.name === "AbortError") return;
+      if (signal.aborted || error.name === "AbortError") return;
       this.hideResults();
       this.setStatus("Search failed. Try again.");
     }
@@ -172,19 +191,21 @@ class LocationPicker {
   }
 
   pointerDown(event) {
-    if (event.button) return;
+    if (event.button || this.pointer != null) return;
+    this.clearPending();
+    this.search.value = "";
     this.map.setPointerCapture(event.pointerId);
-    this.dragging = true;
+    this.pointer = event.pointerId;
     this.pick(event);
   }
 
   pointerMove(event) {
-    if (this.dragging) this.pick(event);
+    if (this.pointer === event.pointerId) this.pick(event);
   }
 
   pointerUp(event) {
-    if (!this.dragging) return;
-    this.dragging = false;
+    if (this.pointer !== event.pointerId) return;
+    this.pointer = null;
     if (this.map.hasPointerCapture?.(event.pointerId))
       this.map.releasePointerCapture(event.pointerId);
   }
@@ -205,15 +226,15 @@ class LocationPicker {
   render() {
     const {lat, lon, zone} = this.draft;
     const point = projectMap(lat, lon);
-    const left = Math.max(5, Math.min(95, point.x / WORLD_MAP.width * 100));
-    const top = Math.max(4, Math.min(96, point.y / WORLD_MAP.height * 100));
+    const left = point.x / WORLD_MAP.width * 100;
+    const top = point.y / WORLD_MAP.height * 100;
     this.pin.style.left = left + "%";
     this.pin.style.top = top + "%";
     this.guide.style.top = top + "%";
     this.tooltip.textContent = formatMapLocation(lat, lon, zone);
-    this.tooltip.classList.toggle("flip-x", left > 55);
+    this.tooltip.classList.toggle("flip-x", left > 50);
     this.tooltip.classList.toggle("flip-y", top < 18);
     this.tooltip.style.left = left + "%";
-    this.tooltip.style.top = top + "%";
+    this.tooltip.style.top = Math.min(80, top) + "%";
   }
 }

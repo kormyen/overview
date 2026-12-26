@@ -8,22 +8,22 @@ function load() {
   const context = vm.createContext({});
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/settings/worldmap.js"), "utf8"), context);
   vm.runInContext(
-    "Object.assign(this, {WORLD_MAP, WORLD_COAST_PATHS, wrapLongitude, clampLatitude, projectMap, unprojectMap, formatMapLocation, locationDraft, previewLocation, confirmLocation, cancelLocation})",
+    "Object.assign(this, {WORLD_MAP, WORLD_COAST_PATHS, mapLongitude, mapLatitude, projectMap, unprojectMap, formatMapLocation, locationDraft, previewLocation, confirmLocation, cancelLocation})",
     context
   );
   return context;
 }
 
 test("longitude wraps cleanly into [-180, 180] and latitude clamps to the poles", () => {
-  const {wrapLongitude, clampLatitude} = load();
-  assert.equal(wrapLongitude(180), -180);
-  assert.equal(wrapLongitude(-180), -180);
-  assert.equal(wrapLongitude(190), -170);
-  assert.equal(wrapLongitude(-190), 170);
-  assert.equal(wrapLongitude(540), -180);
-  assert.equal(clampLatitude(95), 90);
-  assert.equal(clampLatitude(-120), -90);
-  assert.equal(clampLatitude(-36.85), -36.85);
+  const {mapLongitude, mapLatitude} = load();
+  assert.equal(mapLongitude(180), -180);
+  assert.equal(mapLongitude(-180), -180);
+  assert.equal(mapLongitude(190), -170);
+  assert.equal(mapLongitude(-190), 170);
+  assert.equal(mapLongitude(540), -180);
+  assert.equal(mapLatitude(95), 90);
+  assert.equal(mapLatitude(-120), -90);
+  assert.equal(mapLatitude(-36.85), -36.85);
 });
 
 test("equirectangular projection maps Auckland and the map corners", () => {
@@ -75,6 +75,64 @@ test("preview stays local until confirm, and cancel restores the saved pin", () 
   assert.equal(dragged.lon, -170);
   assert.equal(dragged.zone, "Europe/London");
   assert.equal(dragged.name, "");
+  const east = previewLocation(draft, 0, 180);
+  assert.equal(locationDraft(confirmLocation(east)).lon, 180);
+});
+
+function pickerFixture() {
+  const ctx = load();
+  const pending = [];
+  const stored = new Map();
+  const field = (name, value) => ({
+    value,
+    setValue(next) { this.value = next; },
+    save() { stored.set(name, this.value); }
+  });
+  Object.assign(ctx, {
+    Event, AbortController, URLSearchParams, clearTimeout,
+    navigator: {geolocation: {getCurrentPosition(success) { pending.push(success); }}}
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/settings/locationpicker.js"), "utf8"), ctx);
+  const picker = vm.runInContext("Object.create(LocationPicker.prototype)", ctx);
+  Object.assign(picker, {
+    settings: {
+      latitude: field("lat", -36.85), longitude: field("lon", 174.76),
+      geolocation: field("gps", true), chartDatum: field("datum", "1.94"),
+      zone: {value: "Pacific/Auckland"}, applyZone(zone) { stored.set("zone", zone); },
+      refreshLocationRow() {}, container: new EventTarget()
+    },
+    search: {focus() {}}, results: {replaceChildren() {}}, status: {},
+    dialog: {showModal() { this.open = true; }, close() { this.open = false; }},
+    render() {}
+  });
+  picker.open();
+  return {picker, pending, stored, ctx};
+}
+
+test("reopening the picker ignores late GPS and search results from a cancelled visit", async () => {
+  const {picker, pending, stored, ctx} = pickerFixture();
+  let resolve;
+  ctx.fetch = () => new Promise(done => resolve = done);
+  const search = picker.searchCities("London");
+  picker.locate();
+  picker.cancel();
+  picker.open();
+  pending[0]({coords: {latitude: 12, longitude: 14}});
+  resolve({ok: true, json: async () => ({results: []})});
+  await search;
+  assert.equal(picker.status.textContent, "");
+  assert.equal(picker.draft.lat, -36.85);
+  assert.equal(picker.draft.dirty, false);
+  assert.equal(stored.size, 0);
+});
+
+test("a confirmed city replaces automatic GPS and clears the old port offset", () => {
+  const {picker, stored, ctx} = pickerFixture();
+  picker.draft = ctx.previewLocation(picker.draft, 51.5, -0.12, {zone: "Europe/London"});
+  picker.confirm();
+  assert.deepEqual(Object.fromEntries(stored), {
+    gps: false, lat: 51.5, lon: -0.12, datum: "", zone: "Europe/London"
+  });
 });
 
 test("coastline paths come from Natural Earth and stay inside the map", () => {

@@ -26,6 +26,21 @@ function Settings()
   this.colorDark = '#1B2022';
   this.colorAscent = '#EE4B2B';
 
+  // Geocoders and the globe can return valid aliases and fixed-offset zones
+  // that Intl.supportedValuesOf omits. Restore those options on reload too.
+  this.selectZone = function(name)
+  {
+    if (name && !Array.from(this.zone.options).some(option => option.value === name)) {
+      try {
+        new Intl.DateTimeFormat("en", {timeZone: name});
+      } catch {
+        name = "";
+      }
+      if (name) this.zone.add(new Option(name.replaceAll("_", " "), name));
+    }
+    this.zone.value = name || "";
+  }
+
   this.setup = function(container)
   {
     this.container = container;
@@ -123,7 +138,7 @@ function Settings()
       this.zone.add(new Option(name.replaceAll("_", " "), name));
     }
     const defaultCity = Number(this.latitude.value) === AUCKLAND.lat && Number(this.longitude.value) === AUCKLAND.lon;
-    this.zone.value = localStorage.getItem("settingZone") ?? (defaultCity ? AUCKLAND.zone : "");
+    this.selectZone(localStorage.getItem("settingZone") ?? (defaultCity ? AUCKLAND.zone : ""));
     zone.append(this.zone);
     weatherPage.append(zone);
     this.zone.addEventListener("change", () => this.refreshLocationRow());
@@ -243,9 +258,7 @@ function Settings()
 
   this.applyZone = function(zone)
   {
-    if (zone && ![...this.zone.options].some(option => option.value === zone))
-      this.zone.add(new Option(zone.replaceAll("_", " "), zone));
-    this.zone.value = zone || "";
+    this.selectZone(zone);
     localStorage.setItem("settingZone", this.zone.value);
   }
 
@@ -290,15 +303,19 @@ function Settings()
     }
   }
 
+  let locationRequest = 0;
   this.requestBrowserGeolocation = function()
   {
+    const request = ++locationRequest;
+    const active = () => request === locationRequest && this.geolocation.value;
     const failed = () => {
+      if (!active()) return;
       this.geolocation.setValue(false);
       this.geolocation.save();
     };
     if (!navigator.geolocation) return failed();
     navigator.geolocation.getCurrentPosition(({coords}) => {
-      if (!this.geolocation.value) return;
+      if (!active()) return;
       this.chartDatum.setValue("");
       this.chartDatum.save();
       this.latitude.setValue(coords.latitude);
@@ -306,7 +323,9 @@ function Settings()
       this.latitude.save();
       this.longitude.save();
       applyDeviceTimeZone(this.zone);
-      this.refreshLocationRow();
+      this.refreshLocationRow?.();
+      // A permission prompt may finish after Settings closes.
+      this.container?.dispatchEvent(new Event("input", {bubbles: true}));
     }, failed);
   }
 
