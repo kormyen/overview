@@ -77,7 +77,7 @@ function DrawSky(shared, refresh) {
   this.animationEnabled = () => !reduced.matches && (settings.automaticQuality.value ||
     (!settings.lowPerformance.value && settings.constantAnimation.value));
 
-  this.display = (c, x, y, clock, scene, series, degrees, quality, paused, lightweight = false) => {
+  this.display = (c, x, y, clock, scene, series, degrees, quality, paused, lightweight = false, hdr) => {
     if (!lightweight && lightSky) {
       lightSky.canvas.remove();
       lightSky = particles = null;
@@ -284,7 +284,7 @@ function DrawSky(shared, refresh) {
           moon.y,
           dot,
           glow,
-          moving ? seconds : null, simplifyStars, mapMode
+          moving ? seconds : null, simplifyStars, mapMode, hdr
         );
         cost.stars = performance.now() - start;
       }
@@ -373,7 +373,7 @@ function DrawSky(shared, refresh) {
       c.arc(0, 0, radius, -pi / 2, pi / 2);
       const terminator = 1 - 2 * sun.fraction;
       c.ellipse(0, 0, Math.abs(terminator) * radius, radius, 0, pi / 2, 1.5 * pi, terminator > 0);
-      c.fillStyle = "#d2dfef";
+      c.fillStyle = "#fbfcff";
       c.fill();
       c.restore();
     }
@@ -527,6 +527,8 @@ function DrawSky(shared, refresh) {
       c.rotate(a(t));
       c.translate(trackRadius, 0);
       c.rotate(-a(t));
+      // Cover the sky while the two discs crossfade.
+      if (sunWeight > 0 && sunWeight < 1 && !shadow) dot(0, 0, discRadius, "#fbfcff");
       if (shadow && kind === "blood") {
         drawMoon();
         c.rotate(-.42);
@@ -613,7 +615,7 @@ function DrawSky(shared, refresh) {
         c.arc(0, 0, discRadius, pi / 2, 1.5 * pi);
         for (let y = -discRadius; y <= discRadius; y += 0.2)
           c.lineTo(-phaseCos * Math.sqrt(Math.max(0, discRadius ** 2 - y * y)), y);
-        c.fillStyle = "#d2dfef";
+        c.fillStyle = "#fbfcff";
         c.fill();
         c.restore();
       }
@@ -711,6 +713,19 @@ function DrawSky(shared, refresh) {
       clouds.update(x * 2, y * 2, scene.cloudLayers || layers, rotation, scene.cloudStyle,
         scene.debug, a(t), sunlight, instant, scene.cloudStart, scene.cloudFraction, moving,
         Math.abs(clock.spinBlur) > .2 || clock.fastTravel, clock.travelRate, quality.clouds);
+      if (hdr) {
+        hdr.lightSky = lightweight ? lightSky : null;
+        const fade = hdrDaylight(dist);
+        hdr.marker = {x: px, y: py, radius: markerRadius, kind, daylight: fade.day};
+        const visibleSun = sunBloom * (1 - blackout) * (1 - (weather.tint[4] || 0));
+        hdr.sunlight = {
+          edgeX: SKY_TRACK_RADIUS * Math.cos(a(edge)), edgeY: SKY_TRACK_RADIUS * Math.sin(a(edge)),
+          day: light * fade.day * visibleSun, twilight: tw * visibleSun,
+          uv: uvGlow * fade.uv * visibleSun,
+          clouds: clouds.texture(), intensity: (clouds.sunResponse || 0) * fade.day * visibleSun,
+          rose: sunlight.rose
+        };
+      }
       if (!lightweight) clouds.draw(c, width, height);
       cost.clouds = performance.now() - cloudStart;
     }
@@ -736,9 +751,9 @@ function DrawSky(shared, refresh) {
       snowing = !!snow.length;
       weather.draw(c, -width / 2, -height / 2, width, height, 1 - blackout);
       cost.weather = visible ? Math.max(0, setupCost + performance.now() - paintStart - cost.rain - cost.snow) : 0;
-      drawRainbows(c, width, height, a, scene, clock.currentDate, blackout, moving ? seconds : null, glow, dot);
+      drawRainbows(c, width, height, a, scene, clock.currentDate, blackout, moving ? seconds : null, glow, dot, hdr);
       const flights = meteors.update(now, kind === "meteors", instant, moving, travelling);
-      if (flights.length && !blackout) meteors.draw(c, flights, width, height, rotation, glow, dot);
+      if (flights.length && !blackout) meteors.draw(c, flights, width, height, rotation, glow, dot, hdr);
     }
     if (hasGlobe) {
       globe.display(c, clock.currentDate, globeLat, globeLon, false, globeZoom, this.globeStyle);

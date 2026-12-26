@@ -53,7 +53,9 @@ class LightSky {
     c.fillRect(-width / 2, -height / 2, width, height);
     c.restore();
     c.save();
-    c.translate(4 * Math.sin(t * .32), 3 * Math.cos(t * .23));
+    this.cloudX = 4 * Math.sin(t * .32);
+    this.cloudY = 3 * Math.cos(t * .23);
+    c.translate(this.cloudX, this.cloudY);
     clouds.draw(c, width + 10, height + 10);
     c.restore();
     if (!particles) return;

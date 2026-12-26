@@ -215,6 +215,7 @@ function CloudLayer(art) {
   this.draw = (ctx, width, height) => {
     if (current) ctx.drawImage(current, -width / 2, -height / 2, width, height);
   };
+  this.texture = () => current;
   let current, lightKey, fade = new WeatherFade(420, true);
   let endpoints = new Map();
   let previousDetail, painter = new CloudPainter();
@@ -233,10 +234,11 @@ function CloudLayer(art) {
   }
 
   // Reuse the unlit texture during playback. Source-atop keeps the gaps clear.
-  function illuminate(angle, {intensity, rose, uvGlow = 0, moon = 0, sunPosition, moonPosition}, style) {
+  const illuminate = (angle, {intensity, rose, uvGlow = 0, moon = 0, sunPosition, moonPosition}, style) => {
     const strength = {gold: .32, silver: .38, broken: .85, veil: .72, cells: .94, mist: .65,
       sunset: .95, front: 0}[style] ?? .72;
-    const alpha = intensity * (strength + (1 - strength) * rose);
+    this.sunResponse = strength + (1 - strength) * rose;
+    const alpha = intensity * this.sunResponse;
     const size = Math.min(current.width, current.height) / SKY_SIZE;
     const x = current.width / 2 + size * (sunPosition?.x ?? skyTrackRadius() * Math.cos(angle));
     const y = current.height / 2 + size * (sunPosition?.y ?? skyTrackRadius() * Math.sin(angle));
@@ -271,7 +273,7 @@ function CloudLayer(art) {
       ctx.fillRect(0, 0, current.width, current.height);
       ctx.restore();
     }
-  }
+  };
   function addSunlight(ctx, x, y, angle, size, alpha, rose, uvGlow) {
     const glow = ctx.createRadialGradient(x, y, 0, x, y, (345 + rose * 300) * size);
     // Cream highlights stay near the Sun. Only low sunlight colours the outer clouds pink.

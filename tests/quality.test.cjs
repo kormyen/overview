@@ -12,9 +12,11 @@ test("manual quality skips startup probing and never reduces animation", () => {
   assert.equal(new StartupCheck().finished(0, quality), true);
   for (let now = 0; now < 30000; now += 80) {
     quality.record({clouds: 30}, 40);
-    quality.sample(now);
+    quality.sample(now, true, true);
+    assert.equal(quality.skip(now, true), false);
   }
   assert.equal(quality.level, 0);
+  assert.equal(quality.effects.clouds, 0);
   assert.equal(quality.paused, false);
   assert.equal(quality.costs.clouds, undefined);
 });

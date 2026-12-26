@@ -73,7 +73,7 @@ function Settings()
       };
       link.setup(parent, label, () => show(true));
       link.button.setAttribute("aria-controls", id);
-      return {page, show};
+      return {page, show, link: link.button};
     };
 
     const option = (name, label, initial = true, page = parent) => {
@@ -91,6 +91,32 @@ function Settings()
       this.automaticQuality.setValue(false);
     this.automaticQuality.button.addEventListener("settingChecked", this.updateQualityControls);
     this.updateQualityControls();
+
+    const hdr = subpage("hdrSettings", "HDR");
+    const hdrTitle = hdr.link.firstChild;
+    const hdrSwitch = document.createElement("span");
+    hdrSwitch.className = "overview-switch";
+    hdrSwitch.setAttribute("aria-hidden", "true");
+    const slider = document.createElement("span");
+    slider.className = "overview-slider";
+    hdrSwitch.append(slider);
+    hdr.link.append(hdrSwitch);
+    this.setHdrAvailable = available => {
+      if (available && !this.hdr) this.setupHdr(hdr.page);
+      if (!available && !hdr.page.hidden) hdr.show(false);
+      hdr.link.disabled = !available;
+      hdrTitle.textContent = available ? "HDR" : "HDR (not available here)";
+      hdrSwitch.hidden = available;
+      if (available) {
+        hdr.link.removeAttribute("role");
+        hdr.link.removeAttribute("aria-checked");
+      } else {
+        hdr.link.setAttribute("role", "switch");
+        hdr.link.setAttribute("aria-checked", "false");
+      }
+    };
+    this.setHdrAvailable(false);
+    this.hideHdrPage = () => hdr.show(false);
 
     const viewTitle = new ElementH2();
     viewTitle.setup(parent, "View");
@@ -288,6 +314,43 @@ function Settings()
     this.locationSummary.textContent = city ? city + " \u00b7 " + coords : coords;
   }
 
+  this.setupHdr = function(page)
+  {
+    this.hdr = {};
+    new ElementLabel().setup(page, "1× keeps normal brightness. The display limits peak brightness.");
+    this.hdrDefaults = {};
+    for (const [key, label, initial = 1] of [
+      ["sun", "Sun and arc", 2], ["sunGlow", "Sun glow"], ["uvGlow", "UV glow", 1.5],
+      ["cloudLight", "Sunlit clouds", 1.5], ["moon", "Moon", 2], ["blood", "Blood moon"],
+      ["rim", "Blood moon rim"], ["eclipse", "Solar eclipse", 2],
+      ["meteors", "Meteors", 2], ["rainbow", "Rainbow", 2],
+      ["sparkles", "Rainbow sparkles"], ["stars", "Stars", 2]
+    ]) {
+      const row = document.createElement("label");
+      row.className = "overview-button";
+      const input = document.createElement("input");
+      input.type = "range";
+      input.id = "hdr-" + key;
+      input.min = 1;
+      input.max = 6;
+      input.step = .5;
+      const output = document.createElement("span");
+      const setValue = value => {
+        input.value = value;
+        this.hdrPreview = null;
+        this.hdr[key] = input.valueAsNumber;
+        output.textContent = input.value + "×";
+      };
+      this.hdrDefaults[key] = initial;
+      setValue(localStorage.getItem(input.id) ?? initial);
+      input.oninput = () => setValue(input.value);
+      row.append(label, input, output);
+      page.append(row);
+      this.settings.push({defaultValue: initial, setValue,
+        save: () => localStorage.setItem(input.id, input.value)});
+    }
+  }
+
   this.setupState = function()
   {
     window.addEventListener(globals.MODE_TELLURION, this, true);
@@ -353,6 +416,7 @@ function Settings()
     this.dialog.close();
     this.showWeatherPage(false);
     this.showCredits(false);
+    this.hideHdrPage();
   }
   this.isLowPerformance = function() { return !this.automaticQuality.value && this.lowPerformance.value; };
 

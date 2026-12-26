@@ -19,7 +19,7 @@
   outline: none;
   font-family: Arial, Helvetica, sans-serif;
 }
-body:has(#sky-monochrome:checked) :is(#overview, #lightSky) { filter: grayscale(1); }
+body:has(#sky-monochrome:checked) :is(#overview, #lightSky, #dialHighlights) { filter: grayscale(1); }
 #overview, #staticGuide {
   padding: 0;
   display: block;
@@ -43,7 +43,9 @@ input[type="text"], input[type="password"], textarea {
   -webkit-user-select: text;
   user-select: text;
 }
-#lightSky, #overview {
+#dialHighlights[hidden] { display: none; }
+#dialHighlights { background: transparent; pointer-events: none; }
+#dialHighlights, #lightSky, #overview {
   position: fixed;
   inset: calc(0px - var(--sky-bleed, 0px)) 0 auto;
   width: 100%;
@@ -54,7 +56,7 @@ input[type="text"], input[type="password"], textarea {
 html.sky-scroll { overflow-y: auto; scrollbar-width: none; }
 html.sky-scroll::-webkit-scrollbar { display: none; }
 .sky-scroll body { height: var(--sky-height); }
-.sky-scroll :is(#overview, #lightSky) { position: absolute; top: 0; }
+.sky-scroll :is(#overview, #lightSky, #dialHighlights) { position: absolute; top: 0; }
 #lightSky + #overview { background: transparent; }
 #staticGuide { background: transparent; pointer-events: none; }
 #overview { touch-action: none; cursor: grab; }
@@ -308,6 +310,35 @@ input:focus-visible + .overview-slider { outline: 2px solid white; outline-offse
 }
 #travel #simulated { transition: opacity .16s; }
 body:is(.dragging, .ruler-fading) #travel #simulated { opacity: 0; pointer-events: none; }
+#timeRow { position: relative; width: max-content; margin: 0 auto; }
+#travel #hdrToggle {
+  position: absolute;
+  right: calc(100% + clamp(5px, 1vw, 16px));
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  color: white;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+#hdrToggle::before {
+  content: "";
+  position: absolute;
+  inset: 10px 1px;
+  border-radius: 7px;
+  border: 1px solid #ffffff99;
+  background: #00132b44;
+  z-index: -1;
+}
+#travel #hdrToggle[aria-pressed=true] { color: #10233a; }
+#hdrToggle[aria-pressed=true]::before { background: white; }
 #clockTime { display: block; font-size: var(--time-size); font-weight: 200; line-height: 1.04; }
 #travel .clockDigit, #travel .clockDigit span {
   font: inherit;
@@ -574,8 +605,22 @@ body:is(.dragging, .ruler-fading) :is(#settingsToggle, #viewModeSwitch) { displa
 #settingsBack:not([hidden]) + #settingsTitle { font-size: 18px; }
 #settingsBack { margin-left: -12px; }
 .overview-button[hidden] { display: none; }
+[aria-controls="hdrSettings"]:disabled {
+  justify-content: flex-start;
+  cursor: default;
+  color: #bbc9d9;
+  background: #ffffff08;
+}
+[aria-controls="hdrSettings"] .overview-switch {
+  margin-left: auto;
+  opacity: .25;
+  pointer-events: none;
+}
+#hdrSettings label { display: grid; grid-template-columns: 1fr 40% 3ch; }
+#hdrSettings input[type=range] { width: 100%; max-width: none; margin: 0; }
+#hdrSettings span { text-align: right; }
 .settings-page > .overview-setting-h2:not(:first-child) { margin-top: 14px; }
-[aria-controls="weatherLocation"]::after, [aria-controls="dataSources"]::after, #settingsTimeline::after, #debugToggle::after { content: "›"; font-size: 24px; }
+[aria-controls="hdrSettings"]:enabled::after, [aria-controls="weatherLocation"]::after, [aria-controls="dataSources"]::after, #settingsTimeline::after, #debugToggle::after { content: "›"; font-size: 24px; }
 #dataSources:not([hidden]) { display: grid; gap: 12px; flex: none; padding-bottom: 16px; }
 #dataSources a { color: white; text-decoration: underline; }
 #debugPanel * { background: transparent; }

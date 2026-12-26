@@ -17,6 +17,7 @@ function Overview() {
   };
   const sky = new DrawSky(shared, invalidate);
   this.globeStyle = readGlobeStyle(localStorage);
+  const highlights = navigator.gpu && new DialHighlights(canvas, invalidate);
   const forecast = this.forecast = new SkyForecast();
   const events = new SkyEvents();
   const debug = this.debug = new SkyDebug(invalidate);
@@ -220,7 +221,8 @@ function Overview() {
       ctx.clearRect(0, -bleed, width, height + 2 * bleed);
       ctx.save();
       ctx.translate(0, -bleed);
-      fading = sky.display(ctx, x, y + bleed, clock, scene, series, 180, quality.effects, cached, this.lightAnimation);
+      const effects = highlights?.begin(size * ratio / SKY_SIZE, mapMode);
+      fading = sky.display(ctx, x, y + bleed, clock, scene, series, 180, quality.effects, cached, this.lightAnimation, effects);
       ctx.restore();
       const blackout = sky.blackout;
       const uiOpacity = 1 - .5 * blackout;
@@ -238,7 +240,10 @@ function Overview() {
       }
     }
     if (this.lightAnimation) sky.animateLight(timestamp);
-    if (rebuild || this.lightAnimation) tintBrowser(timestamp);
+    if (rebuild || this.lightAnimation) {
+      if (!mapMode) highlights?.draw(size * ratio / SKY_SIZE, sky, rebuild);
+      tintBrowser(timestamp);
+    }
     if (cached) {
       if (!guide) {
         guide = document.createElement("canvas");
