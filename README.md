@@ -49,7 +49,7 @@ The little numbers beside UV, temperature, rain and visibility are the day’s h
 
 ## Where am I?
 
-The clock starts in central Auckland. No account or API key needed. Drag the globe, or open **Settings → Weather and location**, to choose another place. Turn on **Forecasts for custom coordinates** for local weather. Dragging the globe updates the local time and saves that place’s time zone.
+The clock starts in central Auckland. No account or API key needed. Drag the globe or search for a city in **Settings → Weather and location**. Selecting a city centres the globe on it in Map view and updates the local time in either view. City searches go to Open-Meteo. Turn on **Forecasts for custom coordinates** for local weather. Choosing a city or dragging the globe turns off automatic browser location.
 
 If you go too far into the future or the past, the clock makes up the weather. Look for **Simulated** under the date.
 

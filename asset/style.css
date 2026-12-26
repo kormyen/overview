@@ -91,8 +91,8 @@ input[type="text"], input[type="password"], textarea {
 .overview-button {
   flex: none;
   min-height: 48px;
-  border: none;
-  color: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: rgba(255, 255, 255, 0.92);
   padding: 8px 14px;
   text-align: left;
   font-size: 14px;
@@ -102,11 +102,11 @@ input[type="text"], input[type="password"], textarea {
   align-items: center;
   justify-content: space-between;
   cursor: pointer;
-  background: #ffffff0e;
+  background: rgba(255, 255, 255, 0.08);
 }
-.overview-button:active, .overview-button[aria-expanded=true] { background: #ffffff24; }
+.overview-button:active, .overview-button[aria-expanded=true] { background: rgba(255, 255, 255, 0.14); }
 @media (hover:hover) {
-  .overview-button:hover { background: #ffffff20; }
+  .overview-button:hover { background: rgba(255, 255, 255, 0.12); }
 }
 .overview-switch {
   position: relative;
@@ -147,10 +147,13 @@ input:focus-visible + .overview-slider { outline: 2px solid white; outline-offse
   min-width: 0;
   font-size: 16px; /* Avoid zoom on mobile focus. */
   text-align: right;
-  color: #e2efff;
-  border: 0;
+  color: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 10px;
+  padding: 6px 8px;
+  background: rgba(255, 255, 255, 0.06);
 }
-.overview-setting-input-text::placeholder { color: #bbc9d9; }
+.overview-setting-input-text::placeholder { color: rgba(255, 255, 255, 0.62); }
 .overview-setting-h1, .overview-setting-h2 {
   flex: none;
   margin: 0;
@@ -160,7 +163,7 @@ input:focus-visible + .overview-slider { outline: 2px solid white; outline-offse
 }
 .overview-setting-h2 {
   font-size: 11px;
-  color: #c4d8ed;
+  color: rgba(255, 255, 255, 0.62);
   letter-spacing: .12em;
   text-transform: uppercase;
 }
@@ -169,7 +172,7 @@ input:focus-visible + .overview-slider { outline: 2px solid white; outline-offse
   font-size: 13px;
   flex: none;
   line-height: 1.45;
-  color: #cfdeee;
+  color: rgba(255, 255, 255, 0.62);
 }
 .overview-setting-label:empty { display: none; }
 .overview-setting-label:not(:empty):not([hidden]) { display: block; }
@@ -495,18 +498,24 @@ body:is(.dragging, .ruler-fading) #playback > button { opacity: 0; pointer-event
 .overview-button option { color: var(--color-highlight); }
 
 #timeline *, .clock-card header, .clock-card header * { background: transparent; }
-.clock-card::backdrop { background: #03142666; backdrop-filter: blur(9px); }
+.clock-card::backdrop {
+  background: rgba(6, 10, 18, 0.38);
+  backdrop-filter: blur(10px) saturate(120%);
+  -webkit-backdrop-filter: blur(10px) saturate(120%);
+}
 .clock-card {
   --card-inset: 20px;
   box-sizing: border-box;
   width: min(440px, 92vw);
   max-height: 84dvh;
   padding: 16px var(--card-inset);
-  color: white;
-  background: #0c2036ed;
-  border: 1px solid #ffffff26;
-  border-radius: 24px;
-  box-shadow: 0 16px 60px #03132642;
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(18, 24, 38, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 20px;
+  box-shadow: 0 18px 50px rgba(4, 8, 16, 0.38);
+  backdrop-filter: blur(24px) saturate(135%);
+  -webkit-backdrop-filter: blur(24px) saturate(135%);
 }
 .clock-card[open] { display: flex; flex-direction: column; }
 .clock-card * { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
@@ -518,9 +527,9 @@ body:is(.dragging, .ruler-fading) #playback > button { opacity: 0; pointer-event
 }
 .clock-card header, #timeline p { flex-shrink: 0; }
 .clock-card header h2 { margin: 0; font-weight: 300; font-size: 26px; }
-.clock-card header button, #timeline button { border: 0; color: inherit; cursor: pointer; }
+.clock-card header button, #timeline button { color: inherit; cursor: pointer; }
 .clock-card header button { width: 44px; height: 44px; font-size: 26px; border-radius: 50%; }
-#timeline p, #timeline time span { color: #bbd0e3; }
+#timeline p, #timeline time span { color: rgba(255, 255, 255, 0.62); }
 #timeline p { margin: 2px 0 15px; font-size: 11px; }
 #timeline { --card-inset: clamp(10px, 10vw - 22px, 20px); }
 #timelineRows {
@@ -536,7 +545,11 @@ body:is(.dragging, .ruler-fading) #playback > button { opacity: 0; pointer-event
   text-align: left;
 }
 #timeline time { flex-shrink: 0; text-align: right; font-size: clamp(10px, 3vw, 13px); font-variant-numeric: tabular-nums; }
-.clock-card header button:hover, #timeline button:hover { background: #ffffff0a; }
+.clock-card header button {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+}
+.clock-card header button:hover, #timeline button:hover { background: rgba(255, 255, 255, 0.12); }
 .clock-card button:focus-visible, #timelineToggle:focus-visible { outline: 2px solid #ffc779; outline-offset: -2px; }
 
 body:is(.dragging, .ruler-fading) :is(#settingsToggle, #viewModeSwitch) { display: none; }
@@ -561,8 +574,12 @@ body:is(.dragging, .ruler-fading) :is(#settingsToggle, #viewModeSwitch) { displa
 #debugPanel {
   position: fixed; z-index: 2; bottom: calc(56px + env(safe-area-inset-bottom));
   left: 50%; transform: translateX(-50%); width: min(310px,92vw);
-  background: #07172ad9; color: white; border: 1px solid #ffffff30;
-  border-radius: 20px; backdrop-filter: blur(14px); padding: 4px;
+  background: rgba(18, 24, 38, 0.52); color: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 20px; padding: 4px;
+  box-shadow: 0 18px 50px rgba(4, 8, 16, 0.38);
+  backdrop-filter: blur(24px) saturate(135%);
+  -webkit-backdrop-filter: blur(24px) saturate(135%);
 }
 #debugPanel div { display: flex; align-items: center; justify-content: space-between; }
 #debugPanel button { color: inherit; border: 0; border-radius: 16px; font-size: 26px; min-width: 48px; height: 44px; cursor: pointer; }
@@ -605,8 +622,13 @@ body:is(.dragging, .ruler-fading) :is(#settingsToggle, #viewModeSwitch) { displa
   gap: 3px;
   margin-top: 5px;
 }
-#debugPanel #eventButtons button { font-size: 12px; background: #ffffff0c; border-radius: 12px; }
-#debugPanel button:hover, #debugPanel #eventButtons button:active { background: #ffffff22; }
+#debugPanel #eventButtons button {
+  font-size: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 12px;
+}
+#debugPanel button:hover, #debugPanel #eventButtons button:active { background: rgba(255, 255, 255, 0.14); }
 #debugPanel button:focus-visible, #debugToggle:focus-visible { outline: 2px solid white; }
 #debugPanel:has(#eventButtons:not([hidden])) { left: 50%; transform: translateX(-50%); width: min(340px,92vw); }
 @media (orientation: landscape) {
@@ -616,4 +638,44 @@ body:is(.dragging, .ruler-fading) :is(#settingsToggle, #viewModeSwitch) { displa
 
 body.eclipse-fade :is(#travel, #exitPreview, #settingsToggle[aria-expanded=false]) {
   filter: opacity(var(--eclipse-ui-opacity));
+}
+
+#citySearch, #locationResults {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  flex: none;
+}
+#locationResults:empty { display: none; }
+#locationSearch {
+  width: 100%;
+  font-size: 16px;
+  cursor: text;
+  -webkit-user-select: text;
+  user-select: text;
+}
+#locationSearch::placeholder { color: #ffffffad; }
+#locationSearch:focus { border-color: #ffc779; }
+#locationResults button { overflow-wrap: anywhere; }
+#locationResults small { text-align: right; color: #ffffffb8; }
+
+@media (prefers-reduced-transparency: reduce) {
+  .clock-card, #debugPanel {
+    background: rgba(18, 24, 38, 0.94);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .clock-card::backdrop {
+    background: rgba(6, 10, 18, 0.72);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .clock-card, #debugPanel {
+    background: rgba(18, 24, 38, 0.94);
+  }
+  .clock-card::backdrop {
+    background: rgba(6, 10, 18, 0.72);
+  }
 }

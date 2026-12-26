@@ -101,6 +101,7 @@ function Input(view) {
 
   let coast = null;
   let settle = null;
+  let cityMove = null;
 
   function displayedOffset() {
     if (settle) return view.globePreview?.solarOffset ?? settle.from;
@@ -155,6 +156,7 @@ function Input(view) {
   }
 
   function stop() {
+    cityMove = null;
     if (settle) {
       const finished = settle;
       settle = null;
@@ -302,6 +304,42 @@ function Input(view) {
     toggle.setAttribute("aria-expanded", open);
     toggle.setAttribute("aria-label", open ? "Close settings" : "Settings");
     view.refresh();
+  }
+
+  settings.onCitySelected = ({latitude: lat, longitude: lon, timezone, name}) => {
+    const from = view.location;
+    const fromOffset = displayedOffset();
+    toggleSettings();
+    const zone = timezone || releaseTimezone(lat, lon);
+    settings.setLocation(lat, lon, zone, name);
+    if (!from || readViewMode() !== "map" || reduced.matches) return;
+
+    // Save just the destination. Preview frames never trigger location requests.
+    const dLat = lat - from.lat, dLon = wrapLongitude(lon - from.lon);
+    const distance = Math.hypot(dLat, dLon);
+    if (distance < .01) return;
+    const toOffset = solarOffsetMinutes(timeData.currentDate || new Date(), settings.zone.value || undefined);
+    // Follow the direction of rotation even when DST makes the clock
+    // difference slightly more than twelve hours.
+    const solarEnd = dragSolarOffset(fromOffset, dLon);
+    const delta = solarEnd - fromOffset + shortestOffsetDelta(solarEnd, toOffset);
+    cityMove = {from, dLat, dLon, fromOffset, delta,
+      start: performance.now(), duration: Math.min(1100, 360 + distance * 5)};
+  };
+
+  function stepCityMove(timestamp) {
+    if (!cityMove) return;
+    const {from, dLat, dLon, fromOffset, delta, start, duration} = cityMove;
+    const t = Math.max(0, (timestamp - start) / duration);
+    if (t >= 1 || reduced.matches) {
+      cityMove = null;
+      view.globePreview = null;
+      view.refresh();
+      return;
+    }
+    const eased = t * t * (3 - 2 * t);
+    view.globePreview = previewAt(from.lat + eased * dLat, wrapLongitude(from.lon + eased * dLon),
+      view.globeZoom, fromOffset + eased * delta);
   }
 
   function reset() {
@@ -499,6 +537,7 @@ function Input(view) {
     if (!view.dial) return;
     // Only a valid grab can interrupt inertia. A tap stops at the visible position.
     const held = liveGlobe();
+    const movingToCity = !!cityMove;
     coast = settle = null;
     const returning = releasedGuide;
     const hint = event.pointerType === "mouse" ? hover : null;
@@ -521,7 +560,7 @@ function Input(view) {
     if (globe) {
       pointers.clear();
       pointers.set(event.pointerId, {x: event.clientX, y: event.clientY});
-      drag.interrupted = !!held;
+      drag.interrupted = !!held && !movingToCity;
       drag.zoom = held?.zoom || view.globeZoom || 1;
       drag.totalDeltaLon = 0;
       drag.startOffset = held?.solarOffset ?? displayedOffset();
@@ -534,7 +573,7 @@ function Input(view) {
       view.globeZoom = drag.zoom;
       view.globePreview = previewAt(drag.lat, drag.lon, drag.zoom, drag.solarOffset, {zone});
       setCursor("grabbing");
-    } else if (held) commitGlobe(held.lat, held.lon);
+    } else if (held && !movingToCity) commitGlobe(held.lat, held.lon);
     last = performance.now();
     view.refresh();
   }
@@ -669,20 +708,8 @@ function Input(view) {
   function commitGlobe(lat, lon) {
     const nextLat = Math.round(lat * 1e4) / 1e4;
     const nextLon = Math.round(wrapLongitude(lon) * 1e4) / 1e4;
-    settings.latitude.setValue(nextLat);
-    settings.longitude.setValue(nextLon);
-    settings.latitude.save();
-    settings.longitude.save();
     const zone = releaseTimezone(nextLat, nextLon, settings.zone.value, view.location?.lat, view.location?.lon);
-    settings.selectZone(zone);
-    localStorage.setItem("settingZone", settings.zone.value);
-    settings.refreshLocationRow?.();
-    settings.chartDatum.setValue("");
-    settings.chartDatum.save();
-    if (settings.geolocation.value) {
-      settings.geolocation.setValue(false);
-      settings.geolocation.save();
-    }
+    settings.setLocation(nextLat, nextLon, zone);
     view.globePreview = null;
     view.refresh();
   }
@@ -728,6 +755,7 @@ function Input(view) {
   }
 
   this.advance = timestamp => {
+    stepCityMove(timestamp);
     stepCoast(timestamp);
     stepSettle(timestamp);
     // Read before the frame writes. Mobile viewport changes can settle over
@@ -790,7 +818,7 @@ function Input(view) {
     if (releasedGuide && timestamp - releasedGuide.released >= guideDuration) releasedGuide = undefined;
     const hovering = hover?.swipe && !reduced.matches && timestamp - hover.started < hoverDuration;
     if (!hovering && hover?.leaving) hover = undefined;
-    return !!jump || !!drag || !!speed || !!coast || !!settle || !!releasedGuide || !!controlsFade || !!hovering;
+    return !!jump || !!drag || !!speed || !!cityMove || !!coast || !!settle || !!releasedGuide || !!controlsFade || !!hovering;
   };
 
   this.drawGuide = (c, marker) => {

@@ -49,7 +49,7 @@ function Settings()
     const parent = document.createElement("div");
     parent.className = "settings-page";
     container.append(parent);
-    const subpage = (id, label) => {
+    const subpage = (id, label, onClose) => {
       const page = document.createElement("section");
       page.className = "settings-page";
       page.id = id;
@@ -59,6 +59,7 @@ function Settings()
       const link = new ElementButton();
       const back = new ElementButton();
       const show = open => {
+        if (!open) onClose?.();
         parent.hidden = open;
         page.hidden = !open;
         container.scrollTop = 0;
@@ -81,10 +82,10 @@ function Settings()
     };
     option("lowPerformance", "Low performance mode", false);
     option("constantAnimation", "Constant animation");
-    const weather = subpage("weatherLocation", "Weather and location");
+    const weather = subpage("weatherLocation", "Weather and location", () => this.citySearch.clear());
     const weatherPage = weather.page;
     this.showWeatherPage = weather.show;
-    new ElementLabel().setup(weatherPage, "The clock starts in central Auckland with live weather. For another location, set your coordinates and time zone and enable forecasts for custom coordinates. No key required.");
+    new ElementLabel().setup(weatherPage, "Drag the globe in Map view or search for a city here. For live weather outside central Auckland, turn on Forecasts for custom coordinates.");
 
     const labs = new ElementButton();
     labs.setup(parent, "Labs");
@@ -100,18 +101,22 @@ function Settings()
     let titleGeolocation = new ElementH2();
     titleGeolocation.setup(weatherPage, "Geolocation");
 
-    this.latitude = new ElementText();
-    this.latitude.setup(weatherPage, "Latitude", "settingLatitude", globals.DEFAULT_LATITUDE, {
-      min: -90,
-      max: 90
-    });
-    this.settings.push(this.latitude);
-    this.longitude = new ElementText();
-    this.longitude.setup(weatherPage, "Longitude", "settingLongitude", globals.DEFAULT_LONGITUDE, {
-      min: -180,
-      max: 180
-    });
-    this.settings.push(this.longitude);
+    this.locationSummary = document.getElementById("locationSummary");
+    this.citySearch = new CitySearch(document.getElementById("citySearch"), place => this.onCitySelected(place));
+    weatherPage.append(this.citySearch.container);
+    const coordinate = (key, defaultValue, limit) => {
+      const stored = Number(localStorage.getItem(key) ?? defaultValue);
+      const field = {
+        defaultValue,
+        value: Number.isFinite(stored) && Math.abs(stored) <= limit ? stored : defaultValue,
+        setValue(value) { this.value = value; },
+        save() { localStorage.setItem(key, this.value); }
+      };
+      this.settings.push(field);
+      return field;
+    };
+    this.latitude = coordinate("settingLatitude", globals.DEFAULT_LATITUDE, 90);
+    this.longitude = coordinate("settingLongitude", globals.DEFAULT_LONGITUDE, 180);
 
     this.geolocation = new ElementCheckbox();
     this.geolocation.setup(weatherPage, "Use browser location", "settingGeolocation", false, "getBrowserGeolocation");
@@ -147,10 +152,6 @@ function Settings()
     this.chartDatum.input.step = "any";
     this.chartDatum.input.placeholder = "Auto";
     this.settings.push(this.chartDatum);
-    // An offset is only valid for the port where it was entered.
-    for (const field of [this.latitude, this.longitude]) {
-      field.input.addEventListener("input", () => this.chartDatum.setValue(""));
-    }
     new ElementLabel().setup(weatherPage, "Add a Stormglass key for local high and low tide times and heights.");
     this.stormglassKey = new ElementText();
     this.stormglassKey.setup(weatherPage, "Stormglass API key", "settingStormglassKey", globals.DEFAULT_API_KEY);
@@ -231,6 +232,7 @@ function Settings()
     const sources = credits.page;
     this.showCredits = credits.show;
     const source = (...args) => new ElementLabel().setupWithLink(sources, ...args);
+    source("City search from ", "Open-Meteo", "https://open-meteo.com/en/docs/geocoding-api", " using GeoNames data.");
     source("Hourly weather and wind in knots from ", "Open-Meteo", "https://open-meteo.com/", ".");
     source("Wave forecasts from ", "Open-Meteo Marine", "https://open-meteo.com/en/docs/marine-weather-api",
       " (ECMWF, DWD, NOAA and Copernicus Marine). The ring brightens as the tide rises. Without tide data, brightness shows relative wave height.");
@@ -257,7 +259,42 @@ function Settings()
     resetButton.setup(parent, "RESET", ()=>{ this.resetDefaults(); });
 
     // SETUP
+    this.refreshLocationRow();
     this.hideSettings();
+  }
+
+  // Manual locations supersede browser tracking. Only a change of port
+  // invalidates a chart datum entered for the previous location.
+  this.setLocation = function(lat, lon, zone, city = "")
+  {
+    if (lat !== Number(this.latitude.value) || lon !== Number(this.longitude.value)) {
+      this.chartDatum.setValue("");
+      this.chartDatum.save();
+    }
+    if (this.geolocation.value) {
+      this.geolocation.setValue(false);
+      this.geolocation.save();
+    }
+    this.latitude.setValue(lat);
+    this.longitude.setValue(lon);
+    this.latitude.save();
+    this.longitude.save();
+    this.selectZone(zone);
+    localStorage.setItem("settingZone", this.zone.value);
+    localStorage.setItem("settingCity", city);
+    this.refreshLocationRow();
+  }
+
+  this.refreshLocationRow = function()
+  {
+    if (!this.locationSummary) return;
+    const lat = Number(this.latitude.value);
+    const lon = Number(this.longitude.value);
+    const city = localStorage.getItem("settingCity") ||
+      (lat === AUCKLAND.lat && lon === AUCKLAND.lon ? "Auckland" : "");
+    const coords = Math.abs(lat).toFixed(2) + "\u00b0 " + (lat < 0 ? "S" : "N") + ", " +
+      Math.abs(lon).toFixed(2) + "\u00b0 " + (lon < 0 ? "W" : "E");
+    this.locationSummary.textContent = city ? city + " \u00b7 " + coords : coords;
   }
 
   this.setupState = function()
@@ -313,7 +350,8 @@ function Settings()
       this.latitude.save();
       this.longitude.save();
       applyDeviceTimeZone(this.zone);
-      this.refreshLocationRow?.();
+      localStorage.setItem("settingCity", "");
+      this.refreshLocationRow();
       // A permission prompt may finish after Settings closes.
       this.container?.dispatchEvent(new Event("input", {bubbles: true}));
     }, failed);
@@ -365,7 +403,9 @@ function Settings()
     overview.debug.resetGlobe();
     overview.globeZoom = 1;
     window.dispatchEvent(new Event("viewModeChanged"));
+    localStorage.setItem("settingCity", "");
     this.zone.value = AUCKLAND.zone;
     this.saveSettings();
+    this.refreshLocationRow();
   }
 }

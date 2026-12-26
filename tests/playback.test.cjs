@@ -98,6 +98,12 @@ function mapPlayer(reduced = false) {
   ctx.wallTime = date => date;
   ctx.localStorage = new Map();
   ctx.localStorage.setItem = ctx.localStorage.set;
+  ctx.CustomEvent = CustomEvent;
+  ctx.window.dispatchEvent = () => {};
+  ctx.state = {mode: "clock"};
+  ctx.globals = {MODE_SETTINGS: "settings"};
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/settings/settings.js"), "utf8"), ctx);
+  Object.assign(ctx.settings, new ctx.Settings());
   view.dial.globeRadius = 150;
   view.location = {lat: 0, lon: 179};
   const setting = value => ({value, setValue(next) { this.value = next; }, save() { this.saved = this.value; }});
@@ -108,6 +114,50 @@ function mapPlayer(reduced = false) {
   });
   return p;
 }
+
+test("city search crosses the date line by the short route and only saves the destination", () => {
+  const p = mapPlayer();
+  const {settings, localStorage} = p.ctx;
+  p.view.timeData.offset = day;
+  settings.onCitySelected({name: "Apia", latitude: -13.83, longitude: -171.75, timezone: "Pacific/Apia"});
+  assert.equal(settings.geolocation.saved, false);
+  assert.equal(settings.chartDatum.saved, "");
+  assert.equal(localStorage.get("settingCity"), "Apia");
+  assert.equal(localStorage.get("settingZone"), "Pacific/Apia");
+  assert.equal(p.at(200), day);
+  const {lat, lon} = p.view.globePreview;
+  assert.ok(lat < 0 && lat > -13.83 && lon < -171.75 && lon >= -180);
+  assert.equal(settings.longitude.saved, -171.75);
+  p.at(1200);
+  assert.equal(p.view.globePreview, null);
+  assert.equal(settings.latitude.saved, -13.83);
+  assert.equal(localStorage.get("settingZone"), "Pacific/Apia");
+});
+
+test("westward travel from Auckland to London winds back through NZ daylight time", () => {
+  const p = mapPlayer();
+  p.view.location = {lat: -36.85, lon: 174.76};
+  p.ctx.settings.zone.value = "Pacific/Auckland";
+  p.ctx.wallTime = (date, zone) => new Date(+date + (zone === "Pacific/Auckland" ? 13 : 0) * 3600000);
+  p.ctx.settings.onCitySelected({name: "London", latitude: 51.5, longitude: -.12, timezone: "Europe/London"});
+  p.at(550);
+  assert.equal(p.view.globePreview.solarOffset, 390);
+  assert.ok(p.view.globePreview.lon > 87 && p.view.globePreview.lon < 88);
+  p.at(1100);
+  assert.equal(p.view.globePreview, null);
+});
+
+test("clock mode and reduced motion apply the city without a globe transition", () => {
+  for (const mode of ["map", "clock"]) {
+    const p = mapPlayer(mode === "map");
+    p.ctx.readViewMode = () => mode;
+    p.ctx.settings.onCitySelected({name: "London", latitude: 51.5, longitude: -.12, timezone: "Europe/London"});
+    p.at(100);
+    assert.equal(p.view.globePreview, null);
+    assert.equal(p.ctx.settings.latitude.saved, 51.5);
+    assert.equal(p.ctx.settings.zone.value, "Europe/London");
+  }
+});
 
 test("pinching in place and cancelled pans preserve GPS, coordinates and chart datum", () => {
   const p = mapPlayer(true);

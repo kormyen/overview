@@ -60,6 +60,7 @@
   <script src="js/settings/elementButton.js"></script>
   <script src="js/settings/elementH2.js"></script>
   <script src="js/settings/elementLabel.js"></script>
+  <script src="js/settings/citysearch.js"></script>
   <script src="js/playback.js"></script>
   <script src="js/rolling.js"></script>
   <script src="js/readout.js"></script>
@@ -88,7 +89,15 @@
   <script src="js/overview.js"></script>
   <dialog class="clock-card" id="settingsDialog" aria-labelledby="settingsTitle">
     <header><h2 id="settingsTitle">Settings</h2><button id="closeSettings" aria-label="Close settings" autofocus>×</button></header>
-    <div class="overview-settings-container" id="settingsContainer"></div>
+    <div class="overview-settings-container" id="settingsContainer">
+      <div id="citySearch">
+        <div class="overview-setting-label" id="locationSummary"></div>
+        <input class="overview-button" id="locationSearch" type="search" placeholder="Search for a city"
+          aria-label="Search for a city" aria-controls="locationResults" autocomplete="off" spellcheck="false">
+        <div class="overview-setting-label" id="locationStatus" role="status"></div>
+        <div id="locationResults" role="group" aria-label="City results"></div>
+      </div>
+    </div>
   </dialog>
 
   <div id="viewModeSwitch" class="view-mode-switch" role="group" aria-label="View mode">
