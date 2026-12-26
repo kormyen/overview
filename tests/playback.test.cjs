@@ -6,7 +6,7 @@ const vm = require("node:vm");
 const day = 86400000;
 
 function loadInputScripts(ctx) {
-  for (const file of ["playback", "rolling", "readout", "input"]) {
+  for (const file of ["playback", "rolling", "readout", "input", "draw/blur"]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file + ".js"), "utf8"), ctx, {filename: file});
   }
 }
@@ -177,6 +177,63 @@ test("pinching in place and cancelled pans preserve GPS, coordinates and chart d
   assert.equal(p.ctx.settings.longitude.saved, undefined);
 });
 
+test("a globe drag uses the final civil zone immediately, including daylight saving and date changes", () => {
+  const p = mapPlayer();
+  const {ctx, view} = p;
+  ctx.Date = Date;
+  for (const file of ["earth/timezones", "earth/timezone", "time/timegregorian"])
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/data", file + ".js"), "utf8"), ctx);
+  view.location = {lat:-36.85, lon:174.76};
+  ctx.settings.zone.value = "Pacific/Auckland";
+  p.pointer("down", 0, 0);
+  p.pointer("move", -1, -3);
+  assert.equal(view.globePreview.zone, "Pacific/Auckland");
+  p.pointer("move", -76.48, -8.9);
+  const preview = view.globePreview;
+  assert.equal(preview.zone, "Etc/GMT+10");
+  assert.equal(preview.solarOffset, undefined);
+  assert.equal(ctx.settings.zone.value, "Pacific/Auckland");
+  const instant = new Date("2026-12-23T12:04:00Z");
+  assert.equal(ctx.wallTime(instant, ctx.settings.zone.value).getUTCDate(), 24);
+  assert.equal(ctx.wallTime(instant, preview.zone).getUTCDate(), 23);
+  p.at(300);
+  p.pointer("up", -76.48, -8.9);
+  assert.equal(view.globePreview, null);
+  assert.equal(ctx.settings.zone.value, preview.zone);
+  assert.equal(ctx.settings.longitude.saved, preview.lon);
+  p.at(900);
+  assert.equal(ctx.settings.zone.value, preview.zone);
+});
+
+test("coasting crosses zones before the final location is saved", () => {
+  const p = mapPlayer();
+  p.ctx.releaseTimezone = (_, lon) => lon < -160 ? "Etc/GMT+11" : "Etc/GMT+10";
+  p.pointer("down", 0, 0);
+  p.pointer("move", -8, 0);
+  p.at(40);
+  p.pointer("move", -16, 0);
+  p.pointer("up", -16, 0);
+  assert.equal(p.view.globePreview.zone, "Etc/GMT+11");
+  p.at(400);
+  for (let t = 416; t < 640; t += 16) p.at(t);
+  assert.equal(p.view.globePreview.zone, "Etc/GMT+10");
+  assert.equal(p.ctx.settings.zone.value, "UTC");
+  for (let t = 640; t < 1400; t += 16) p.at(t);
+  assert.equal(p.view.globePreview, null);
+  assert.equal(p.ctx.settings.zone.value, "Etc/GMT+10");
+});
+
+test("a drag uses the same rounded grid coordinates at a time zone boundary", () => {
+  const p = mapPlayer(true);
+  p.ctx.releaseTimezone = (_, lon) => lon >= 175 ? "Pacific/Auckland" : "UTC";
+  p.pointer("down", 0, 0);
+  p.pointer("move", 8.00004, 0);
+  assert.equal(p.view.globePreview.zone, "Pacific/Auckland");
+  p.pointer("up", 8.00004, 0);
+  assert.equal(p.ctx.settings.longitude.saved, 175);
+  assert.equal(p.ctx.settings.zone.value, "Pacific/Auckland");
+});
+
 test("tapping to stop a coast across the date line saves the visible longitude", () => {
   const p = mapPlayer();
   p.pointer("down", 0, 0);
@@ -186,6 +243,8 @@ test("tapping to stop a coast across the date line saves the visible longitude",
   p.pointer("up", -16, 0);
   p.at(72);
   const visible = p.view.globePreview.lon;
+  assert.equal(p.view.globePreview.zone, "UTC");
+  assert.equal(p.view.globePreview.solarOffset, undefined);
   assert.ok(visible > -173 && visible < -160);
   p.pointer("down", 0, 0);
   p.pointer("up", 0, 0);
@@ -831,8 +890,8 @@ test("dial hover follows pointer distance without a timer or a change to time", 
   assert.deepEqual(p.guide(), []);
 });
 
-test("the full landscape time column scrubs, while the centre still rotates", () => {
-  for (const y of [-280, 0, 260]) {
+test("landscape scrubbing starts at the digital time and stays in the left column", () => {
+  for (const y of [132, 180, 260]) {
     const p = player(null, false, 600, 180);
     p.pointer("down", -460, y);
     p.pointer("move", -395, y);
@@ -843,4 +902,81 @@ test("the full landscape time column scrubs, while the centre still rotates", ()
   p.pointer("down", 100, 0);
   p.pointer("move", 0, 100);
   assert.equal(p.at(50), day / 4);
+});
+
+test("Map locks each gesture to the side of the digital time boundary where it starts", () => {
+  for (const landscape of [false, true]) {
+    for (const above of [false, true]) {
+      const p = mapPlayer();
+      if (landscape) p.view.dial.rulerCenter = 70;
+      const x = landscape ? -110 : 0;
+      p.pointer("down", x, above ? 131 : 132);
+      p.pointer("move", x + 40, above ? 170 : 90);
+      p.at(32);
+      assert.equal(!!p.view.globePreview, above);
+      assert.equal(p.rate > 0, !above);
+    }
+  }
+});
+
+test("Map blur ramps in between six and twelve hours per second in both directions", () => {
+  const {ctx} = mapPlayer();
+  for (const sign of [-1, 1]) {
+    const rate = sign * 21600;
+    assert.equal(ctx.speedBlur(rate, true), 0);
+    assert.equal(ctx.speedBlur(rate * 1.5, true), ctx.speedBlur(rate * 1.5) / 2);
+    assert.equal(ctx.speedBlur(rate * 2, true), ctx.speedBlur(rate * 2));
+    const jump = {from:0, target:rate * 500, duration:1000};
+    assert.equal(Math.abs(ctx.jumpBlur(jump, .5, true)), 0);
+    assert.ok(sign * ctx.jumpBlur(jump, .5) > 0);
+  }
+});
+
+test("Map blur keeps slow scrubs sharp and fades during inertia", () => {
+  const p = mapPlayer();
+  p.view.animationPaused = true; // Adaptive quality can pause ambient motion.
+  p.pointer("down", 0, 180);
+  p.pointer("move", 30, 180);
+  p.at(16);
+  const slow = p.blur;
+  assert.equal(slow, 0);
+  p.pointer("move", 100, 180);
+  assert.ok(p.at(32) < day);
+  const fast = p.blur;
+  assert.ok(fast > slow);
+  p.pointer("move", -100, 180);
+  p.at(48);
+  assert.equal(p.blur, -fast);
+  p.pointer("up", -100, 180);
+  p.at(64);
+  p.at(80);
+  assert.ok(p.blur < 0 && p.blur > -fast);
+  p.pointer("down", 0, 0);
+  p.pointer("move", -80, 0);
+  p.at(96);
+  assert.equal(p.blur, 0);
+  const reduced = mapPlayer(true);
+  reduced.pointer("down", 0, 180);
+  reduced.pointer("move", 100, 180);
+  reduced.at(16);
+  assert.equal(reduced.blur, 0);
+});
+
+test("return to now projects solar motion sideways at the equator and around the poles", () => {
+  for (const sign of [-1, 1]) {
+    const p = mapPlayer();
+    p.view.timeData.offset = -sign * day;
+    p.press("now");
+    p.at(500);
+    const motion = lat => p.ctx.mapBlurMotion(lat, 100, p.blur);
+    assert.equal(Math.sign(motion(0).dx), -sign);
+    assert.ok(Math.abs(motion(0).angle) < 1e-10);
+    assert.ok(Math.abs(motion(-90).dx) < 1e-10);
+    assert.equal(Math.sign(motion(-90).angle), -sign);
+    assert.equal(motion(90).angle, -motion(-90).angle);
+    assert.ok(Math.abs(motion(-45).dx) < Math.abs(motion(0).dx));
+    assert.ok(Math.abs(motion(-45).angle) < Math.abs(motion(-90).angle));
+    p.at(1000);
+    assert.equal(p.blur, 0);
+  }
 });

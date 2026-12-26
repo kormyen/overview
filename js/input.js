@@ -39,7 +39,7 @@ function Input(view) {
   }
   function inSliderArea(event) {
     const cx = rulerCenter();
-    return cx < view.dial.x ? event.clientX <= 2 * cx : event.clientY > view.dial.swipeTop;
+    return event.clientY >= view.dial.swipeTop && (cx >= view.dial.x || event.clientX <= 2 * cx);
   }
   function updateHover(event) {
     if (event.pointerType !== "mouse" || event.buttons || !view.dial || jump || fade || speed ||
@@ -65,7 +65,7 @@ function Input(view) {
       const r = Math.hypot(point.x, point.y);
       const cx = rulerCenter();
       // Fade before the slider boundary too, where it cuts into the circle.
-      const clearance = cx < x ? event.clientX - 2 * cx : swipeTop - event.clientY;
+      const clearance = cx < x ? Math.max(event.clientX - 2 * cx, swipeTop - event.clientY) : swipeTop - event.clientY;
       const amount = guideEase(Math.min(radius - r, clearance), radius * .34) *
         guideEase(r - deadZone, radius * .18);
       if (!amount) return leaveHover();
@@ -96,73 +96,37 @@ function Input(view) {
   const pointers = new Map();
   view.globeZoom = view.globeZoom || 1;
   const readout = new ClockReadout({
-    get matches() { return reduced.matches || view.animationPaused || view.lightAnimation || !!view.globePreview; }
+    get matches() { return reduced.matches || view.animationPaused || view.lightAnimation; }
   });
 
   let coast = null;
-  let settle = null;
   let cityMove = null;
 
   function displayedOffset() {
-    if (settle) return view.globePreview?.solarOffset ?? settle.from;
     if (view.globePreview?.solarOffset != null) return view.globePreview.solarOffset;
     if (timeData.solarOffset != null) return timeData.solarOffset;
     const zone = settings.zone.value || Intl.DateTimeFormat().resolvedOptions().timeZone;
     return solarOffsetMinutes(timeData.currentDate || new Date(), zone);
   }
 
-  function previewAt(lat, lon, zoom, solarOffset, extra = {}) {
-    return {lat, lon, zoom, solarOffset, ...extra};
-  }
-
-  function beginSettle(lat, lon, zoom, fromOffset) {
-    lon = wrapLongitude(lon);
+  // Match the saved coordinate precision so release cannot change grid cells.
+  function mapLocation(lat, lon) {
+    lat = Math.round(lat * 1e4) / 1e4;
+    lon = Math.round(wrapLongitude(lon) * 1e4) / 1e4;
     const zone = releaseTimezone(lat, lon, settings.zone.value, view.location?.lat, view.location?.lon);
-    const to = solarOffsetMinutes(timeData.currentDate || new Date(), zone);
-    const delta = shortestOffsetDelta(fromOffset, to);
-    if (reduced.matches || Math.abs(delta) < 0.02) {
-      settle = null;
-      commitGlobe(lat, lon);
-      return;
-    }
-    settle = {lat, lon, zoom, zone, from: fromOffset, to, delta, start: performance.now(), duration: 520};
-    view.globePreview = previewAt(lat, wrapLongitude(lon), zoom, fromOffset, {settling: true, zone});
-    view.refresh();
+    return {lat, lon, zone};
   }
 
-  function stepSettle(timestamp) {
-    if (typeof readViewMode === "function" && readViewMode() !== "map") {
-      settle = null;
-      return;
-    }
-    if (!settle) return;
-    const elapsed = timestamp - settle.start;
-    const offset = settleOffset(settle.from, settle.to, elapsed, settle.duration);
-    if (elapsed >= settle.duration) {
-      const finished = settle;
-      settle = null;
-      commitGlobe(finished.lat, finished.lon);
-      return;
-    }
-    view.globePreview = previewAt(settle.lat, wrapLongitude(settle.lon), settle.zoom, offset, {settling: true, zone: settle.zone});
-    view.refresh();
-  }
-  function cancelCoast(settle) {
+  function finishCoast() {
     if (!coast) return;
-    const current = coast;
+    const {lat, lon} = coast;
     coast = null;
-    if (settle) commitGlobe(current.lat, wrapLongitude(current.lon));
-    else view.globePreview = null;
+    commitGlobe(lat, lon);
   }
 
   function stop() {
     cityMove = null;
-    if (settle) {
-      const finished = settle;
-      settle = null;
-      commitGlobe(finished.lat, finished.lon);
-    }
-    cancelCoast(true);
+    finishCoast();
     hover = undefined;
     releasedGuide = undefined;
     drag = undefined;
@@ -338,8 +302,8 @@ function Input(view) {
       return;
     }
     const eased = t * t * (3 - 2 * t);
-    view.globePreview = previewAt(from.lat + eased * dLat, wrapLongitude(from.lon + eased * dLon),
-      view.globeZoom, fromOffset + eased * delta);
+    view.globePreview = {lat: from.lat + eased * dLat, lon: wrapLongitude(from.lon + eased * dLon),
+      zoom: view.globeZoom, solarOffset: fromOffset + eased * delta};
   }
 
   function reset() {
@@ -412,7 +376,7 @@ function Input(view) {
     if (!drag && !event.ctrlKey && !event.metaKey && !event.altKey && !timeline.open &&
         !settings.dialog?.open && !view.debug?.open && inGlobeDrag(event)) {
       event.preventDefault();
-      cancelCoast(true);
+      finishCoast();
       const zoom = clampGlobeZoom((view.globeZoom || 1) * Math.exp(-event.deltaY * .002));
       view.globeZoom = zoom;
       view.refresh();
@@ -453,8 +417,7 @@ function Input(view) {
 
   function publishGlobe() {
     view.globeZoom = drag.zoom;
-    drag.solarOffset = dragSolarOffset(drag.startOffset, drag.totalDeltaLon);
-    view.globePreview = previewAt(drag.lat, drag.lon, drag.zoom, drag.solarOffset, {zone: drag.originZone});
+    view.globePreview = {...mapLocation(drag.lat, drag.lon), zoom: drag.zoom};
     view.refresh();
   }
 
@@ -507,23 +470,6 @@ function Input(view) {
     publishGlobe();
   }
 
-  function liveGlobe() {
-    if (settle) return {
-      lat: settle.lat, lon: wrapLongitude(settle.lon), zoom: settle.zoom,
-      solarOffset: view.globePreview?.solarOffset ?? settle.from
-    };
-    if (coast) return {
-      lat: coast.lat, lon: wrapLongitude(coast.lon), zoom: coast.zoom,
-      originLat: coast.originLat, originLon: coast.originLon, originZone: coast.originZone,
-      solarOffset: coast.solarOffset
-    };
-    if (view.globePreview) return {
-      lat: view.globePreview.lat, lon: view.globePreview.lon, zoom: view.globePreview.zoom,
-      solarOffset: view.globePreview.solarOffset
-    };
-    return null;
-  }
-
   function pointerDown(event) {
     if (drag?.globe && event.pointerType !== "mouse") {
       pointers.set(event.pointerId, {x: event.clientX, y: event.clientY});
@@ -536,9 +482,9 @@ function Input(view) {
     const debug = !!view.debug?.active;
     if (!view.dial) return;
     // Only a valid grab can interrupt inertia. A tap stops at the visible position.
-    const held = liveGlobe();
+    const held = view.globePreview;
     const movingToCity = !!cityMove;
-    coast = settle = null;
+    coast = null;
     const returning = releasedGuide;
     const hint = event.pointerType === "mouse" ? hover : null;
     stop();
@@ -546,10 +492,8 @@ function Input(view) {
     if (pill) pillDragged = false;
     (pill ? simulated : canvas).setPointerCapture(event.pointerId);
     // Lock the gesture at touch-down so a full turn can cross the swipe area.
-    const onRuler = rulerBox && event.clientX >= rulerBox.left && event.clientX <= rulerBox.right &&
-      event.clientY >= rulerBox.top && event.clientY <= rulerBox.bottom;
-    const swipe = pill || onRuler || inSliderArea(event);
-    const globe = typeof readViewMode === "function" && readViewMode() === "map" && !swipe && !debug && !!view.location && !inSliderArea(event);
+    const swipe = pill || inSliderArea(event);
+    const globe = typeof readViewMode === "function" && readViewMode() === "map" && !swipe && !debug && !!view.location;
     if (hint && hint.swipe === swipe) hover = hint;
     // Keep the return animation running until the new gesture actually moves.
     if (swipe && returning?.swipe) releasedGuide = returning;
@@ -563,15 +507,9 @@ function Input(view) {
       drag.interrupted = !!held && !movingToCity;
       drag.zoom = held?.zoom || view.globeZoom || 1;
       drag.totalDeltaLon = 0;
-      drag.startOffset = held?.solarOffset ?? displayedOffset();
-      drag.solarOffset = drag.startOffset;
-      const zone = held?.originZone || settings.zone.value || Intl.DateTimeFormat().resolvedOptions().timeZone;
-      drag.originLat = held?.originLat ?? drag.lat;
-      drag.originLon = held?.originLon ?? drag.lon;
-      drag.originZone = zone;
       anchorGlobe();
       view.globeZoom = drag.zoom;
-      view.globePreview = previewAt(drag.lat, drag.lon, drag.zoom, drag.solarOffset, {zone});
+      view.globePreview = held || {lat: drag.lat, lon: drag.lon, zoom: drag.zoom, zone: settings.zone.value};
       setCursor("grabbing");
     } else if (held && !movingToCity) commitGlobe(held.lat, held.lon);
     last = performance.now();
@@ -685,18 +623,10 @@ function Input(view) {
           lon: drag.startLon + drag.totalDeltaLon,
           latVelocity: velocity.lat,
           lonVelocity: velocity.lon,
-          startLon: drag.startLon,
-          originLat: drag.originLat,
-          originLon: drag.originLon,
-          originZone: drag.originZone,
           zoom: drag.zoom,
-          last: performance.now(),
-          startOffset: drag.solarOffset,
-          solarOffset: drag.solarOffset,
-          coastStartLon: drag.startLon + drag.totalDeltaLon
+          last: performance.now()
         };
-        view.globePreview = previewAt(coast.lat, wrapLongitude(coast.lon), coast.zoom, coast.solarOffset);
-      } else beginSettle(drag.lat, drag.lon, drag.zoom, drag.solarOffset ?? displayedOffset());
+      } else commitGlobe(drag.lat, drag.lon);
     } else view.globePreview = null;
     pointers.clear();
     setCursor("");
@@ -706,10 +636,8 @@ function Input(view) {
   }
 
   function commitGlobe(lat, lon) {
-    const nextLat = Math.round(lat * 1e4) / 1e4;
-    const nextLon = Math.round(wrapLongitude(lon) * 1e4) / 1e4;
-    const zone = releaseTimezone(nextLat, nextLon, settings.zone.value, view.location?.lat, view.location?.lon);
-    settings.setLocation(nextLat, nextLon, zone);
+    const next = mapLocation(lat, lon);
+    settings.setLocation(next.lat, next.lon, next.zone);
     view.globePreview = null;
     view.refresh();
   }
@@ -743,21 +671,14 @@ function Input(view) {
     coast.lon = next.lon;
     coast.latVelocity = next.latVelocity;
     coast.lonVelocity = next.lonVelocity;
-    coast.solarOffset = dragSolarOffset(coast.startOffset, coast.lon - coast.coastStartLon);
-    if (!next.moving) {
-      const finished = coast;
-      coast = null;
-      beginSettle(finished.lat, finished.lon, finished.zoom, finished.solarOffset);
-      return;
-    }
-    view.globePreview = previewAt(coast.lat, wrapLongitude(coast.lon), coast.zoom, coast.solarOffset);
+    if (!next.moving) return finishCoast();
+    view.globePreview = {...mapLocation(coast.lat, coast.lon), zoom: coast.zoom};
     view.refresh();
   }
 
   this.advance = timestamp => {
     stepCityMove(timestamp);
     stepCoast(timestamp);
-    stepSettle(timestamp);
     // Read before the frame writes. Mobile viewport changes can settle over
     // multiple frames after rotation or browser toolbar changes.
     if (rulerBox) measureRuler();
@@ -770,6 +691,7 @@ function Input(view) {
       transition.onfinish = () => { transition = null; };
     }
     timeData.jumping = !!jump;
+    const mapMode = typeof readViewMode === "function" && readViewMode() === "map";
     const previous = timeData.offset;
     const elapsedFrame = timestamp - last;
     last = timestamp;
@@ -777,7 +699,7 @@ function Input(view) {
     if (jump) {
       const f = Math.min(1, Math.max(0, (timestamp - jump.startTime) / jump.duration));
       timeData.offset = clampOffset(jumpOffset(jump, f));
-      if (!reduced.matches && f < 1) timeData.spinBlur = jumpBlur(jump, f);
+      if (!reduced.matches && f < 1) timeData.spinBlur = jumpBlur(jump, f, mapMode);
       if (f === 1) {
         if (jump.destination != null) timeData.offset = clampOffset(jump.destination - Date.now());
         jump = null;
@@ -791,7 +713,7 @@ function Input(view) {
         previewDelta += delta;
       } else timeData.offset = clampOffset(timeData.offset + delta);
       swipeDelta += drag?.debug ? delta : timeData.offset - previous;
-      if (!reduced.matches && !view.animationPaused && !view.lightAnimation) timeData.spinBlur = swipeBlur(speed, swipeDelta);
+      if (!mapMode && !reduced.matches && !view.animationPaused && !view.lightAnimation) timeData.spinBlur = swipeBlur(speed, swipeDelta);
       if (!drag) {
         // Shed the extra edge speed quickly, then coast at the normal rate.
         const daysPerSecond = Math.abs(speed) * 1000 / DAY_MS;
@@ -805,6 +727,10 @@ function Input(view) {
     const rate = elapsedFrame > 0 ? (timeData.offset - previous + previewDelta) / elapsedFrame : 0;
     previewDelta = 0;
     timeData.travelRate = rate;
+    // Jumps already use the speed of their easing curve. For direct input,
+    // use elapsed time travel immediately, even within the first day.
+    if (mapMode && !timeData.jumping && !reduced.matches && !settings.lowPerformance?.value)
+      timeData.spinBlur = speedBlur(rate, true);
     const fast = !!(jump || drag || speed) && Math.abs(rate) > 12000;
     // Keep the cloud optimisation independent of the visible trail.
     timeData.fastTravel = fast && !reduced.matches;
@@ -818,7 +744,7 @@ function Input(view) {
     if (releasedGuide && timestamp - releasedGuide.released >= guideDuration) releasedGuide = undefined;
     const hovering = hover?.swipe && !reduced.matches && timestamp - hover.started < hoverDuration;
     if (!hovering && hover?.leaving) hover = undefined;
-    return !!jump || !!drag || !!speed || !!cityMove || !!coast || !!settle || !!releasedGuide || !!controlsFade || !!hovering;
+    return !!jump || !!drag || !!speed || !!cityMove || !!coast || !!releasedGuide || !!controlsFade || !!hovering || !!timeData.spinBlur;
   };
 
   this.drawGuide = (c, marker) => {

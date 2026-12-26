@@ -1,6 +1,13 @@
 "use strict";
 
-// Each pass doubles the number of angular samples. Work on a bounded
+// Project westward solar motion onto the north-up globe. The axis in
+// the screen plane gives horizontal travel, the facing component spins.
+function mapBlurMotion(latitude, radius, sweep) {
+  const tilt = latitude * Math.PI / 180;
+  return {angle: sweep * Math.sin(tilt), dx: -sweep * radius * Math.cos(tilt)};
+}
+
+// Each pass doubles the number of samples. Work on a bounded
 // square around the dial so phone pixel density does not multiply the cost.
 function DialBlur() {
   const size = 480, half = size / 2;
@@ -16,20 +23,29 @@ function DialBlur() {
   mask.addColorStop(0, "#fff");
   mask.addColorStop(.85, "#fff");
   mask.addColorStop(1, "#fff0");
-  this.draw = (c, rate) => {
+  this.draw = (c, rate, latitude = null, globeRadius = 0) => {
     const strength = Math.abs(rate);
     if (strength < .01) return;
     const {a, e, f} = c.getTransform();
-    const radius = SKY_SIZE / 2, pixels = radius * a;
+    // Keep the blend outside the zoomed globe, bounded by the screen corners.
+    const radius = latitude == null ? SKY_SIZE / 2 :
+      Math.min(Math.hypot(e, f) / a, globeRadius) / .85;
+    const pixels = radius * a;
+    source.clearRect(-half, -half, size, size);
     source.drawImage(c.canvas, e - pixels, f - pixels, pixels * 2, pixels * 2,
       -half, -half, size, size);
     let src = source, dst = scratch;
-    // Sample behind the direction of travel. Downweight the distant tail.
-    const sweep = -rate * 1.58;
+    // Limit horizontal streaks to keep the globe recognisable at high zoom.
+    const {angle, dx} = latitude == null ? {angle: -rate * 1.58, dx: 0}
+      : mapBlurMotion(latitude, Math.min(half, globeRadius * half / radius) * .42, rate * 1.58);
     for (let step = 1; step < 256; step *= 2) {
+      dst.clearRect(-half, -half, size, size);
       dst.drawImage(src.canvas, -half, -half);
       dst.save();
-      dst.rotate(sweep * step / 256);
+      const shift = dx * step / 512;
+      if (shift) dst.translate(shift, 0);
+      dst.rotate(angle * step / 256);
+      if (shift) dst.translate(shift, 0);
       dst.globalAlpha = .5 / (1 + step / 180);
       dst.drawImage(src.canvas, -half, -half);
       dst.restore();

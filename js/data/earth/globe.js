@@ -150,15 +150,7 @@ function shortestOffsetDelta(from, to) {
   return delta;
 }
 
-function settleOffset(from, to, elapsed, duration = 520) {
-  const t = Math.max(0, Math.min(1, elapsed / duration));
-  const eased = 1 - (1 - t) ** 3;
-  return from + shortestOffsetDelta(from, to) * eased;
-}
-
 const GLOBE_STYLE_DEFAULTS = {
-  mask: 1.28,
-  fade: 0.56,
   bands: true,
   filled: false,
   opacity: 1,
@@ -209,22 +201,8 @@ function coastGlobeStep(state, dt) {
   return {lat, lon, latVelocity, lonVelocity, moving};
 }
 
-function clampGlobeMask(value) {
-  return Math.max(0.9, Math.min(1.6, Number(value)));
-}
-
-function clampGlobeFadeDistance(value) {
-  return Math.max(0.08, Math.min(0.9, Number(value)));
-}
-
 function clampGlobeOpacity(value) {
   return Math.max(0, Math.min(1, Number(value)));
-}
-
-function globeFadeRange(mask = GLOBE_STYLE_DEFAULTS.mask, fade = GLOBE_STYLE_DEFAULTS.fade) {
-  const end = clampGlobeMask(mask);
-  const width = Math.min(clampGlobeFadeDistance(fade), end - 0.2);
-  return [end - width, end];
 }
 
 function readGlobeStyle(storage) {
@@ -232,11 +210,7 @@ function readGlobeStyle(storage) {
     const raw = storage?.getItem(key);
     return raw == null || raw === "" ? fallback : raw;
   };
-  const mask = clampGlobeMask(read("settingGlobeMask", GLOBE_STYLE_DEFAULTS.mask));
-  const fade = clampGlobeFadeDistance(read("settingGlobeFade", GLOBE_STYLE_DEFAULTS.fade));
   return {
-    mask: Number.isFinite(mask) ? mask : GLOBE_STYLE_DEFAULTS.mask,
-    fade: Number.isFinite(fade) ? fade : GLOBE_STYLE_DEFAULTS.fade,
     bands: read("settingGlobeBands", "true") !== "false",
     filled: read("settingGlobeFilled", "false") === "true",
     opacity: (() => {
@@ -256,8 +230,6 @@ function readGlobeStyle(storage) {
 }
 
 function writeGlobeStyle(storage, style) {
-  storage.setItem("settingGlobeMask", String(style.mask));
-  storage.setItem("settingGlobeFade", String(style.fade));
   storage.setItem("settingGlobeBands", String(!!style.bands));
   storage.setItem("settingGlobeFilled", String(!!style.filled));
   storage.setItem("settingGlobeOpacity", String(style.opacity));
@@ -291,74 +263,61 @@ function panGlobe(lat, lon, dx, dy, radius) {
   };
 }
 
-function limbLight(elevation) {
-  // Night limb stays dark. Twilight rises smoothly into full daylight.
-  const t = Math.max(0, Math.min(1, (elevation + 12) / 18));
-  return t * t * (3 - 2 * t);
+// Extend the projected Sun direction to the rim. Fade the highlight as
+// the Sun lines up with the viewing axis, where no single edge faces it.
+function globeSunlight(date, lat, lon, radius) {
+  const sun = subsolarPoint(date);
+  const {x, y, z} = projectOrtho(sun.lat, sun.lon, lat, lon, 1);
+  const angle = Math.atan2(y, x);
+  // The Sun is effectively at infinity. Both spheres see parallel rays,
+  // so the same camera-facing component sets their visible lit fraction.
+  return {angle, x: radius * Math.cos(angle), y: radius * Math.sin(angle),
+    strength: Math.hypot(x, y), fraction: (1 + Math.max(-1, Math.min(1, z))) / 2};
 }
 
-function limbPoint(angle, lat, lon) {
-  const basis = globeBasis(lat, lon);
-  const east = Math.cos(angle), north = -Math.sin(angle);
-  return [
-    east * basis.east[0] + north * basis.north[0],
-    east * basis.east[1] + north * basis.north[1],
-    east * basis.east[2] + north * basis.north[2]
-  ];
+function limbLightAt(angle, sun) {
+  return sun.strength * Math.max(0, Math.cos(angle - sun.angle)) ** 6;
 }
 
-function limbLightAt(angle, date, lat, lon) {
-  return limbLight(solarElevationVector(limbPoint(angle, lat, lon), sunVector(new Date(date))));
-}
+// Compress the orbit for visibility while keeping the Earth-centred direction.
+const MOON_ORBIT_SCALE = 1.25;
+const MAP_MOON_RADIUS = 33.2;
 
-const MOON_ORBIT_SCALE = 1.2;
-
-function moonEquatorial(date) {
-  const d = globeDays(date);
-  const longitude = GLOBE_DEG * (218.316 + 13.176396 * d);
-  const anomaly = GLOBE_DEG * (134.963 + 13.064993 * d);
-  const latitude = GLOBE_DEG * (93.272 + 13.229350 * d);
-  const lambda = longitude + GLOBE_DEG * 6.289 * Math.sin(anomaly);
-  const beta = GLOBE_DEG * 5.128 * Math.sin(latitude);
-  return {
-    ra: Math.atan2(
-      Math.sin(lambda) * Math.cos(GLOBE_OBLIQUITY) - Math.tan(beta) * Math.sin(GLOBE_OBLIQUITY),
-      Math.cos(lambda)
-    ),
-    dec: Math.asin(Math.sin(beta) * Math.cos(GLOBE_OBLIQUITY) + Math.cos(beta) * Math.sin(GLOBE_OBLIQUITY) * Math.sin(lambda))
-  };
+function mapMoonRadius(z, near) {
+  return (MAP_MOON_RADIUS + 7.2 * (near - .5)) * (1 + .12 * z);
 }
 
 function moonVector(date) {
-  const moon = moonEquatorial(date);
-  const d = globeDays(date);
-  const sidereal = GLOBE_DEG * (280.16 + 360.9856235 * d);
-  const lon = wrapLongitude((sidereal - moon.ra) / GLOBE_DEG * -1);
-  const lat = moon.dec / GLOBE_DEG;
-  const phi = lat * GLOBE_DEG, lam = lon * GLOBE_DEG;
+  const time = Astronomy.MakeTime(date);
+  // Rotate from J2000 to the true equator of date before accounting for Earth's spin.
+  const moon = Astronomy.RotateVector(Astronomy.Rotation_EQJ_EQD(time), Astronomy.GeoMoon(time));
+  const {ra, dec} = Astronomy.EquatorFromVector(moon);
+  const phi = dec * GLOBE_DEG, lam = (ra - Astronomy.SiderealTime(time)) * 15 * GLOBE_DEG;
   const cphi = Math.cos(phi);
   return [cphi * Math.cos(lam), cphi * Math.sin(lam), Math.sin(phi)];
 }
 
 function moonOrbitPosition(date, lat, lon, radius) {
   const moon = moonVector(date);
-  const sun = sunVector(new Date(date));
-  const light = SunCalc.getMoonIllumination(date);
   const basis = globeBasis(lat, lon);
   const orbit = radius * MOON_ORBIT_SCALE;
   const east = moon[0] * basis.east[0] + moon[1] * basis.east[1] + moon[2] * basis.east[2];
   const north = moon[0] * basis.north[0] + moon[1] * basis.north[1] + moon[2] * basis.north[2];
   const z = moon[0] * basis.center[0] + moon[1] * basis.center[1] + moon[2] * basis.center[2];
+  const x = east * orbit, y = -north * orbit;
+  // Change depth cues while the Moon is clear of the rim. Only clipping
+  // and paint order switch at z = 0.
+  const f = Math.max(0, Math.min(1, .5 + z / .8));
+  const near = f * f * (3 - 2 * f);
+  const discRadius = mapMoonRadius(z, near);
+  const clearance = Math.hypot(x, y) - radius;
   return {
-    x: east * orbit,
-    y: -north * orbit,
+    x, y,
     z,
     front: z >= 0,
-    scale: 1 + .12 * z,
-    phase: light.phase,
-    fraction: light.fraction,
-    sunX: sun[0] * basis.east[0] + sun[1] * basis.east[1] + sun[2] * basis.east[2],
-    sunY: -(sun[0] * basis.north[0] + sun[1] * basis.north[1] + sun[2] * basis.north[2])
+    discRadius,
+    opacity: .78 + .22 * near,
+    visibility: z >= 0 ? 1 : Math.max(0, Math.min(1, .5 + clearance / (2 * discRadius)))
   };
 }
 
@@ -387,12 +346,4 @@ function sunVector(date) {
   const phi = sun.lat * GLOBE_DEG, lam = sun.lon * GLOBE_DEG;
   const cphi = Math.cos(phi);
   return [cphi * Math.cos(lam), cphi * Math.sin(lam), Math.sin(phi)];
-}
-
-function globeFade(rho, start, end) {
-  if (rho <= start) return 1;
-  if (rho >= end) return 0;
-  const t = (rho - start) / (end - start);
-  // Smootherstep reaches zero with a flat slope, so the rim does not band.
-  return 1 - t * t * t * (t * (t * 6 - 15) + 10);
 }

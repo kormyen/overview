@@ -233,14 +233,17 @@ function CloudLayer(art) {
   }
 
   // Reuse the unlit texture during playback. Source-atop keeps the gaps clear.
-  function illuminate(angle, {intensity, rose, uvGlow = 0, moon = 0}, style) {
+  function illuminate(angle, {intensity, rose, uvGlow = 0, moon = 0, sunPosition, moonPosition}, style) {
     const strength = {gold: .32, silver: .38, broken: .85, veil: .72, cells: .94, mist: .65,
       sunset: .95, front: 0}[style] ?? .72;
     const alpha = intensity * (strength + (1 - strength) * rose);
     const size = Math.min(current.width, current.height) / SKY_SIZE;
-    const x = current.width / 2 + skyTrackRadius() * size * Math.cos(angle);
-    const y = current.height / 2 + skyTrackRadius() * size * Math.sin(angle);
-    const next = alpha || moon ? [Math.round(moon * 255), Math.round(x), Math.round(y), Math.round(alpha * 255), Math.round(rose * 255), Math.round(uvGlow * 255)].join("/") : "off";
+    const x = current.width / 2 + size * (sunPosition?.x ?? skyTrackRadius() * Math.cos(angle));
+    const y = current.height / 2 + size * (sunPosition?.y ?? skyTrackRadius() * Math.sin(angle));
+    const mx = moonPosition ? current.width / 2 + size * moonPosition.x : x;
+    const my = moonPosition ? current.height / 2 + size * moonPosition.y : y;
+    const next = alpha || moon ? [Math.round(moon * 255), Math.round(mx), Math.round(my), Math.round(x), Math.round(y),
+      Math.round(alpha * 255), Math.round(rose * 255), Math.round(uvGlow * 255)].join("/") : "off";
     if (next === lightKey && fade.progress === 1) return;
     lightKey = fade.progress === 1 ? next : null;
     const ctx = current.getContext("2d");
@@ -249,7 +252,7 @@ function CloudLayer(art) {
     if (alpha) addSunlight(ctx, x, y, angle, size, alpha, rose, uvGlow);
     if (moon) {
       // Tint only the existing cloud texture. Keep the far side in blue shadow.
-      const light = ctx.createRadialGradient(x, y, 0, x, y, 360 * size);
+      const light = ctx.createRadialGradient(mx, my, 0, mx, my, 360 * size);
       light.addColorStop(0, "#ffffff");
       light.addColorStop(.25, "#e5f3ff");
       light.addColorStop(.55, "#91b9ed");

@@ -41,6 +41,17 @@ test("the session sky stays fixed at local midnight and responds to location cha
   assert.deepEqual(get(-36.85,174.76,"Pacific/Auckland").rotation.rot,nz.rotation.rot);
 });
 
+test("Map stars follow longitude continuously through release, the date line and equator", () => {
+  const get = ctx.fixedSkyFrame(new Date("2026-12-20T03:23Z"));
+  const frame = get(-36, 175, "UTC", true);
+  assert.equal(get(-36, 175, "Pacific/Auckland", true), frame);
+  const position = (lat, lon) => ctx.projectStar(stars[2445], get(lat, lon, "UTC", true), 400, true);
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  assert.ok(distance(position(-36, 175), position(-36, 176)) > 1);
+  assert.ok(distance(position(-.001, 175), position(.001, 175)) < .1);
+  assert.ok(distance(position(-36, 179.999), position(-36, -179.999)) < .1);
+});
+
 test("the night gradient fades at both edges, the centre and across the angle wrap", () => {
   const mask = (angle, r = 250) => ctx.nightMask(r * Math.cos(angle), r * Math.sin(angle), -1, 2);
   assert.equal(mask(-1.1), 0);

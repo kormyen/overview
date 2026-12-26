@@ -177,10 +177,20 @@ class SkyFeed {
     this.cacheKey = name && "overview-feed-v1-" + name;
   }
 
-  // One validated response per provider. A location change must never reuse
-  // the previous site's forecast. The URL includes the rounded coordinates.
+  // Keep recent places in memory and only the latest response on disk.
+  // Each URL includes the rounded coordinates and requested variables.
+  recent = new Map();
+
   restore(url, parse, interval, now) {
-    if (!this.cacheKey || !url) return;
+    if (!url) return;
+    const cached = this.recent.get(url);
+    this.recent.delete(url);
+    if (cached && now < cached.expires) {
+      Object.assign(this, cached);
+      this.restored = true;
+      return;
+    }
+    if (!this.cacheKey) return;
     try {
       const saved = JSON.parse(localStorage.getItem(this.cacheKey));
       if (saved?.url !== url || !Number.isFinite(saved.time) || saved.time > now) return;
@@ -199,8 +209,17 @@ class SkyFeed {
     return !!this.data && now < this.expires;
   }
 
+  rowsAt(now, time) {
+    const rows = this.data;
+    return this.usable(now) && rows.length && time >= rows[0].time && time <= rows.at(-1).time ? rows : null;
+  }
+
   update(url, parse, interval, now) {
     if (url !== this.url) {
+      if (this.url && this.usable(now)) {
+        this.recent.set(this.url, {data: this.data, expires: this.expires, retryAt: this.retryAt});
+        if (this.recent.size > 8) this.recent.delete(this.recent.keys().next().value);
+      }
       this.controller?.abort();
       this.controller = null;
       this.url = url;

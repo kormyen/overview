@@ -85,7 +85,7 @@ function Settings()
     const weather = subpage("weatherLocation", "Weather and location", () => this.citySearch.clear());
     const weatherPage = weather.page;
     this.showWeatherPage = weather.show;
-    new ElementLabel().setup(weatherPage, "Drag the globe in Map view or search for a city here. For live weather outside central Auckland, turn on Forecasts for custom coordinates.");
+    new ElementLabel().setup(weatherPage, "Drag the globe in Map view or search for a city here. Forecasts load when the globe stops moving.");
 
     const labs = new ElementButton();
     labs.setup(parent, "Labs");
@@ -138,8 +138,8 @@ function Settings()
 
     new ElementH2().setup(weatherPage, "Forecasts");
     option("forecast", "Online forecasts", true, weatherPage);
-    option("shareLocation", "Forecasts for custom coordinates", false, weatherPage);
-    new ElementLabel().setup(weatherPage, "Forecasts use coordinates rounded to 0.01°. This device saves the last forecast. After three hours without an update, the clock shows simulated conditions. Dates outside the forecast also use simulated weather.");
+    option("shareLocation", "Forecasts for custom coordinates", true, weatherPage);
+    new ElementLabel().setup(weatherPage, "Open-Meteo receives the selected coordinates rounded to 0.01°. Forecasts are cached for up to three hours. Map shows a dash for unavailable data. Clock labels simulated conditions.");
     this.weatherStatus = document.createElement("div");
     this.weatherStatus.className = "overview-setting-label";
     weatherPage.append(this.weatherStatus);
@@ -235,7 +235,7 @@ function Settings()
     source("City search from ", "Open-Meteo", "https://open-meteo.com/en/docs/geocoding-api", " using GeoNames data.");
     source("Hourly weather and wind in knots from ", "Open-Meteo", "https://open-meteo.com/", ".");
     source("Wave forecasts from ", "Open-Meteo Marine", "https://open-meteo.com/en/docs/marine-weather-api",
-      " (ECMWF, DWD, NOAA and Copernicus Marine). The ring brightens as the tide rises. Without tide data, brightness shows relative wave height.");
+      " (ECMWF, DWD, NOAA and Copernicus Marine). The Clock ring shows tide or wave height. The blue outline in Map is decorative.");
     source("Auckland chart datum from ", "LINZ standard port tidal levels",
       "https://www.linz.govt.nz/guidance/marine-information/tide-prediction-guidance/standard-port-tidal-levels", ".");
     source("Aurora forecasts from ", "NOAA SWPC", "https://www.swpc.noaa.gov/products/aurora-30-minute-forecast",

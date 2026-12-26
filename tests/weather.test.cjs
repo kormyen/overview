@@ -40,6 +40,18 @@ function clockAt(ctx, iso, zone = "UTC") {
   return clock;
 }
 
+test("only daytime Map sunlight expands beyond the original horizon glow", () => {
+  const ctx = load();
+  loadSkyScripts(ctx);
+  for (const distance of [-100, 0, 40, 70, 100, 360])
+    assert.equal(ctx.sunGlowScale(false, distance), 1);
+  for (const distance of [-100, 0, 40])
+    assert.equal(ctx.sunGlowScale(true, distance), 1);
+  assert.equal(ctx.sunGlowScale(true, 70), 1.6);
+  assert.equal(ctx.sunGlowScale(true, 100), 2.2);
+  assert.equal(ctx.sunGlowScale(true, 360), 2.2);
+});
+
 test("hourly rain includes showers and uses the end of the interval across midnight", () => {
   const ctx = load();
   const start = Date.parse("2026-01-03T10:00Z") / 1000;
@@ -1230,6 +1242,76 @@ test("saved feeds survive reload and failures, but never cross locations or disa
   assert.equal(offline.failed, false);
 });
 
+test("Map shows only fresh data for the settled location and selected instant", () => {
+  const ctx = load(), forecast = new ctx.SkyForecast(), events = new ctx.SkyEvents();
+  ctx.settings = {weather:{value:true}, waves:{value:true}};
+  const start = Date.UTC(2026, 11, 20, 0);
+  const clock = clockAt(ctx, "2026-12-20T01:20Z", "Asia/Kathmandu");
+  const scene = (now, locating = false) => events.current(clock, 27, 85, [,,, {rise:.25,set:.75}],
+    forecast, now, {mapMode:true, locating});
+  forecast.demo = true;
+  forecast.weather.failed = true;
+  forecast.waves = () => assert.fail("Map must not calculate a Clock wave contour");
+  const missing = s => {
+    assert.equal(s.simulated, false);
+    assert.equal(s.readingHour, null);
+    assert.equal(s.temperature, null);
+    assert.equal(s.visibility, null);
+    assert.equal(s.uv, null);
+    assert.equal(s.waves, null);
+    assert.equal(s.marineRows, null);
+    assert.ok(s.hours.every(row => !row));
+  };
+  missing(scene(0));
+  forecast.weather.data = Array.from({length: 6}, (_, i) => ({
+    time:start + i * 3600000, speed:10 + i, gust:15 + i, rain:i, showers:.5,
+    uv:5, temperature:18, visibility:25000
+  }));
+  forecast.weather.expires = 100;
+  forecast.marine.data = forecast.weather.data.map(({time}) => ({time, height:2, seaLevel:.8}));
+  forecast.marine.expires = 50;
+  const live = scene(1);
+  assert.equal(live.readingHour.speed, 11);
+  assert.equal(live.readingHour.gust, 17);
+  assert.equal(live.readingHour.rain, 2.5);
+  assert.equal(live.temperature, 18);
+  assert.equal(live.uv, 5);
+  assert.equal(live.visibility, 25000);
+  assert.equal(live.marineRows[0].seaLevel, .8);
+  assert.equal(live.waves, null);
+  for (const file of ["draw/sea", "readout"])
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file + ".js"), "utf8"), ctx);
+  assert.equal(ctx.selectedMarineAt(live, +clock.currentDate, "height"), 2);
+  missing(scene(2, true));
+  assert.equal(scene(50).waves, null);
+  assert.equal(scene(50).temperature, 18);
+  missing(scene(100));
+  clock.update("Asia/Kathmandu", start + 24 * 3600000);
+  missing(scene(3));
+});
+
+test("recent location forecasts are reused by URL and expire independently", async () => {
+  const ctx = load(), feed = new ctx.SkyFeed();
+  const calls = [];
+  ctx.fetch = async url => {
+    calls.push(url);
+    return {ok:true, json:async () => [{time:0, url}]};
+  };
+  const visit = (url, now) => feed.update(url, data => data, 100, now);
+  await visit("first", 0);
+  await visit("second", 10);
+  await visit("first", 20);
+  assert.equal(feed.rowsAt(20, 0)[0].url, "first");
+  assert.deepEqual(calls, ["first", "second"]);
+  await visit("second", 30);
+  ctx.fetch = async () => { throw Error("offline"); };
+  await visit("first", 300);
+  assert.equal(feed.rowsAt(300, 0), null);
+  await visit("second", 301);
+  assert.equal(feed.rowsAt(301, 0)[0].url, "second");
+  assert.equal(feed.rowsAt(310, 0), null);
+});
+
 test("a failed first forecast shows sample weather without creating forecast events", () => {
   const ctx = load();
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/data/weather/timeline.js"), "utf8"), ctx);
@@ -1382,6 +1464,31 @@ test("Auckland lunar arc crosses midnight and uses the local calendar date", () 
     const altitude = delta => ctx.SunCalc.getMoonPosition(new Date(midnight + (minute + delta) * 60000), -36.85, 174.76).altitude;
     assert.equal(altitude(-10) > 0, type === "set");
     assert.equal(altitude(10) > 0, type === "rise");
+  }
+});
+
+test("Map keeps forecast readings without building Clock weather or rainbow overlays", () => {
+  const ctx = load(), forecast = new ctx.SkyForecast(), events = new ctx.SkyEvents();
+  ctx.settings = {weather:{value:true}, waves:{value:false}};
+  const clock = clockAt(ctx, "2026-12-20T12:00Z");
+  const time = +clock.currentDate;
+  forecast.weather.data = Array.from({length:24}, (_, i) => ({
+    time:time + (i - 12) * 3600000, rain:12, speed:17, cloud:90, code:95, snow:1
+  }));
+  forecast.weather.expires = time + 3600000;
+  forecast.rainbows = () => [{time, minute:720}];
+  const render = mapMode => events.current(clock, 0, 0, [,,, {rise:.25, set:.75}], forecast, time, {mapMode});
+  for (const mode of [false, true, false]) {
+    const scene = render(mode);
+    assert.equal(scene.readingHour.rain, 12);
+    assert.equal(scene.readingHour.speed, 17);
+    if (mode) {
+      assert.ok(Object.values(scene.layers).every(layer => layer.length === 0));
+      assert.equal(scene.kind, "clear");
+    } else {
+      assert.equal(scene.layers.rainbows[0], 720);
+      assert.ok(scene.layers.rain.length && scene.layers.clouds.length);
+    }
   }
 });
 

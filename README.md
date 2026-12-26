@@ -21,7 +21,7 @@ This is a 24h clock face design that more literally references the origins of ho
 Switch to **Clock** and try dragging the Sun around until it sets. Then go back a few months and see how much earlier it disappears.
 
 - Turn the dial with your finger or mouse. One trip around is one day.
-- Drag left or right below the clock to go faster. In landscape, drag anywhere in the left column. At either end you can do 30 days a second.
+- Drag left or right on the digital time or below it to move through time. In landscape, use that same area in the left column. At either end you can do 30 days a second.
 - Scroll over the dial in **Clock** or over the time ruler in **Map**. Use **←** and **→** to go back or forward a day. Use **↑** to go forward a month and **↓** to go back a month.
 - Open **Timeline** to jump to a meteor shower, an eclipse or a break in the rain where you might see a rainbow.
 - Tap the clock to hide or show the numbers. Double-click it, press **Space** or use **Return to now** to come home.
@@ -37,21 +37,27 @@ Switch to **Clock** and try dragging the Sun around until it sets. Then go back 
 
 ## Reading the clock
 
-Overview opens in **Map** and remembers your last view. Drag the north-up globe to explore daylight and twilight. Pinch or scroll to zoom. The time follows longitude as you drag, then settles on an approximate local time zone from a one-degree grid. Check the time zone in Settings near coasts and borders.
+Overview opens in **Map** and remembers your last view. Drag the north-up globe to explore daylight and twilight. Pinch or scroll to zoom. The time follows local time zones as you drag, using an offline one-degree grid. Check the time zone in Settings near coasts and borders.
+
+The sky follows the Sun’s height at the centre of the globe as you drag. Map keeps the UV reading without the coloured glow.
+
+The Map Moon follows its real direction from the centre of Earth at the selected time. Its orbit is compressed to 1.25 Earth radii. At default zoom, the Moon beside Earth is about 15% of Earth's diameter. The same sunlight illuminates both spheres. Switch to Clock for the lunar phase seen from Earth.
+
+Both views show forecast readings. Only Clock draws weather effects such as clouds, rainbows and wind ribbons. Map rotates the stars and Milky Way with the globe. As you move through time, the blur follows the Sun’s path and grows stronger with speed.
 
 Switch to **Clock** to see the 24-hour dial. Noon is at the top and midnight is at the bottom. The Sun or Moon tells you the time.
 
 - **Gold** shows how much daylight you get. **Pale blue** shows when the Moon is up. The dots mark where each rises and sets.
 - **Wind** ribbons point downwind. Longer ones mean more wind. Rain streaks show when you might get wet.
-- **Sea** glows brightest at high tide and fades at low tide. If only wave data is available, the brighter bits show bigger waves.
+- **Sea** in Clock glows brightest at high tide and fades at low tide. If only wave data is available, the brighter bits show bigger waves. In Map the blue outline is decorative and stays visible while you move.
 
 The little numbers beside UV, temperature, rain and visibility are the day’s high and low. Wind gets gusts and direction. Sea gets wave height (∼) and water temperature.
 
 ## Where am I?
 
-The clock starts in central Auckland. No account or API key needed. Drag the globe or search for a city in **Settings → Weather and location**. Selecting a city centres the globe on it in Map view and updates the local time in either view. City searches go to Open-Meteo. Turn on **Forecasts for custom coordinates** for local weather. Choosing a city or dragging the globe turns off automatic browser location.
+The clock starts in central Auckland. No account or API key needed. Drag the globe or search for a city in **Settings → Weather and location**. Selecting a city centres the globe on it in Map view and updates the local time in either view. City searches go to Open-Meteo. Once the globe settles, Open-Meteo receives the selected coordinates rounded to two decimal places. You can disable **Forecasts for custom coordinates** in Settings. Choosing a city or dragging the globe turns off automatic browser location.
 
-If you go too far into the future or the past, the clock makes up the weather. Look for **Simulated** under the date.
+Map shows a dash while moving or when data is unavailable. It reuses forecasts for recently visited places, refreshes them hourly and stops using them after three hours. Clock can show sample weather labelled **Simulated**.
 
 **Sea** estimates height above chart datum (CD) in central Auckland. Elsewhere it shows height relative to mean sea level (MSL) unless you enter your port’s offset. Don’t use it for navigation.
 

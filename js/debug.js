@@ -61,8 +61,6 @@ class SkyDebug {
   }
 
   setupGlobeControls() {
-    const mask = document.getElementById("globeMask");
-    const fade = document.getElementById("globeFade");
     const opacity = document.getElementById("globeOpacity");
     const bands = document.getElementById("globeBands");
     const filled = document.getElementById("globeFilled");
@@ -70,24 +68,18 @@ class SkyDebug {
     const line = document.getElementById("globeLine");
     const dot = document.getElementById("globeDot");
     const show = style => {
-      mask.value = style.mask;
-      fade.value = style.fade;
       opacity.value = style.opacity;
       bands.checked = style.bands;
       filled.checked = style.filled;
       sunlight.value = style.sunlight;
       line.value = style.lineWidth;
       dot.checked = style.dot;
-      document.getElementById("globeMaskValue").textContent = style.mask.toFixed(2) + "× tide ring";
-      document.getElementById("globeFadeValue").textContent = style.fade.toFixed(2);
       document.getElementById("globeOpacityValue").textContent = Math.round(style.opacity * 100) + "%";
       document.getElementById("globeSunlightValue").textContent = Math.round(style.sunlight * 100) + "%";
       document.getElementById("globeLineValue").textContent = style.lineWidth.toFixed(1) + " px";
     };
     const apply = () => {
       const style = {
-        mask: clampGlobeMask(mask.value),
-        fade: clampGlobeFadeDistance(fade.value),
         opacity: clampGlobeOpacity(opacity.value),
         bands: bands.checked,
         filled: filled.checked,
@@ -100,7 +92,7 @@ class SkyDebug {
       show(style);
       this.refresh();
     };
-    for (const input of [mask, fade, opacity, bands, filled, sunlight, line, dot]) input.oninput = apply;
+    for (const input of [opacity, bands, filled, sunlight, line, dot]) input.oninput = apply;
     this.resetGlobe = () => {
       const style = resetGlobeStyle(localStorage);
       if (window.overview) window.overview.globeStyle = style;

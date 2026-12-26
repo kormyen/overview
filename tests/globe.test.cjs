@@ -4,9 +4,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const SunCalc = require("../js/lib/suncalc.js");
+const Astronomy = require("../js/lib/astronomy.browser.min.js");
 
-const ctx = vm.createContext({console, Math, Date, SunCalc});
-for (const file of ["data/earth/globe", "data/earth/timezones", "data/earth/timezone", "data/time/timegregorian"]) {
+const ctx = vm.createContext({console, Math, Date, SunCalc, Astronomy});
+for (const file of ["data/earth/globe", "data/earth/timezones", "data/earth/timezone", "data/time/timegregorian", "draw/sky"]) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file + ".js"), "utf8"), ctx);
 }
 vm.runInContext("Object.assign(this, {TimeGregorian, wallTime, clockWall})", ctx);
@@ -30,6 +31,34 @@ test("Auckland evening sun is still up, Fiji is nautical twilight and Rarotonga 
     const expected = SunCalc.getPosition(EVENING, lat, lon).altitude * 180 / Math.PI;
     assert.ok(Math.abs(ctx.solarElevation(EVENING, lat, lon) - expected) < .05);
   }
+});
+
+test("Map leaves UV available for the readout without tinting the sky or clouds", () => {
+  const scene = {uv: 11, t: 720, band: {rise: .25, set: .75}};
+  assert.equal(ctx.skyUV(scene, "map"), null);
+  assert.equal(scene.uv, 11);
+  assert.equal(ctx.skyUV(scene, "clock"), 11);
+  scene.example = true;
+  assert.equal(ctx.skyUV(scene, "map"), null);
+  assert.equal(ctx.skyUV(scene, "clock"), 9);
+});
+
+test("Map sky follows the globe through sunset, the date line and polar twilight", () => {
+  const sun = ctx.subsolarPoint(EVENING);
+  const samples = Array.from({length: 121}, (_, i) => {
+    const lon = ctx.wrapLongitude(sun.lon + 60 + i / 2);
+    return ctx.mapSunlight(EVENING, 0, lon, i * 2);
+  });
+  assert.ok(samples[0].day && !samples.at(-1).day);
+  for (let i = 1; i < samples.length; i++) {
+    const step = samples[i - 1].distance - samples[i].distance;
+    assert.ok(step > 0 && step <= 2.001);
+  }
+  const west = ctx.mapSunlight(EVENING, 35, 179.999, 1439.996);
+  const east = ctx.mapSunlight(EVENING, 35, -179.999, .004);
+  assert.ok(Math.abs(east.distance - west.distance) < .01);
+  const polar = ctx.mapSunlight(EVENING, 68, sun.lon, 720);
+  assert.ok(!polar.day && polar.distance > -10);
 });
 
 test("Auckland sunset on 23 December 2026 falls between 20:40 and 20:41 NZDT", () => {
@@ -110,7 +139,7 @@ test("horizontal drag changes only longitude and vertical drag changes only lati
   assert.equal(ctx.panGlobeLinear(-80, 10, 0, -400, degPerPx).lat, -85);
 });
 
-test("crossing the antimeridian keeps longitude and drag time continuous", () => {
+test("crossing the antimeridian preserves the unwrapped distance for city travel", () => {
   const degPerPx = 0.5;
   const startLon = 174.8;
   const crossed = ctx.panGlobeLinear(-36.8, startLon, -20.4, 0, degPerPx);
@@ -130,8 +159,6 @@ test("globe labs defaults, clamps, persistence and reset", () => {
     setItem(key, value) { this.data[key] = String(value); }
   };
   const defaults = ctx.readGlobeStyle(storage);
-  assert.equal(defaults.mask, 1.28);
-  assert.equal(defaults.fade, 0.56);
   assert.equal(defaults.bands, true);
   assert.equal(defaults.filled, false);
   assert.equal(defaults.opacity, 1);
@@ -139,16 +166,10 @@ test("globe labs defaults, clamps, persistence and reset", () => {
   assert.equal(defaults.lineWidth, 0.8);
   assert.equal(defaults.dot, true);
   assert.equal(ctx.clampGlobeLineWidth(9), 3);
-  const range = ctx.globeFadeRange(defaults.mask, defaults.fade);
-  assert.ok(Math.abs(range[0] - 0.72) < 1e-12);
-  assert.ok(Math.abs(range[1] - 1.28) < 1e-12);
-  assert.equal(ctx.clampGlobeMask(3), 1.6);
-  assert.equal(ctx.clampGlobeFadeDistance(0), 0.08);
   assert.equal(ctx.clampGlobeOpacity(1.4), 1);
   assert.equal(ctx.clampGlobeOpacity(-1), 0);
-  ctx.writeGlobeStyle(storage, {mask: 1.1, fade: 0.2, bands: false, filled: true, opacity: 0.4, sunlight: 0.3, lineWidth: 1.6, dot: false});
+  ctx.writeGlobeStyle(storage, {bands: false, filled: true, opacity: 0.4, sunlight: 0.3, lineWidth: 1.6, dot: false});
   const saved = ctx.readGlobeStyle(storage);
-  assert.equal(saved.mask, 1.1);
   assert.equal(saved.bands, false);
   assert.equal(saved.filled, true);
   assert.equal(saved.opacity, 0.4);
@@ -183,37 +204,41 @@ test("globe release velocity ignores a pause and coast decays across the antimer
   assert.equal(cancelled.moving, false);
 });
 
-test("globe fade is half opaque on the tide ring and gone past it", () => {
-  const fade = (rho) => ctx.globeFade(rho, .72, 1.28);
-  assert.equal(fade(.7), 1);
-  assert.ok(Math.abs(fade(1) - .5) < 1e-12);
-  assert.equal(fade(1.28), 0);
-  assert.equal(fade(1.44), 0);
-  const nearEnd = fade(1.27);
-  assert.ok(nearEnd > 0 && nearEnd < 0.02);
+test("zoomed map shading and coastlines reach beyond the original globe radius", () => {
+  const strokes = [];
+  let pixels;
+  const layer = {
+    setTransform() {}, clearRect() {}, save() {}, restore() {}, beginPath() {},
+    moveTo() {}, lineTo(x, y) { strokes.push([x, y, this.globalAlpha]); }, stroke() {},
+    createImageData(w, h) { return {width:w, data:new Uint8ClampedArray(w*h*4)}; },
+    putImageData(image) { pixels = image; }
+  };
+  const sandbox = vm.createContext({
+    Math, Date, LAND_50M: [[50, 0, 51, 0, 52, 1]],
+    document: {createElement: () => ({getContext: () => layer})}
+  });
+  for (const file of ["data/earth/globe", "draw/globe"])
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file + ".js"), "utf8"), sandbox);
+  const canvas = {canvas:{width:1000,height:1000}, getTransform:()=>({a:1}),
+    save() {}, restore() {}, beginPath() {}, arc() {}, clip() {}, drawImage() {},
+    stroke() {}, moveTo() {}, lineTo() {}};
+  const style = {...sandbox.readGlobeStyle(null), dot:false, opacity:.75};
+  new sandbox.DrawGlobe().display(canvas, EVENING, 0, 0, false, 2, style);
+  assert.ok(strokes.some(([x, , alpha]) => x > 320 && alpha === .75));
+  const alpha = (x, y) => pixels.data[(y * pixels.width + x) * 4 + 3];
+  assert.ok(alpha(350, 192) > 0);
+  assert.equal(alpha(0, 0), 0);
 });
 
 test("globe drag covers the clock above the lower swipe bar", () => {
   const input = fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8");
   assert.match(input, /readViewMode\(\) !== "map"/);
   assert.doesNotMatch(input, /globeDragRadius/);
-  const fade = (rho) => ctx.globeFade(rho, .72, 1.28);
-  assert.equal(fade(1.28), 0);
-  assert.equal(fade(1.44), 0);
-  assert.equal(fade(1.78), 0);
-});
-
-test("globe wash fades out on the screen mask at every zoom", () => {
-  const globe = fs.readFileSync(path.join(__dirname, "../js/draw/globe.js"), "utf8");
-  assert.match(globe, /const washRadius = Math\.min\(radius, visibleRadius \* fadeRange\[1\]\);/);
-  assert.match(globe, /createRadialGradient\(0, 0, 0, 0, 0, washRadius\)/);
-  assert.doesNotMatch(globe, /createRadialGradient\(0, 0, 0, 0, 0, radius\)/);
-  assert.match(globe, /Math\.min\(384, Math\.round\(radius \* 2 \* detail\)\)/);
 });
 
 test("a new globe grab starts from the live coasted preview", () => {
   const input = fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8");
-  assert.match(input, /const held = liveGlobe\(\);/);
+  assert.match(input, /const held = view\.globePreview;/);
   assert.match(input, /lat: held\?\.lat \?\? view\.location\?\.lat/);
   assert.match(input, /coast = null;/);
 });
@@ -242,9 +267,11 @@ test("clock mode restores main sun glow, cloud fade, year ring and paint order",
   const input = fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8");
   assert.match(sky, /glow\(0, 0, 90, halo, \.29 \* gain \* glisten\)/);
   assert.match(sky, /glow\(x, y, halo, rgb, strength \* fade\)/);
-  assert.match(sky, /mapMode \? trackRadius : 0/);
-  assert.match(sky, /if \(!mapMode && settings\.wind\.value\)/);
-  assert.match(sky, /if \(mapMode\) \{\s*paintWater\(\);/);
+  assert.match(sky, /mapMode \? earthRadius : 0/);
+  assert.match(sky, /const showWind = !mapMode && settings\.wind\.value/);
+  assert.match(sky, /if \(showWind\) \{[^}]*wind\(\);/);
+  assert.equal(sky.match(/\bwind\(\);/g).length, 1);
+  assert.match(sky, /if \(mapMode\) paintWater\(\);/);
   assert.match(clouds, /mapMode\s*\? cloudEdge\(d\) : skyEase\(\(d - 63\) \/ 210\)/);
   assert.match(clouds, /skyEase\(\(d - 95\) \/ 172\)/);
   assert.match(staticWeather, /if \(mapMode\) softenCloudMask/);
@@ -318,60 +345,9 @@ test("re-anchoring from one finger to two and back does not jump", () => {
   assert.equal(pointers.size, 0);
 });
 
-test("zoomed drag across the antimeridian keeps time continuous", () => {
-  const deg = ctx.globeDegreesPerPixel(140, 3);
-  const crossed = ctx.panGlobeLinear(-36.8, 174.8, -40, 0, deg);
-  assert.ok(crossed.lon < 0);
-  assert.ok(crossed.deltaLon > 0 && crossed.deltaLon < 20);
-  const offset = ctx.dragSolarOffset(13 * 60, crossed.deltaLon);
-  assert.ok(offset > 13 * 60 && offset < 14 * 60);
-});
-
-test("drag preview uses a continuous longitude offset instead of IANA jumps", () => {
-  const instant = new Date("2026-12-23T11:04:00Z");
-  const clock = new ctx.TimeGregorian(instant);
-  clock.offset = 0;
-  const auckland = ctx.solarOffsetMinutes(instant, "Pacific/Auckland");
-  clock.update("Pacific/Auckland", +instant, auckland);
-  assert.equal(ctx.clockWall(clock).getUTCHours(), 0);
-  assert.equal(ctx.clockWall(clock).getUTCMinutes(), 4);
-  const moved = ctx.dragSolarOffset(auckland, -15);
-  clock.update("Pacific/Auckland", +instant, moved);
-  assert.equal(ctx.clockWall(clock).getUTCHours(), 23);
-  assert.equal(ctx.clockWall(clock).getUTCMinutes(), 4);
-  const input = fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8");
-  const overview = fs.readFileSync(path.join(__dirname, "../js/overview.js"), "utf8");
-  assert.match(input, /drag\.solarOffset = dragSolarOffset\(drag\.startOffset, drag\.totalDeltaLon\)/);
-  assert.match(overview, /globePreview\?\.solarOffset \?\? null/);
-});
-
-test("continuous drag time starts from the displayed Auckland offset and wraps the antimeridian", () => {
-  const instant = new Date("2026-12-23T17:45:00Z");
-  const start = ctx.solarOffsetMinutes(instant, "Pacific/Auckland");
-  assert.ok(Math.abs(start - 13 * 60) < 1);
-  const clock = new ctx.TimeGregorian(instant);
-  clock.offset = 0;
-  clock.update("Pacific/Auckland", +instant, start);
-  assert.equal(ctx.clockWall(clock).getUTCHours(), 6);
-  assert.equal(ctx.clockWall(clock).getUTCMinutes(), 45);
-  const crossed = ctx.panGlobeLinear(-36.8, 179.2, -8, 0, 0.5);
-  assert.ok(crossed.lon < 0);
-  const offset = ctx.dragSolarOffset(start, crossed.deltaLon);
-  assert.ok(Math.abs(offset - start - crossed.deltaLon * 4) < 1e-9);
-  assert.ok(Math.abs(offset - start) < 30);
-});
-
-test("settle ease takes the shortest offset and lands on the civil zone", () => {
+test("city transitions take the shortest correction across the date line", () => {
   assert.equal(ctx.shortestOffsetDelta(13 * 60, -10 * 60), 60);
   assert.equal(ctx.shortestOffsetDelta(-10 * 60, 13 * 60), -60);
-  assert.equal(ctx.settleOffset(100, 160, 0), 100);
-  assert.equal(ctx.settleOffset(100, 160, 520), 160);
-  const mid = ctx.settleOffset(100, 160, 260);
-  assert.ok(mid > 100 && mid < 160);
-  const input = fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8");
-  assert.match(input, /function beginSettle/);
-  assert.match(input, /held\?\.solarOffset \?\? displayedOffset\(\)/);
-  assert.match(input, /solarOffset: view\.globePreview\?\.solarOffset \?\? settle\.from/);
 });
 
 test("offline timezone lookup finds Auckland, London, New York and Tokyo", () => {
@@ -430,7 +406,7 @@ test("view mode defaults to map and clock restores the original dial geometry", 
   assert.match(weather, /mode === "clock" \? 0 : SKY_DIAL_TURN/);
   assert.match(sky, /if \(!mapMode\) \{/);
   assert.match(sky, /drawHourMarks\(target, shared, a, t, band, minimal, 179\)/);
-  assert.match(sky, /if \(mapMode && Number\.isFinite\(globeLat\)/);
+  assert.match(sky, /if \(hasGlobe\) \{\s*globe\.display/);
   assert.match(input, /readViewMode\(\) === "map"/);
   const store = {data: {}, getItem(key) { return this.data[key] ?? null; }, setItem(key, value) { this.data[key] = String(value); }};
   vm.runInContext(weather, ctx);
@@ -442,12 +418,38 @@ test("view mode defaults to map and clock restores the original dial geometry", 
   assert.equal(ctx.skyDialTurn("clock"), 0);
 });
 
-test("map limb light tapers from day to night and the moon changes depth around the earth", () => {
-  assert.equal(ctx.limbLight(12), 1);
-  assert.equal(ctx.limbLight(-12), 0);
-  const twilight = ctx.limbLight(-6);
-  assert.ok(twilight > 0 && twilight < 1);
-  assert.ok(ctx.limbLight(-2) > ctx.limbLight(-10));
+test("Map lights both spheres from the same Sun and concentrates the glow on the facing rim", () => {
+  const date = new Date("2026-12-23T00:00:00Z");
+  const point = ctx.subsolarPoint(date);
+  const noon = ctx.globeSunlight(date, point.lat, point.lon, 228);
+  const midnight = ctx.globeSunlight(date, -point.lat, point.lon + 180, 228);
+  assert.ok(noon.fraction > .99999 && midnight.fraction < .00001);
+  assert.ok(noon.strength < 1e-10 && midnight.strength < 1e-10);
+  for (const sign of [-1, 1]) {
+    const sun = ctx.globeSunlight(date, 0, point.lon - sign * 90, 228);
+    assert.ok(Math.abs(sun.fraction - .5) < 1e-10);
+    assert.ok(sign * sun.x > 0 && sun.y > 0);
+    assert.ok(Math.abs(Math.hypot(sun.x, sun.y) - 228) < 1e-9);
+    assert.ok(ctx.limbLightAt(sun.angle, sun) > .9999);
+    assert.equal(ctx.limbLightAt(sun.angle + Math.PI, sun), 0);
+    assert.ok(ctx.limbLightAt(sun.angle + Math.PI / 3, sun) < .02);
+  }
+});
+
+test("Moon depth cues stay continuous across the near and far sides", () => {
+  const date = new Date("2026-12-23T00:00:00Z");
+  const [x, y] = ctx.moonVector(date);
+  const lon = Math.atan2(y, x) * 180 / Math.PI + 90;
+  const front = ctx.moonOrbitPosition(date, 0, lon - .001, 228);
+  const back = ctx.moonOrbitPosition(date, 0, lon + .001, 228);
+  assert.ok(front.front && !back.front);
+  for (const field of ["discRadius", "opacity", "visibility"])
+    assert.ok(Math.abs(front[field] - back[field]) < .001, field);
+  assert.equal(front.visibility, 1);
+  assert.equal(back.visibility, 1);
+});
+
+test("map Moon moves around Earth and passes over the tide ring on the near side", () => {
   const noon = new Date("2026-12-23T00:00:00Z");
   const moon = ctx.moonOrbitPosition(noon, -36.8485, 174.7633, 228);
   assert.equal(typeof moon.front, "boolean");
@@ -457,17 +459,54 @@ test("map limb light tapers from day to night and the moon changes depth around 
   assert.match(sky, /function drawLitLimb/);
   assert.match(sky, /function drawOrbitMoon/);
   assert.match(sky, /if \(moonOrbit && !moonOrbit\.front\) drawOrbitMoon/);
-  assert.match(sky, /if \(moonOrbit && moonOrbit\.front\) drawOrbitMoon/);
+  assert.ok(sky.indexOf("if (moonOrbit && !moonOrbit.front)") < sky.indexOf("if (mapMode) paintWater();"));
+  assert.ok(sky.indexOf("if (mapMode) paintWater();") < sky.indexOf("if (moonOrbit && moonOrbit.front)"));
 });
 
 test("map mode draws a uniform cyan rim and clock mode keeps the tide curve", () => {
   const sky = fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8");
   const sea = fs.readFileSync(path.join(__dirname, "../js/draw/sea.js"), "utf8");
-  assert.match(sky, /if \(mapMode\) \{\s*drawUniformWater\(c, waterGlow\);/);
+  assert.match(sky, /const paintWater = \(\) => \{\s*if \(mapMode\) \{\s*if \(settings.waves.value\) drawUniformWater\(c, earthRadius, waterGlow\);\s*return;/);
   assert.match(sky, /drawSkyTide\(c, a, clock, tide \? series : null/);
   assert.match(sea, /function drawUniformWater/);
   assert.match(sea, /strokeStyle = "rgba\(149,246,233,\.78\)"/);
   assert.doesNotMatch(sea.slice(sea.indexOf("function drawUniformWater")), /tideGradient|series\.height|rollingHeight/);
+});
+
+test("Map outline, clip and glow follow the zoomed radius until fully offscreen", () => {
+  const sea = fs.readFileSync(path.join(__dirname, "../js/draw/sea.js"), "utf8");
+  const {drawUniformWater} = vm.runInNewContext(sea + "\n;({drawUniformWater})");
+  const radii = [];
+  const c = {
+    canvas: {width: 1100, height: 2000}, getTransform: () => ({a: 2}),
+    save() {}, restore() {}, beginPath() {}, clip() {}, translate() {}, stroke() {},
+    arc(x, y, r) { radii.push(r); }
+  };
+  for (const zoom of [1, 1.5, 2, 10, 1]) {
+    radii.length = 0;
+    drawUniformWater(c, 228 * zoom, 2);
+    assert.deepEqual(radii, zoom === 10 ? [] : Array(3).fill(228 * zoom));
+  }
+});
+
+test("map Moon aligns with JPL Horizons and keeps its compact orbit", () => {
+  // Horizons 301, observer 500@399, apparent RA and Dec. Subtract Greenwich
+  // apparent sidereal angle from RA to obtain east longitude at each UTC instant.
+  const samples = [
+    ["2026-12-01T00:00:00Z", 8.507576, 87.132617],
+    ["2026-12-19T12:00:00Z", 13.953529, 113.448972],
+    ["2026-12-26T00:00:00Z", 21.461455, 29.904754],
+    ["2027-01-01T00:00:00Z", -13.824878, 100.632474]
+  ];
+  for (const [utc, lat, lon] of samples) {
+    const date = new Date(utc);
+    const overhead = ctx.moonOrbitPosition(date, lat, lon, 228);
+    assert.ok(overhead.front && Math.acos(overhead.z) * 180 / Math.PI < .005, utc);
+    const limb = ctx.moonOrbitPosition(date, 0, lon - 90, 228);
+    assert.ok(Math.abs(Math.hypot(limb.x, limb.y) - 228 * 1.25) < .001, utc);
+    assert.ok(Math.abs(limb.discRadius - 33.2) < .01, utc);
+    assert.ok(Math.hypot(limb.x, limb.y) - limb.discRadius > 228);
+  }
 });
 
 test("map moon crosses the earth disc on the near side and stays behind on the far side", () => {
@@ -487,11 +526,15 @@ test("map moon crosses the earth disc on the near side and stays behind on the f
   const behind = ctx.moonOrbitPosition(date, -lat, lon + 180, radius);
   assert.equal(behind.front, false);
   assert.ok(Math.hypot(behind.x, behind.y) < radius);
+  assert.equal(behind.visibility, 0);
   let previous = null;
   for (let hour = 0; hour <= 24; hour++) {
     const moon = ctx.moonOrbitPosition(new Date(+date + hour * 3600000), -36.8485, 174.7633, radius);
     const rho = Math.hypot(moon.x, moon.y);
-    assert.ok(rho <= radius * 1.2 + 1e-6);
+    assert.ok(rho <= radius * 1.25 + 1e-6);
+    const f = Math.max(0, Math.min(1, .5 + moon.z / .8));
+    const previousRadius = (7.4 + 1.8 * f * f * (3 - 2 * f)) * (1 + .12 * moon.z);
+    assert.ok(Math.abs(moon.discRadius - 4 * previousRadius) < 1e-9);
     if (previous) assert.ok(Math.hypot(moon.x - previous.x, moon.y - previous.y) < radius * .7);
     previous = moon;
   }
@@ -510,10 +553,11 @@ test("lit limb glow samples a continuous mask instead of segmented strokes", () 
   assert.doesNotMatch(limb, /for \(let i = 0; i < 180; i\+\+\)/);
   assert.doesNotMatch(limb, /shadowBlur/);
   const date = new Date("2026-12-23T17:45:00Z");
-  let previous = ctx.limbLightAt(0, date, -36.8485, 174.7633);
+  const sun = ctx.globeSunlight(date, ...AUCKLAND, 228);
+  let previous = ctx.limbLightAt(0, sun);
   let maxStep = 0, night = 1, day = 0;
   for (let i = 1; i <= 720; i++) {
-    const light = ctx.limbLightAt(i / 720 * Math.PI * 2, date, -36.8485, 174.7633);
+    const light = ctx.limbLightAt(i / 720 * Math.PI * 2, sun);
     maxStep = Math.max(maxStep, Math.abs(light - previous));
     night = Math.min(night, light);
     day = Math.max(day, light);

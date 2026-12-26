@@ -32,7 +32,7 @@ function Overview() {
   // Measure only on layout changes. Keep the dial steady while the UI fades.
   const when = document.getElementById("when");
   const conditions = document.getElementById("conditions");
-  let layoutDirty = true, dialLimit = Infinity, rulerCenter;
+  let layoutDirty = true, dialLimit = Infinity, rulerCenter, swipeTop;
   const observer = new ResizeObserver(() => {
     layoutDirty = true;
     this.refresh();
@@ -45,6 +45,7 @@ function Overview() {
       const time = when.getBoundingClientRect();
       const weather = conditions.getBoundingClientRect();
       rulerCenter = time.left + time.width / 2;
+      swipeTop = time.top; // The digital time is the first row of #when.
       const clearance = width > height
         ? Math.min(width / 2 - time.right, conditions.hidden ? Infinity : weather.left - width / 2)
         : Math.min(time.top - height / 2, height / 2 - weather.bottom);
@@ -125,20 +126,21 @@ function Overview() {
       lastSecond = second;
       lastMinute = debug.minute;
       sun.updateGregorian(clock, globe.lat, globe.lon);
-      if (!mapMode || !globePreview) forecast.update(lat, lon, now, invalidate, editing || debug.active);
+      const locating = mapMode && !!globePreview;
+      if (!locating) forecast.update(lat, lon, now, invalidate, editing || debug.active);
       preview.hidden = debug.open || editing || !debug.active;
       if (debug.index === "extreme") preview.textContent = "Preview · " + debug.extreme + " · Return to clock";
       else if (debug.active) preview.textContent = SKY_EXAMPLES[debug.index] + " · Return to clock";
       const key = !debug.active && settings.tide.value ? settings.stormglassKey.value.trim() : "";
-      if ((!mapMode || !globePreview) && !editing && !debug.active) {
+      if (!locating && !editing && !debug.active) {
         tide.updateTides(lat, lon, key, now)?.then(invalidate);
       }
-      const matching = key && tide.key === key && tide.location === [Number(lat), Number(lon)].join(",");
+      const matching = !locating && key && tide.key === key && tide.location === [Number(lat), Number(lon)].join(",");
       series = matching && tide.result?.covers(+clock.currentDate) ? tide.result : null;
       const status = tide.status || "";
       if (settings.tideStatus.textContent !== status) settings.tideStatus.textContent = status;
       scene = debug.active ? debug.scene() :
-        events.current(clock, globe.lat, globe.lon, sun.result, forecast, now);
+        events.current(clock, globe.lat, globe.lon, sun.result, forecast, now, {mapMode, locating});
       const message = debug.active ? "" :
         scene.simulated ? (forecast.status || "This date is outside the forecast. Weather is simulated.") :
         scene.saved ? "Showing the last forecast saved on this device." :
@@ -152,16 +154,16 @@ function Overview() {
     this.dial = {x, y, height, rulerCenter: width > height && !debug.active ? rulerCenter : x,
       deadZone: size * .07, radius: size * 228 / SKY_SIZE,
       globeRadius: size * 228 / SKY_SIZE, globeDragRadius: size * SKY_TRACK_RADIUS / SKY_SIZE,
-      swipeTop: y + size * 202 / SKY_SIZE};
+      swipeTop};
     // The visible bitmap is the cache for stars, lighting, water, wind and
     // weather. Guide motion must not invalidate it or duplicate that bitmap.
     const minute = Math.floor(+clock.currentDate / 60000);
     const key = cached && !clock.travelRate && !clock.spinBlur ?
-      [this.lightAnimation, minute, clock.offset, width, height, ratio, size, lat, lon, globe.lat, globe.lon, clock.zone, debug.minute,
+      [this.lightAnimation, minute, clock.offset, width, height, ratio, size, lat, lon, globe.lat, globe.lon, clock.zone, clock.solarOffset, debug.minute,
         scene.kind, scene.shadow?.amount, editing, settings.year.value, settings.wind.value,
         settings.timeOfDay.value, settings.minimalMarks.value, settings.uv.value,
         settings.weather.value, settings.tide.value, settings.waves.value,
-        readViewMode(), sky.globeZoom, sky.globeStyle.mask, sky.globeStyle.fade, sky.globeStyle.bands,
+        readViewMode(), sky.globeZoom, sky.globeStyle.bands,
         sky.globeStyle.filled, sky.globeStyle.opacity, sky.globeStyle.sunlight,
         sky.globeStyle.lineWidth, sky.globeStyle.dot].join("/") : null;
     let fading = false;
