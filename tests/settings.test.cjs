@@ -16,7 +16,7 @@ function load(timeZone = "Europe/London") {
       getItem: key => cache.get(key) ?? null,
       setItem: (key, value) => cache.set(key, String(value))
     },
-    navigator: {},
+    navigator: {}, Event, EventTarget,
     console
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/settings/settings.js"), "utf8"), context);
@@ -59,6 +59,9 @@ test("browser geolocation updates coordinates and the device time zone", () => {
   settings.latitude = field(-36.85);
   settings.longitude = field(174.76);
   settings.zone = zoneSelect("Pacific/Auckland");
+  settings.container = new EventTarget();
+  let updated;
+  settings.container.addEventListener("input", () => updated = cache.get("settingZone"));
   context.navigator.geolocation = {
     getCurrentPosition(success) {
       success({coords: {latitude: 51.5, longitude: -0.12}});
@@ -67,10 +70,36 @@ test("browser geolocation updates coordinates and the device time zone", () => {
 
   settings.requestBrowserGeolocation();
 
+  assert.equal(updated, "Europe/London");
   assert.equal(settings.latitude.value, 51.5);
   assert.equal(settings.longitude.value, -0.12);
   assert.equal(settings.chartDatum.value, "");
   assert.equal(settings.zone.value, "Europe/London");
+  assert.equal(cache.get("settingZone"), "Europe/London");
+});
+
+test("late callbacks cannot overwrite a newer location or disable a new request", () => {
+  const {context, cache} = load();
+  const settings = new context.Settings();
+  settings.geolocation = field(true);
+  settings.zone = zoneSelect("Pacific/Auckland");
+  settings.latitude = field(-36.85);
+  settings.longitude = field(174.76);
+  settings.chartDatum = field("1.94");
+  const requests = [];
+  context.navigator.geolocation = {
+    getCurrentPosition(success, failure) { requests.push({success, failure}); }
+  };
+  settings.requestBrowserGeolocation();
+  settings.requestBrowserGeolocation();
+  settings.requestBrowserGeolocation();
+  requests[0].failure();
+  requests[1].success({coords: {latitude: 10, longitude: 20}});
+  assert.equal(settings.geolocation.value, true);
+  assert.equal(settings.latitude.value, -36.85);
+  assert.equal(cache.has("settingZone"), false);
+  requests[2].success({coords: {latitude: 51.5, longitude: -0.12}});
+  assert.equal(settings.latitude.saved, 51.5);
   assert.equal(cache.get("settingZone"), "Europe/London");
 });
 

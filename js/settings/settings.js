@@ -260,15 +260,19 @@ function Settings()
     }
   }
 
+  let locationRequest = 0;
   this.requestBrowserGeolocation = function()
   {
+    const request = ++locationRequest;
+    const active = () => request === locationRequest && this.geolocation.value;
     const failed = () => {
+      if (!active()) return;
       this.geolocation.setValue(false);
       this.geolocation.save();
     };
     if (!navigator.geolocation) return failed();
     navigator.geolocation.getCurrentPosition(({coords}) => {
-      if (!this.geolocation.value) return;
+      if (!active()) return;
       this.chartDatum.setValue("");
       this.chartDatum.save();
       this.latitude.setValue(coords.latitude);
@@ -276,6 +280,9 @@ function Settings()
       this.latitude.save();
       this.longitude.save();
       applyDeviceTimeZone(this.zone);
+      this.refreshLocationRow?.();
+      // A permission prompt may finish after Settings closes.
+      this.container?.dispatchEvent(new Event("input", {bubbles: true}));
     }, failed);
   }
 
