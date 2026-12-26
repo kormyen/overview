@@ -57,6 +57,22 @@ If you go too far into the future or the past, the clock makes up the weather. L
 
 [To do](DO.md) · [Ideas](IDEAS.md) · [Research and data sources](RESEARCH.md)
 
+## Run locally
+
+Serve the repository root over HTTP. There is no build step.
+
+```
+python3 -m http.server 8000
+```
+
+Then open [http://localhost:8000/](http://localhost:8000/).
+
+## Testing
+
+```
+node --test tests/*.cjs
+```
+
 ## Licence
 
 I’ve shared the source so you can see how I made the clock. If you’d like to reuse my work, please ask me first. [All rights reserved](LICENSE).

@@ -1,3 +1,14 @@
+// Browser geolocation is the device's current position. Prefer that device's
+// IANA zone when the settings list includes it; otherwise follow device time.
+function applyDeviceTimeZone(zone)
+{
+  const name = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const options = zone.options ? Array.from(zone.options, option => option.value) : null;
+  zone.value = name && (!options || options.includes(name)) ? name : "";
+  localStorage.setItem("settingZone", zone.value);
+  return zone.value;
+}
+
 function Settings()
 {
   this.container;
@@ -249,21 +260,29 @@ function Settings()
     }
   }
 
+  let locationRequest = 0;
   this.requestBrowserGeolocation = function()
   {
+    const request = ++locationRequest;
+    const active = () => request === locationRequest && this.geolocation.value;
     const failed = () => {
+      if (!active()) return;
       this.geolocation.setValue(false);
       this.geolocation.save();
     };
     if (!navigator.geolocation) return failed();
     navigator.geolocation.getCurrentPosition(({coords}) => {
-      if (!this.geolocation.value) return;
+      if (!active()) return;
       this.chartDatum.setValue("");
       this.chartDatum.save();
       this.latitude.setValue(coords.latitude);
       this.longitude.setValue(coords.longitude);
       this.latitude.save();
       this.longitude.save();
+      applyDeviceTimeZone(this.zone);
+      this.refreshLocationRow?.();
+      // A permission prompt may finish after Settings closes.
+      this.container?.dispatchEvent(new Event("input", {bubbles: true}));
     }, failed);
   }
 
