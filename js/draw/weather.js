@@ -2,7 +2,33 @@
 
 // Leave room outside the hour marks for the wave contour.
 const SKY_SIZE = 550;
+// The clock uses the original inner track. The map uses the outer rim.
 const SKY_TRACK_RADIUS = 145;
+const MAP_TRACK_RADIUS = 228;
+// Rotate the dial 90° counter-clockwise: noon on the left, midnight on the right.
+const SKY_DIAL_TURN = -Math.PI / 2;
+
+function readViewMode(storage) {
+  try {
+    return (storage || localStorage).getItem("settingViewMode") === "clock" ? "clock" : "map";
+  } catch {
+    return "map";
+  }
+}
+
+function writeViewMode(mode, storage) {
+  const next = mode === "clock" ? "clock" : "map";
+  (storage || localStorage).setItem("settingViewMode", next);
+  return next;
+}
+
+function skyTrackRadius(mode = readViewMode()) {
+  return mode === "clock" ? SKY_TRACK_RADIUS : MAP_TRACK_RADIUS;
+}
+
+function skyDialTurn(mode = readViewMode()) {
+  return mode === "clock" ? 0 : SKY_DIAL_TURN;
+}
 
 const TRAVEL_FADE_MS = 90;
 

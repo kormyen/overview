@@ -15,7 +15,7 @@ function skyTickColor(q, minute, band) {
   return sunlightAt(band, q * 15).day ? "#f9fafb" : "#becce0";
 }
 
-function drawHourMarks(c, shared, a, t, band, minimal) {
+function drawHourMarks(c, shared, a, t, band, minimal, radius = 179) {
   const hour = Math.floor(t / 60);
   const rise = band.rise * 1440, set = band.set * 1440;
   for (let q = 0; q < 96; q++) {
@@ -30,7 +30,7 @@ function drawHourMarks(c, shared, a, t, band, minimal) {
     c.globalAlpha = skyTickOpacity(d, special, part, minimal);
     c.fillStyle = skyTickColor(q, t, band);
     shared.applyGraduationShadow(c);
-    c.fillRect(179, -0.92, part ? 4.4 : q % 24 ? 9 : 13, 1.84);
+    c.fillRect(radius, -0.92, part ? 4.4 : q % 24 ? 9 : 13, 1.84);
     c.restore();
   }
 }

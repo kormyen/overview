@@ -88,7 +88,32 @@ const CLOUD_MOTION = {
   sunset: [ 8, -4, 12, 16, .26, .13]
 };
 
-function cloudPixel(data, i, style, x, y, d, cover, live = false, seconds = null) {
+// Rise from a clear dial centre, and finish only past the screen edge.
+// Smootherstep keeps the slope at zero where the cloud layer becomes steady.
+function cloudEdge(d) {
+  const t = Math.max(0, Math.min(1, (d - 63) / 420));
+  return t * t * t * (t * (t * 6 - 15) + 10);
+}
+
+// Static cloud textures were baked with the older, shorter radial rise.
+function softenCloudMask(context, width, height) {
+  const image = context.getImageData(0, 0, width, height);
+  const data = image.data;
+  const unit = SKY_SIZE / Math.min(width, height);
+  for (let row = 0; row < height; row++) {
+    const y = (row - height / 2) * unit;
+    for (let col = 0; col < width; col++) {
+      const x = (col - width / 2) * unit;
+      const d = Math.hypot(x, y);
+      const baked = skyEase((d - 63) / 210);
+      const i = (row * width + col) * 4 + 3;
+      data[i] = baked > 0.001 ? Math.min(255, data[i] * cloudEdge(d) / baked) : 0;
+    }
+  }
+  context.putImageData(image, 0, 0);
+}
+
+function cloudPixel(data, i, style, x, y, d, cover, live = false, seconds = null, mapMode = false) {
   const front = .47 * x - y - 80;
   let growth = 0;
   if (seconds != null) {
@@ -104,7 +129,8 @@ function cloudPixel(data, i, style, x, y, d, cover, live = false, seconds = null
   }
   const u = x/130 + 4.7, v = y/130 + 3.2;
   const n = cloudField(u, v) + growth;
-  const edge = skyEase((d - 63) / 210);
+  const edge = mapMode
+    ? cloudEdge(d) : skyEase((d - 63) / 210);
   let tone = .72, warm = 0, opacity;
   if (style === "gold" || style === "silver") {
     // Erode the silhouette and sample density towards the light for self-shadow.
@@ -207,14 +233,17 @@ function CloudLayer(art) {
   }
 
   // Reuse the unlit texture during playback. Source-atop keeps the gaps clear.
-  function illuminate(angle, {intensity, rose, uvGlow = 0, moon = 0}, style) {
+  function illuminate(angle, {intensity, rose, uvGlow = 0, moon = 0, sunPosition, moonPosition}, style) {
     const strength = {gold: .32, silver: .38, broken: .85, veil: .72, cells: .94, mist: .65,
       sunset: .95, front: 0}[style] ?? .72;
     const alpha = intensity * (strength + (1 - strength) * rose);
     const size = Math.min(current.width, current.height) / SKY_SIZE;
-    const x = current.width / 2 + SKY_TRACK_RADIUS * size * Math.cos(angle);
-    const y = current.height / 2 + SKY_TRACK_RADIUS * size * Math.sin(angle);
-    const next = alpha || moon ? [Math.round(moon * 255), Math.round(x), Math.round(y), Math.round(alpha * 255), Math.round(rose * 255), Math.round(uvGlow * 255)].join("/") : "off";
+    const x = current.width / 2 + size * (sunPosition?.x ?? skyTrackRadius() * Math.cos(angle));
+    const y = current.height / 2 + size * (sunPosition?.y ?? skyTrackRadius() * Math.sin(angle));
+    const mx = moonPosition ? current.width / 2 + size * moonPosition.x : x;
+    const my = moonPosition ? current.height / 2 + size * moonPosition.y : y;
+    const next = alpha || moon ? [Math.round(moon * 255), Math.round(mx), Math.round(my), Math.round(x), Math.round(y),
+      Math.round(alpha * 255), Math.round(rose * 255), Math.round(uvGlow * 255)].join("/") : "off";
     if (next === lightKey && fade.progress === 1) return;
     lightKey = fade.progress === 1 ? next : null;
     const ctx = current.getContext("2d");
@@ -223,7 +252,7 @@ function CloudLayer(art) {
     if (alpha) addSunlight(ctx, x, y, angle, size, alpha, rose, uvGlow);
     if (moon) {
       // Tint only the existing cloud texture. Keep the far side in blue shadow.
-      const light = ctx.createRadialGradient(x, y, 0, x, y, 360 * size);
+      const light = ctx.createRadialGradient(mx, my, 0, mx, my, 360 * size);
       light.addColorStop(0, "#ffffff");
       light.addColorStop(.25, "#e5f3ff");
       light.addColorStop(.55, "#91b9ed");
@@ -292,8 +321,10 @@ function CloudLayer(art) {
     const rapid = Math.abs(rate) > (previousDetail === 128 ? 72000 : 108000);
     const detail = (fast || (moving && accelerated)) && start ? (rapid ? 128 : 160) :
       moving && level >= 2 ? 240 : 320;
+    // Workers have no localStorage. Capture the mode once for both painters.
+    const mapMode = typeof readViewMode === "function" && readViewMode() === "map";
     const keyFor = (data, resolution = detail) => data.clouds.length || data.snow.length ?
-      JSON.stringify([width, height, Math.round(rotation * 100), data.clouds, data.snow, style, debug, moving, resolution, !moving && art?.version]) : null;
+      JSON.stringify([width, height, mapMode, Math.round(rotation * 100), data.clouds, data.snow, style, debug, moving, resolution, !moving && art?.version]) : null;
     const key = keyFor(layers);
     const startKey = start && keyFor(start);
     // Keep the phase continuous when reusing a slow-moving cloud frame.
@@ -312,7 +343,7 @@ function CloudLayer(art) {
         if (!image) {
           const seed = moving && previousDetail && previousDetail !== detail
             ? endpoints.get(keyFor(data, previousDetail)) : null;
-          image = makeLayer(width, height, data, rotation, style, debug, moving, detail, seed);
+          image = makeLayer(width, height, data, rotation, style, debug, moving, mapMode, detail, seed);
         }
         next.set(id, image);
         return image;
@@ -334,7 +365,7 @@ function CloudLayer(art) {
         fade = new WeatherFade(420, true);
       }
       if (fade.key !== key) lightKey = null;
-      fade.update(key, () => key ? makeLayer(width, height, layers, rotation, style, debug, moving, detail) : null,
+      fade.update(key, () => key ? makeLayer(width, height, layers, rotation, style, debug, moving, mapMode, detail) : null,
         SKY_TINT.clear, performance.now(), reduced || !!debug);
       this.active = fade.progress < 1;
     }
@@ -361,16 +392,16 @@ function CloudLayer(art) {
   };
 
   // Keep the forecast mask still while the density field moves underneath.
-  function makeLayer(width, height, layers, rotation, style, debug, moving, detail = 320, seed = null) {
+  function makeLayer(width, height, layers, rotation, style, debug, moving, mapMode, detail = 320, seed = null) {
     const live = layers.clouds.some(layer => layer[4]) || (!debug && layers.snow.length);
     const scale = (moving || detail <= 160 ? detail : style ? 900 : live ? 480 : 300) / Math.max(width, height);
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
     const ctx = canvas.getContext("2d");
-    if (!moving && live && art?.clouds(canvas, layers, rotation)) return canvas;
+    if (!moving && live && art?.clouds(canvas, layers, rotation, mapMode)) return canvas;
     const image = ctx.createImageData(canvas.width, canvas.height);
-    const spec = {width: canvas.width, height: canvas.height, layers, rotation, style, moving, live, detail};
+    const spec = {width: canvas.width, height: canvas.height, layers, rotation, style, moving, live, detail, mapMode};
     const paintRows = painter.create(spec);
     if (!moving) {
       paintRows(image, 0, canvas.height, null);
@@ -457,8 +488,8 @@ function CloudPainter() {
   // Keep the three animation fields in sync with prepare() below. A new
   // forecast mask only needs to sample a shape where it is newly visible.
   let geometry, travelGrid;
-  function cloudGrid(width, height, rotation, moving, travel) {
-    const key = [width, height, rotation, moving].join("/");
+  function cloudGrid(width, height, rotation, moving, travel, mapMode) {
+    const key = [width, height, rotation, moving, mapMode].join("/");
     const cachedGrid = travel ? travelGrid : geometry;
     if (cachedGrid?.key === key) return cachedGrid;
     const unit = SKY_SIZE / Math.min(width, height);
@@ -493,9 +524,9 @@ function CloudPainter() {
     else geometry = grid;
     return grid;
   }
-  this.create = ({width, height, layers, rotation, style, moving, live, detail}) => {
+  this.create = ({width, height, layers, rotation, style, moving, live, detail, mapMode}) => {
     const {cover, storm, shapes} = cloudCoverage(layers);
-    const grid = live ? cloudGrid(width, height, rotation, moving, detail < 320) : null;
+    const grid = live ? cloudGrid(width, height, rotation, moving, detail < 320, mapMode) : null;
     const mix = live ? Array.from(shapes, ([shape, weight]) => ({shape, weight})) : null;
     const heavy = layers.rain?.some(row => row[2] >= 7.5);
     const unit = SKY_SIZE / Math.min(width, height);
@@ -521,7 +552,7 @@ function CloudPainter() {
               if (!weight[minute]) continue;
               const color = field.pixels;
               if (!field.ready[pixel]) {
-                cloudPixel(color, i, shape, x, y, grid.radius[pixel], 1, true, seconds);
+                cloudPixel(color, i, shape, x, y, grid.radius[pixel], 1, true, seconds, mapMode);
                 field.ready[pixel] = 1;
               }
               const contribution = weight[minute] * color[i+3];
@@ -541,12 +572,12 @@ function CloudPainter() {
           }
           const d = Math.hypot(x, y);
           if (style) {
-            cloudPixel(image.data, (row * width + col) * 4, style, x, y, d, density, false, seconds);
+            cloudPixel(image.data, (row * width + col) * 4, style, x, y, d, density, false, seconds, mapMode);
             continue;
           }
           if (dark || layers.snow.length || layers.rain.length) {
             const shape = dark || heavy ? "front" : "mist";
-            cloudPixel(image.data, i, shape, x, y, d, density, true, seconds);
+            cloudPixel(image.data, i, shape, x, y, d, density, true, seconds, mapMode);
             continue;
           }
           const drift = seconds || 0;
@@ -561,7 +592,8 @@ function CloudPainter() {
           image.data[i] = 192 - 24 * dark;
           image.data[i + 1] = 216 - 113 * dark;
           image.data[i + 2] = 240 + 15 * dark;
-          image.data[i + 3] = 215 * density * folds * skyEase((d - 95) / 172);
+          image.data[i + 3] = 215 * density * folds * (mapMode
+            ? cloudEdge(d) : skyEase((d - 95) / 172));
         }
       }
     };

@@ -130,3 +130,60 @@ test("failed or cancelled geolocation leaves the saved time zone unchanged", () 
   assert.equal(settings.zone.value, "Pacific/Auckland");
   assert.equal(cache.get("settingZone"), "Pacific/Auckland");
 });
+
+test("a city selection wins over pending GPS and dragging clears the city name", () => {
+  const {context, cache} = load();
+  const settings = new context.Settings();
+  settings.geolocation = field(true);
+  settings.chartDatum = field("1.94");
+  settings.latitude = field(-36.85);
+  settings.longitude = field(174.76);
+  settings.zone = zoneSelect("Pacific/Auckland");
+  let finish;
+  context.navigator.geolocation = {getCurrentPosition(success) { finish = success; }};
+  settings.requestBrowserGeolocation();
+  settings.setLocation(51.5, -.12, "Europe/London", "London");
+  finish({coords: {latitude: 10, longitude: 20}});
+  assert.equal(settings.latitude.saved, 51.5);
+  assert.equal(cache.get("settingCity"), "London");
+  assert.equal(settings.geolocation.saved, false);
+  assert.equal(settings.chartDatum.saved, "");
+  settings.chartDatum.setValue("2");
+  settings.setLocation(51.5, -.12, "Europe/London", "London");
+  assert.equal(settings.chartDatum.value, "2");
+  settings.setLocation(52, 0, "Europe/London");
+  assert.equal(cache.get("settingCity"), "");
+  assert.equal(settings.chartDatum.saved, "");
+});
+
+test("clearing city search discards an in-flight response and cancels queued requests", async () => {
+  const pending = new Map();
+  let timer;
+  const ctx = vm.createContext({
+    URLSearchParams, AbortController,
+    setTimeout(fn) { timer = fn; },
+    clearTimeout() { timer = null; },
+    fetch(url, {signal}) {
+      return new Promise(resolve => pending.set(new URL(url).searchParams.get("name"), {signal, resolve}));
+    }
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/settings/citysearch.js"), "utf8"), ctx);
+  const CitySearch = vm.runInContext("CitySearch", ctx);
+  const input = {addEventListener(type, fn) { this[type] = fn; }};
+  const status = {};
+  const results = {childElementCount: 0, replaceChildren() {}};
+  const fields = {"#locationSearch": input, "#locationStatus": status, "#locationResults": results};
+  const search = new CitySearch({querySelector: id => fields[id], addEventListener() {}});
+  input.value = "London";
+  input.input();
+  const old = timer();
+  input.value = "Paris";
+  input.input();
+  assert.equal(pending.get("London").signal.aborted, true);
+  search.clear();
+  assert.equal(timer, null);
+  pending.get("London").resolve({ok: true, json: async () => ({results: []})});
+  await old;
+  assert.equal(status.textContent, "");
+  assert.equal(input.value, "");
+});

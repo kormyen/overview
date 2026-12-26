@@ -157,7 +157,7 @@ function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = 
     // As on the sunlight arc, only the blurred light of the wide strokes
     // reaches the canvas. The glow follows the same fade as the fine core.
     c.save();
-    // Clip the bloom to the water side. Stroke the outer edge separately.
+    // Clip the cyan bloom inward, toward the Earth centre. Stroke the rim separately.
     trace();
     c.clip();
     const scale = c.getTransform().a;
@@ -180,6 +180,46 @@ function drawSkyTide(c, a, clock, series, example, waves, glow = 0, showLevel = 
     c.restore();
   }
   if (series && series.estimated(+clock.currentDate)) c.setLineDash([3, 6]);
+  trace();
+  c.lineWidth = 1.7;
+  c.stroke();
+  c.restore();
+}
+
+// Map mode keeps the cyan rim, without tide height or gaps.
+function drawUniformWater(c, radius, glow = 0) {
+  const pi = Math.PI;
+  const scale = c.getTransform().a;
+  // Skip the shadow passes once even the inner glow is beyond the corners.
+  if (radius > Math.hypot(c.canvas.width, c.canvas.height) / (2 * scale) + 80) return;
+  c.save();
+  function trace() {
+    c.beginPath();
+    c.arc(0, 0, radius, 0, 2 * pi);
+  }
+  c.strokeStyle = "rgba(149,246,233,.78)";
+  if (glow > 0) {
+    c.save();
+    trace();
+    c.clip();
+    const offset = c.canvas.width / scale + radius + 72;
+    c.translate(-offset, 0);
+    c.shadowOffsetX = offset * scale;
+    c.globalCompositeOperation = "screen";
+    trace();
+    for (const [width, blur, opacity, color] of [
+      [16, 25, .24, "#35bdcb"],
+      [6, 10, .38, "#46dcd5"],
+      [2.5, 4, .48, "#80f6eb"]
+    ]) {
+      c.lineWidth = width;
+      c.shadowBlur = blur * scale;
+      c.shadowColor = color;
+      c.globalAlpha = Math.min(1, glow * opacity);
+      c.stroke();
+    }
+    c.restore();
+  }
   trace();
   c.lineWidth = 1.7;
   c.stroke();

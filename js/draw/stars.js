@@ -30,7 +30,7 @@ function polarFrame(date, lat, lon) {
   return { rotation, sign, sinLat: Math.sin(latitude), cosLat: Math.cos(latitude) };
 }
 
-function projectStar(star, frame, radius, background = false) {
+function projectStar(star, frame, radius, background = false, point = {}) {
   const { x, y, z } = star;
   const [a, b, c] = frame.rotation.rot;
   const pole = x * a[2] + y * b[2] + z * c[2];
@@ -38,11 +38,10 @@ function projectStar(star, frame, radius, background = false) {
   const up = pole * frame.sinLat - frame.sign * north * frame.cosLat;
   if ((!background && up <= 0) || pole <= -1) return null;
   const scale = radius / Math.sqrt(1 + pole);
-  return {
-    x: scale * (x * a[1] + y * b[1] + z * c[1]),
-    y: -scale * north,
-    up
-  };
+  point.x = scale * (x * a[1] + y * b[1] + z * c[1]);
+  point.y = -scale * north;
+  point.up = up;
+  return point;
 }
 
 // Fade towards both twilight boundaries and the point where they meet.
@@ -56,9 +55,10 @@ function nightMask(x, y, start, span) {
 
 // A soft illustration centred on the galactic plane, with a brighter core.
 // Project each texel back into the sky using the inverse of the star projection.
-function galaxyTexture(width, height, radius, frame, start, span) {
+function galaxyTexture(width, height, radius, frame, start, span, simplify) {
   const canvas = document.createElement("canvas");
-  const scale = 200 / Math.max(width, height);
+  // Reproject the diffuse band at lower cost while the globe moves.
+  const scale = (simplify ? 100 : 200) / Math.max(width, height);
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
   const ctx = canvas.getContext("2d");
@@ -103,18 +103,24 @@ function starOpacity(star, p, start, span, night, px, py) {
   return Math.sqrt(night) * field * moon * (0.21 + contrast * Math.min(0.79, star.strength * 1.5));
 }
 
-// Use one midnight sky for this session. The displayed clock can travel
-// through time without changing the star positions or the galactic plane.
+// Clock uses local midnight. Map uses one instant across all locations.
 function fixedSkyFrame(opened = new Date()) {
   let frame, location;
-  return (lat, lon, zone) => {
-    const next = [lat, lon, zone].join("/");
+  return (lat, lon, zone, mapMode = false) => {
+    const next = [lat, lon, mapMode ? "map" : zone].join("/");
     if (next !== location) {
-      const wall = wallTime(opened, zone);
-      const midnight = Math.round(+wall / DAY_MS) * DAY_MS;
-      const guess = new Date(midnight + (+opened - wall));
-      const date = new Date(+guess + (midnight - wallTime(guess, zone)));
-      frame = polarFrame(date, lat, lon);
+      if (mapMode) {
+        // Centre on the observer's zenith. Neither local midnight nor a
+        // hemisphere switch should move the sky when the globe settles.
+        const rotation = Astronomy.Rotation_EQJ_HOR(opened, new Astronomy.Observer(lat, lon, 0));
+        frame = {rotation, sign: 1, sinLat: 1, cosLat: 0};
+      } else {
+        const wall = wallTime(opened, zone);
+        const midnight = Math.round(+wall / DAY_MS) * DAY_MS;
+        const guess = new Date(midnight + (+opened - wall));
+        const date = new Date(+guess + (midnight - wallTime(guess, zone)));
+        frame = polarFrame(date, lat, lon);
+      }
       location = next;
     }
     return frame;
@@ -125,20 +131,23 @@ function NightSky() {
   const getFrame = fixedSkyFrame();
   let halo;
   let stars, galaxy, key, projected, previousFrame, previousRadius, visible;
-  this.draw = (c, zone, lat, lon, width, height, start, span, night, px, py, dot, glow, seconds = null, simplify = false) => {
+  this.draw = (c, zone, lat, lon, width, height, start, span, night, px, py, dot, glow, seconds = null, simplify = false, mapMode = false) => {
     stars ??= starDirections(HYG_STARS);
-    const frame = getFrame(lat, lon, zone);
+    const frame = getFrame(lat, lon, zone, mapMode);
     // Fit the furthest visible declination at the screen corners.
     const radius = Math.hypot(width, height) / (2 * Math.sqrt(1 + frame.cosLat));
     // Positions stay fixed while the Moon and twilight mask move.
     if (previousFrame !== frame || previousRadius !== radius) {
       previousFrame = frame;
       previousRadius = radius;
-      projected = stars.map(star => projectStar(star, frame, radius, true));
+      // Reuse the catalogue's projected points throughout a globe drag.
+      projected ??= new Array(stars.length);
+      for (let i = 0; i < stars.length; i++)
+        projected[i] = projectStar(stars[i], frame, radius, true, projected[i] ?? undefined);
     }
-    const next = [zone, lat, lon, width, height, start, span].join("/");
+    const next = [mapMode ? "map" : zone, lat, lon, width, height, start, span].join("/");
     if (next !== key) {
-      galaxy = galaxyTexture(width, height, radius, frame, start, span);
+      galaxy = galaxyTexture(width, height, radius, frame, start, span, mapMode);
       visible = [];
       for (let i = 0; i < projected.length; i++) {
         const p = projected[i];

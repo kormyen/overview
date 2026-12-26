@@ -39,14 +39,27 @@ function dayFraction(wall) {
   return ((+wall % DAY_MS + DAY_MS) % DAY_MS) / DAY_MS;
 }
 
+function clockWallAt(clock, date) {
+  if (clock.solarOffset == null) return wallTime(date, clock.zone);
+  return new Date(+date + clock.solarOffset * 60000);
+}
+
+function clockWall(clock) {
+  return clockWallAt(clock, clock.currentDate);
+}
+
 function TimeGregorian(start) {
   this.offset = +start - Date.now();
-  this.update = (zone, now = Date.now()) => {
+  this.solarOffset = null;
+  this.update = (zone, now = Date.now(), solarOffset = null) => {
     this.currentDate = new Date(now + this.offset);
-    const wall = wallTime(this.currentDate, zone);
+    this.solarOffset = solarOffset;
+    const wall = solarOffset == null ? wallTime(this.currentDate, zone)
+      : new Date(+this.currentDate + solarOffset * 60000);
     this.currentDayPercentage = dayFraction(wall);
     const day = Math.floor(+wall / DAY_MS);
-    if (day === this.day && zone === this.zone) return;
+    if (day === this.day && zone === this.zone && solarOffset === this.appliedOffset) return;
+    this.appliedOffset = solarOffset;
     this.day = day;
     this.zone = zone;
     this.currentMonth = wall.getUTCMonth();
@@ -60,8 +73,10 @@ function TimeGregorian(start) {
     }
     // Resolve noon with the offset at noon, even on a daylight saving transition.
     const noon = day * DAY_MS + DAY_MS / 2;
-    const guess = new Date(noon + (+this.currentDate - wall));
-    this.noon = new Date(+guess + (noon - wallTime(guess, zone)));
+    if (solarOffset == null) {
+      const guess = new Date(noon + (+this.currentDate - wall));
+      this.noon = new Date(+guess + (noon - wallTime(guess, zone)));
+    } else this.noon = new Date(noon - solarOffset * 60000);
   };
   this.update();
 }

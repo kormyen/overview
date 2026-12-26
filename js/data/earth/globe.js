@@ -1,0 +1,349 @@
+"use strict";
+
+const GLOBE_DEG = Math.PI / 180;
+const GLOBE_DAY_MS = 86400000;
+const GLOBE_J1970 = 2440588;
+const GLOBE_J2000 = 2451545;
+const GLOBE_OBLIQUITY = 23.4397 * GLOBE_DEG;
+
+const TWILIGHT_DAY = -.833;
+const TWILIGHT_CIVIL = -6;
+const TWILIGHT_NAUTICAL = -12;
+const TWILIGHT_NIGHT = -18;
+
+function wrapLongitude(lon) {
+  return ((lon % 360) + 540) % 360 - 180;
+}
+
+function clampLatitude(lat) {
+  return Math.max(-90, Math.min(90, lat));
+}
+
+function globeJulian(date) {
+  return date.valueOf() / GLOBE_DAY_MS - .5 + GLOBE_J1970;
+}
+
+function globeDays(date) {
+  return globeJulian(date) - GLOBE_J2000;
+}
+
+function solarMeanAnomaly(d) {
+  return GLOBE_DEG * (357.5291 + .98560028 * d);
+}
+
+function eclipticLongitude(meanAnomaly) {
+  const centre = GLOBE_DEG * (1.9148 * Math.sin(meanAnomaly) + .02 * Math.sin(2 * meanAnomaly) +
+    .0003 * Math.sin(3 * meanAnomaly));
+  return meanAnomaly + centre + GLOBE_DEG * 102.9372 + Math.PI;
+}
+
+// Subsolar latitude is the solar declination. Longitude follows the Greenwich hour angle.
+function subsolarPoint(date) {
+  const d = globeDays(date);
+  const meanAnomaly = solarMeanAnomaly(d);
+  const lambda = eclipticLongitude(meanAnomaly);
+  const dec = Math.asin(Math.sin(lambda) * Math.sin(GLOBE_OBLIQUITY));
+  const ra = Math.atan2(
+    Math.sin(lambda) * Math.cos(GLOBE_OBLIQUITY),
+    Math.cos(lambda)
+  );
+  const sidereal = GLOBE_DEG * (280.16 + 360.9856235 * d);
+  return {
+    lat: dec / GLOBE_DEG,
+    lon: wrapLongitude((sidereal - ra) / GLOBE_DEG * -1),
+    dec,
+    ra
+  };
+}
+
+function solarElevation(date, lat, lon) {
+  const sun = subsolarPoint(date);
+  return solarElevationAt(lat, lon, sun.lat, sun.lon);
+}
+
+function solarElevationAt(lat, lon, sunLat, sunLon) {
+  const phi = lat * GLOBE_DEG, lam = (lon - sunLon) * GLOBE_DEG, dec = sunLat * GLOBE_DEG;
+  const sinAlt = Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(lam);
+  return Math.asin(Math.max(-1, Math.min(1, sinAlt))) / GLOBE_DEG;
+}
+
+function twilightBand(elevation) {
+  if (elevation > TWILIGHT_DAY) return "day";
+  if (elevation > TWILIGHT_CIVIL) return "civil";
+  if (elevation > TWILIGHT_NAUTICAL) return "nautical";
+  if (elevation > TWILIGHT_NIGHT) return "astronomical";
+  return "night";
+}
+
+// North-up orthographic projection. Canvas y grows downward.
+function projectOrtho(lat, lon, lat0, lon0, radius) {
+  const phi = lat * GLOBE_DEG, lam = (lon - lon0) * GLOBE_DEG, phi0 = lat0 * GLOBE_DEG;
+  const cosPhi = Math.cos(phi), sinPhi = Math.sin(phi);
+  const cosPhi0 = Math.cos(phi0), sinPhi0 = Math.sin(phi0);
+  const cosLam = Math.cos(lam), sinLam = Math.sin(lam);
+  const z = sinPhi0 * sinPhi + cosPhi0 * cosPhi * cosLam;
+  return {
+    x: radius * cosPhi * sinLam,
+    y: -radius * (cosPhi0 * sinPhi - sinPhi0 * cosPhi * cosLam),
+    z
+  };
+}
+
+function unprojectOrtho(x, y, lat0, lon0, radius) {
+  const nx = x / radius, ny = -y / radius;
+  const rho = Math.hypot(nx, ny);
+  if (rho > 1) return null;
+  if (rho < 1e-12) return {lat: lat0, lon: wrapLongitude(lon0)};
+  const c = Math.asin(Math.min(1, rho));
+  const phi0 = lat0 * GLOBE_DEG;
+  const lat = Math.asin(Math.cos(c) * Math.sin(phi0) + ny * Math.sin(c) * Math.cos(phi0) / rho);
+  const lon = lon0 + Math.atan2(nx * Math.sin(c),
+    rho * Math.cos(c) * Math.cos(phi0) - ny * Math.sin(c) * Math.sin(phi0)) / GLOBE_DEG;
+  return {lat: lat / GLOBE_DEG, lon: wrapLongitude(lon)};
+}
+
+function solarOffsetMinutes(date, zone) {
+  return (wallTime(date, zone) - date) / 60000;
+}
+
+const GLOBE_ZOOM_MIN = 1;
+const GLOBE_ZOOM_MAX = 10;
+
+function clampGlobeZoom(zoom) {
+  return Math.max(GLOBE_ZOOM_MIN, Math.min(GLOBE_ZOOM_MAX, zoom));
+}
+
+function pinchZoom(startZoom, startDistance, distance) {
+  if (!(startDistance > 1e-6) || !(distance >= 0)) return clampGlobeZoom(startZoom);
+  return clampGlobeZoom(startZoom * (distance / startDistance));
+}
+
+// About 150° of longitude when the finger crosses the globe diameter at 1×.
+function globeDegreesPerPixel(radius, zoom = 1) {
+  return 150 / Math.max(1, radius * 2 * clampGlobeZoom(zoom));
+}
+
+function dropPointer(pointers, id) {
+  pointers.delete(id);
+  return pointers.size;
+}
+
+// Screen-axis pan from the drag start. Horizontal motion changes longitude only.
+function panGlobeLinear(startLat, startLon, dx, dy, degPerPx) {
+  const deltaLon = -dx * degPerPx;
+  return {
+    lat: Math.max(-85, Math.min(85, startLat + dy * degPerPx)),
+    lon: wrapLongitude(startLon + deltaLon),
+    deltaLon
+  };
+}
+
+function dragSolarOffset(startOffset, deltaLon) {
+  return startOffset + deltaLon * 4;
+}
+
+// Shortest signed correction from a continuous offset to the civil offset.
+function shortestOffsetDelta(from, to) {
+  let delta = to - from;
+  while (delta > 720) delta -= 1440;
+  while (delta < -720) delta += 1440;
+  return delta;
+}
+
+const GLOBE_STYLE_DEFAULTS = {
+  bands: true,
+  filled: false,
+  opacity: 1,
+  sunlight: 1,
+  lineWidth: 0.8,
+  dot: true
+};
+
+function clampGlobeLineWidth(value) {
+  return Math.max(0.5, Math.min(3, Number(value)));
+}
+
+const GLOBE_COAST_STOP = 0.012;
+const GLOBE_COAST_FRICTION = 0.0045;
+const GLOBE_COAST_MAX_SPEED = 0.28;
+
+function globeReleaseVelocity(samples, releasedAt) {
+  if (!samples?.length) return {lat: 0, lon: 0};
+  const latest = samples[samples.length - 1];
+  if (releasedAt - latest.time > 140) return {lat: 0, lon: 0};
+  // Slow frames can space samples farther apart than 180 ms. Keep the pause
+  // check on the latest sample, and use a wider window for the velocity.
+  const windowed = samples.filter(sample => releasedAt - sample.time <= 360);
+  if (windowed.length < 2) return {lat: 0, lon: 0};
+  const first = windowed[0], last = windowed[windowed.length - 1];
+  const dt = last.time - first.time;
+  if (dt < 8) return {lat: 0, lon: 0};
+  let lat = (last.lat - first.lat) / dt;
+  let lon = (last.lon - first.lon) / dt;
+  const speed = Math.hypot(lat, lon);
+  if (speed < 0.01) return {lat: 0, lon: 0};
+  if (speed > GLOBE_COAST_MAX_SPEED) {
+    lat *= GLOBE_COAST_MAX_SPEED / speed;
+    lon *= GLOBE_COAST_MAX_SPEED / speed;
+  }
+  return {lat, lon};
+}
+
+function coastGlobeStep(state, dt) {
+  const decay = Math.exp(-GLOBE_COAST_FRICTION * dt);
+  let latVelocity = state.latVelocity * decay;
+  let lonVelocity = state.lonVelocity * decay;
+  let lat = state.lat + latVelocity * dt;
+  let lon = state.lon + lonVelocity * dt;
+  if (lat > 85) { lat = 85; latVelocity = 0; }
+  if (lat < -85) { lat = -85; latVelocity = 0; }
+  const moving = Math.hypot(latVelocity, lonVelocity) >= GLOBE_COAST_STOP;
+  return {lat, lon, latVelocity, lonVelocity, moving};
+}
+
+function clampGlobeOpacity(value) {
+  return Math.max(0, Math.min(1, Number(value)));
+}
+
+function readGlobeStyle(storage) {
+  const read = (key, fallback) => {
+    const raw = storage?.getItem(key);
+    return raw == null || raw === "" ? fallback : raw;
+  };
+  return {
+    bands: read("settingGlobeBands", "true") !== "false",
+    filled: read("settingGlobeFilled", "false") === "true",
+    opacity: (() => {
+      const opacity = clampGlobeOpacity(read("settingGlobeOpacity", GLOBE_STYLE_DEFAULTS.opacity));
+      return Number.isFinite(opacity) ? opacity : GLOBE_STYLE_DEFAULTS.opacity;
+    })(),
+    sunlight: (() => {
+      const sunlight = clampGlobeOpacity(read("settingGlobeSunlight", GLOBE_STYLE_DEFAULTS.sunlight));
+      return Number.isFinite(sunlight) ? sunlight : GLOBE_STYLE_DEFAULTS.sunlight;
+    })(),
+    lineWidth: (() => {
+      const lineWidth = clampGlobeLineWidth(read("settingGlobeLineWidth", GLOBE_STYLE_DEFAULTS.lineWidth));
+      return Number.isFinite(lineWidth) ? lineWidth : GLOBE_STYLE_DEFAULTS.lineWidth;
+    })(),
+    dot: read("settingGlobeDot", "true") !== "false"
+  };
+}
+
+function writeGlobeStyle(storage, style) {
+  storage.setItem("settingGlobeBands", String(!!style.bands));
+  storage.setItem("settingGlobeFilled", String(!!style.filled));
+  storage.setItem("settingGlobeOpacity", String(style.opacity));
+  storage.setItem("settingGlobeSunlight", String(style.sunlight));
+  storage.setItem("settingGlobeLineWidth", String(style.lineWidth));
+  storage.setItem("settingGlobeDot", String(!!style.dot));
+}
+
+function resetGlobeStyle(storage) {
+  writeGlobeStyle(storage, GLOBE_STYLE_DEFAULTS);
+  return {...GLOBE_STYLE_DEFAULTS};
+}
+
+// Drag the globe so the surface follows the pointer. dx/dy are canvas pixels, y down.
+function panGlobe(lat, lon, dx, dy, radius) {
+  const phi = lat * GLOBE_DEG, lam = lon * GLOBE_DEG;
+  const cphi = Math.cos(phi), sphi = Math.sin(phi);
+  const clam = Math.cos(lam), slam = Math.sin(lam);
+  let x = cphi * clam, y = cphi * slam, z = sphi;
+  const east = [-slam, clam, 0];
+  const north = [-sphi * clam, -sphi * slam, cphi];
+  const ax = dx / radius, ay = dy / radius;
+  x += -east[0] * ax + north[0] * ay;
+  y += -east[1] * ax + north[1] * ay;
+  z += -east[2] * ax + north[2] * ay;
+  const n = Math.hypot(x, y, z) || 1;
+  x /= n; y /= n; z /= n;
+  return {
+    lat: clampLatitude(Math.asin(Math.max(-1, Math.min(1, z))) / GLOBE_DEG),
+    lon: wrapLongitude(Math.atan2(y, x) / GLOBE_DEG)
+  };
+}
+
+// Extend the projected Sun direction to the rim. Fade the highlight as
+// the Sun lines up with the viewing axis, where no single edge faces it.
+function globeSunlight(date, lat, lon, radius) {
+  const sun = subsolarPoint(date);
+  const {x, y, z} = projectOrtho(sun.lat, sun.lon, lat, lon, 1);
+  const angle = Math.atan2(y, x);
+  // The Sun is effectively at infinity. Both spheres see parallel rays,
+  // so the same camera-facing component sets their visible lit fraction.
+  return {angle, x: radius * Math.cos(angle), y: radius * Math.sin(angle),
+    strength: Math.hypot(x, y), fraction: (1 + Math.max(-1, Math.min(1, z))) / 2};
+}
+
+function limbLightAt(angle, sun) {
+  return sun.strength * Math.max(0, Math.cos(angle - sun.angle)) ** 6;
+}
+
+// Compress the orbit for visibility while keeping the Earth-centred direction.
+const MOON_ORBIT_SCALE = 1.25;
+const MAP_MOON_RADIUS = 33.2;
+
+function mapMoonRadius(z, near) {
+  return (MAP_MOON_RADIUS + 7.2 * (near - .5)) * (1 + .12 * z);
+}
+
+function moonVector(date) {
+  const time = Astronomy.MakeTime(date);
+  // Rotate from J2000 to the true equator of date before accounting for Earth's spin.
+  const moon = Astronomy.RotateVector(Astronomy.Rotation_EQJ_EQD(time), Astronomy.GeoMoon(time));
+  const {ra, dec} = Astronomy.EquatorFromVector(moon);
+  const phi = dec * GLOBE_DEG, lam = (ra - Astronomy.SiderealTime(time)) * 15 * GLOBE_DEG;
+  const cphi = Math.cos(phi);
+  return [cphi * Math.cos(lam), cphi * Math.sin(lam), Math.sin(phi)];
+}
+
+function moonOrbitPosition(date, lat, lon, radius) {
+  const moon = moonVector(date);
+  const basis = globeBasis(lat, lon);
+  const orbit = radius * MOON_ORBIT_SCALE;
+  const east = moon[0] * basis.east[0] + moon[1] * basis.east[1] + moon[2] * basis.east[2];
+  const north = moon[0] * basis.north[0] + moon[1] * basis.north[1] + moon[2] * basis.north[2];
+  const z = moon[0] * basis.center[0] + moon[1] * basis.center[1] + moon[2] * basis.center[2];
+  const x = east * orbit, y = -north * orbit;
+  // Change depth cues while the Moon is clear of the rim. Only clipping
+  // and paint order switch at z = 0.
+  const f = Math.max(0, Math.min(1, .5 + z / .8));
+  const near = f * f * (3 - 2 * f);
+  const discRadius = mapMoonRadius(z, near);
+  const clearance = Math.hypot(x, y) - radius;
+  return {
+    x, y,
+    z,
+    front: z >= 0,
+    discRadius,
+    opacity: .78 + .22 * near,
+    visibility: z >= 0 ? 1 : Math.max(0, Math.min(1, .5 + clearance / (2 * discRadius)))
+  };
+}
+
+function skyMinuteAngle(minute, rotation = 0) {
+  return minute * Math.PI / 720 + Math.PI / 2 + rotation;
+}
+
+function globeBasis(lat, lon) {
+  const phi = lat * GLOBE_DEG, lam = lon * GLOBE_DEG;
+  const cphi = Math.cos(phi), sphi = Math.sin(phi);
+  const clam = Math.cos(lam), slam = Math.sin(lam);
+  return {
+    center: [cphi * clam, cphi * slam, sphi],
+    east: [-slam, clam, 0],
+    north: [-sphi * clam, -sphi * slam, cphi]
+  };
+}
+
+function solarElevationVector(point, sun) {
+  const dot = point[0] * sun[0] + point[1] * sun[1] + point[2] * sun[2];
+  return Math.asin(Math.max(-1, Math.min(1, dot))) / GLOBE_DEG;
+}
+
+function sunVector(date) {
+  const sun = subsolarPoint(date);
+  const phi = sun.lat * GLOBE_DEG, lam = sun.lon * GLOBE_DEG;
+  const cphi = Math.cos(phi);
+  return [cphi * Math.cos(lam), cphi * Math.sin(lam), Math.sin(phi)];
+}

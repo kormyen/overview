@@ -62,30 +62,32 @@ function ClockReadout(reduced) {
 
   this.update = (clock, series, scene, location) => {
     info.hidden = !series;
-    const wall = wallTime(clock.currentDate, clock.zone);
+    const wall = clockWall(clock);
     const time = hm(wall);
     if (clockTime.dateTime !== time) clockTime.dateTime = time;
     rollTime(time.replace(":", ""), clock.travelRate || 0, time);
     const date = [wall.getUTCFullYear(), pad(wall.getUTCMonth()+1), pad(wall.getUTCDate())].join(" ");
     rollDate(date, clock.travelRate || 0);
-    const row = scene?.hours[Math.floor(scene.t / 60)];
-    const wind = settings.wind.value, uv = settings.uv.value, rain = settings.weather.value, waves = settings.waves.value;
+    const row = scene?.readingHour ?? scene?.hours[Math.floor(scene.t / 60)];
+    const mapMode = readViewMode() === "map";
+    const uv = settings.uv.value, waves = settings.waves.value;
     weather.hidden = !scene || !settings.forecast.value;
-    windSpeed.parentElement.parentElement.hidden = !wind;
+    windSpeed.parentElement.parentElement.hidden = !settings.wind.value;
     uvIndex.parentElement.parentElement.hidden = !uv;
-    rainRate.parentElement.parentElement.hidden = !rain;
+    rainRate.parentElement.parentElement.hidden = !settings.weather.value;
     seaLevel.parentElement.parentElement.hidden = !waves;
-    const height = scene?.waves ? selectedMarineAt(scene, +clock.currentDate, "height") : null;
+    const height = waves && scene ? selectedMarineAt(scene, +clock.currentDate, "height") : null;
     const offset = chartDatumOffset(location, settings.chartDatum.value);
     const level = waves && settings.tide.value && scene ? tideReading(scene, series, +clock.currentDate, offset) : "";
     const reading = (element, text) => readings.get(element)(text, clock.travelRate || 0);
     const water = waves && scene ? selectedMarineAt(scene, +clock.currentDate, "seaTemperature") : null;
     const wave = height == null ? "" : height.toFixed(1) + "∼";
-    reading(seaLevel, level || wave || "—");
-    reading(waveHeight, level ? wave : "");
+    const showLevel = !!level || (mapMode && settings.tide.value);
+    reading(seaLevel, (showLevel ? level : wave) || "—");
+    reading(waveHeight, showLevel ? wave : "");
     reading(seaTemperature, water == null ? "" : water.toFixed(1) + "°");
     setText(seaUnit, !level ? "m" : offset == null ? "m MSL" : "m CD");
-    const datum = !level ? "Wave height (m)" : offset == null ? "Level relative to mean sea level (m)" :
+    const datum = !showLevel ? "Wave height (m)" : offset == null ? "Level relative to mean sea level (m)" :
       "Estimated height above chart datum (m). Do not use for navigation.";
     if (seaLevel.title !== datum) seaLevel.title = datum;
     reading(windSpeed, row?.speed == null ? "—" : row.speed.toFixed(0));
@@ -106,7 +108,7 @@ function ClockReadout(reduced) {
     reading(visLow, daily?.visLow == null ? "" : (daily.visLow / 1000).toFixed(1));
     reading(rainHigh, daily?.rainHigh == null ? "" : daily.rainHigh.toFixed(1));
     reading(rainLow, daily?.rainLow == null ? "" : daily.rainLow.toFixed(1));
-    setText(skyInfo, !weather.hidden && !row && (!waves || height == null) ? "No hourly weather data" : "");
+    setText(skyInfo, !mapMode && !weather.hidden && !row && (!waves || height == null) ? "No hourly weather data" : "");
     conditions.hidden = weather.hidden && !skyInfo.textContent && !series;
     if (!series) return;
     const t = +clock.currentDate;
@@ -117,7 +119,7 @@ function ClockReadout(reduced) {
       const event = series.event(i);
       if (seen.has(event.type)) continue;
       seen.add(event.type);
-      const tideWall = wallTime(new Date(event.time), clock.zone);
+      const tideWall = clockWallAt(clock, new Date(event.time));
       lines.push((event.estimated ? "≈ " : "") + (event.type === "high" ? "High " : "Low ") + ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][tideWall.getUTCDay()] + " " + hm(tideWall));
     }
     setText(info, lines[0] + "\n" + lines.slice(1).join("  \u00b7  "));

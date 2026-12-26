@@ -11,6 +11,7 @@ There is no build step. Run `node --test tests/*.cjs` after changes.
 - `js/readout.js` formats the selected time and weather. `js/rolling.js` animates the digits.
 - `js/data/` calculates local time, astronomical events, forecasts and tides. Use the selected time zone for calendar calculations.
 - `js/draw/sky.js` composes the dial. Keep individual effects in their own files under `js/draw/`. Keep canvas coordinates separate from device pixels.
+- The dial is rotated 90° counter-clockwise: noon is on the left and midnight is on the right. The centre globe stays north-up.
 - `js/settings/` manages preferences. Keep API keys and personal coordinates out of source, fixtures and screenshots.
 
 ## Checks

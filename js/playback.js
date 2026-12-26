@@ -23,19 +23,25 @@ function swipeBlur(rate, delta) {
   return Math.sign(rate) * .55 * ease((daysPerSecond - 1) / 2) * ease((Math.abs(delta) / DAY_MS - 1) * 2);
 }
 
-function speedBlur(rate) {
-  return rate / (Math.abs(rate) + 38000);
+function speedBlur(rate, mapMode = false) {
+  const strength = rate / (Math.abs(rate) + 38000);
+  if (!mapMode) return strength;
+  // Ease Map blur in from six to twelve simulated hours per second.
+  const start = DAY_MS / 4000;
+  if (Math.abs(rate) <= start) return 0;
+  const t = Math.min(1, (Math.abs(rate) - start) / start);
+  return strength * t * t * (3 - 2 * t);
 }
 
 // Use the slope of the same easing curve as the clock. This also works
 // when a single frame crosses several days or the eclipse approach point.
-function jumpBlur(jump, fraction) {
+function jumpBlur(jump, fraction, mapMode = false) {
   const {from, target, duration, f} = jumpSegment(jump, fraction);
   const slope = 4 * f * (1 - f);
   const rate = (target - from) * 1.5 * slope / duration;
   // Build quickly on short trips. Ease out even when the peak speed is
   // many years per second, so the last frame never snaps into focus.
-  return speedBlur(rate) * Math.sqrt(slope);
+  return speedBlur(rate, mapMode) * Math.sqrt(slope);
 }
 
 function jumpOffset(jump, fraction) {

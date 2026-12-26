@@ -5,10 +5,11 @@ These are the bits behind the [live clock](https://overview.kor.nz/).
 ## Sun, Moon and stars
 
 - [SunCalc](https://github.com/mourner/suncalc) gives us sunrise, sunset, twilight, moonrise, moonset and the phase of the Moon.
+- The centre globe uses [Natural Earth](https://www.naturalearthdata.com/) 50m land coastlines, which are in the public domain. Twilight bands follow solar elevation at −0.833°, −6°, −12° and −18°.
 - [Astronomy Engine](https://github.com/cosinekitty/astronomy) by Don Cross calculates eclipse times and helps work out which stars and meteor showers you can see from your part of the planet.
 - The star map uses 8,920 stars from [HYG v4.1 by David Nash, Astronexus](https://github.com/astronexus/HYG-Database/tree/main/hyg/CURRENT). We rounded the positions, magnitudes and colour indices. The original and adapted data use [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
-The sky uses the nearest local midnight when you open the clock. It stays still while you time travel. Change location or time zone and the clock draws it again.
+Clock uses the nearest local midnight when you open the app. Map uses the instant you opened it and follows the selected latitude and longitude as you move. Crossing a time zone leaves the stars and Milky Way in place. Both views keep their star positions fixed during time travel.
 
 The timeline looks 20 years ahead for eclipses and meteor showers. For the Perseids and Geminids we start with their usual peak dates and look for a dark hour when the point they appear to come from is high in your sky.
 
@@ -20,7 +21,7 @@ The timeline looks 20 years ahead for eclipses and meteor showers. For the Perse
 
 For auroras the clock downloads the [NOAA Space Weather Prediction Center forecast](https://www.swpc.noaa.gov/products/aurora-30-minute-forecast) and checks your location on your device.
 
-The clock rounds coordinates to two decimal places for Open-Meteo. It can use a saved forecast for up to three hours. Beyond coverage it simulates weather. The Auckland demo uses weather and waves from 20 December 2026. Some examples use Auckland Airport wind data from the [IEM archive](https://mesonet.agron.iastate.edu/request/download.phtml). Simulated weather never creates timeline events.
+The clock rounds coordinates to two decimal places for Open-Meteo. It can use a saved forecast for up to three hours. Beyond coverage Map shows dashes and Clock simulates weather. The Auckland demo uses weather and waves from 20 December 2026. Some examples use Auckland Airport wind data from the [IEM archive](https://mesonet.agron.iastate.edu/request/download.phtml). Simulated weather never creates timeline events.
 
 ## Sea
 

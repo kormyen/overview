@@ -34,7 +34,7 @@ class StaticWeather {
     return this.images.get(name);
   }
 
-  clouds(canvas, layers, rotation) {
+  clouds(canvas, layers, rotation, mapMode) {
     const {shapes} = cloudCoverage(layers);
     const {width, height} = canvas;
     const span = Math.min(width, height) * 2.5;
@@ -67,6 +67,7 @@ class StaticWeather {
       c.fillStyle = mask;
       c.fillRect(0, 0, width, height);
       c.globalCompositeOperation = "source-over";
+      if (mapMode) softenCloudMask(c, width, height);
       ctx.drawImage(scratch, 0, 0);
     }
     ctx.restore();

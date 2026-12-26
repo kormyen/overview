@@ -22,7 +22,8 @@ function moonWindow(clock, lat, lon) {
     const times = SunCalc.getMoonTimes(new Date((clock.day + delta) * DAY_MS), lat, lon, true);
     for (const type of ["rise", "set"]) {
       if (!times[type]) continue;
-      const wall = wallTime(times[type], clock.zone);
+      const wall = clock.solarOffset == null ? wallTime(times[type], clock.zone)
+        : new Date(+times[type] + clock.solarOffset * 60000);
       if (Math.floor(+wall / DAY_MS) === clock.day)
         crossings.push({type, minute: dayFraction(wall) * 1440});
     }
@@ -49,7 +50,7 @@ class SkyEvents {
     if (clock.currentYear < 1600 || clock.currentYear > 2400) return null;
     // Skip the expensive searches except near a new or full Moon.
     if (day ? Math.min(phase, 1 - phase) > 0.04 : Math.abs(phase - 0.5) > 0.04) return null;
-    const key = [clock.day, clock.zone, lat, lon, day].join("/");
+    const key = [clock.day, clock.zone, clock.solarOffset, lat, lon, day].join("/");
     if (this.key !== key) {
       const start = new Date(+clock.noon - DAY_MS);
       this.key = key;
@@ -75,17 +76,20 @@ class SkyEvents {
     return null;
   }
 
-  current(clock, lat, lon, bands, forecast, now) {
+  current(clock, lat, lon, bands, forecast, now, {mapMode = false, locating = false} = {}) {
     const band = bands[3],
       t = clock.currentDayPercentage * 1440;
     const { day } = sunlightAt(band, t);
     const moonPhase = SunCalc.getMoonIllumination(clock.currentDate).phase;
-    const dayKey = [clock.day, clock.zone, lat, lon].join("/");
+    const dayKey = [clock.day, clock.zone, clock.solarOffset, lat, lon].join("/");
     if (this.dayKey !== dayKey) {
       this.moon = moonWindow(clock, lat, lon);
       this.dayKey = dayKey;
     }
-    const rows = forecast.displayWeather(clock, now, lat, lon);
+    // While the globe moves the feeds still belong to the previous location.
+    const time = +clock.currentDate;
+    const rows = locating ? null : mapMode ? forecast.weather.rowsAt(now, time)
+      : forecast.displayWeather(clock, now, lat, lon);
     const simulatedWeather = !!rows && rows !== forecast.weather.data;
     let hours = forecast.day(clock, now, rows);
     let daily = forecast.daily;
@@ -109,13 +113,16 @@ class SkyEvents {
       hours[h] = {...hours[h], rain: Math.max(2.5, hours[h]?.rain ?? 0)};
       if (daily?.rainHigh != null) daily = {...daily, rainHigh: Math.max(daily.rainHigh, hours[h].rain)};
     }
-    const {windHours, cloudLayers, cloudStart, cloudFraction} = forecast.upcoming(clock, now, rows);
-    const layers = weatherLayers(settings.weather.value ? hours : []);
-    const row = hours[Math.floor(t / 60)];
-    let kind = settings.weather.value ? weatherKind(row) : "clear";
+    const {windHours, cloudLayers, cloudStart, cloudFraction} = mapMode ? {} : forecast.upcoming(clock, now, rows);
+    const clockWeather = !mapMode && settings.weather.value;
+    const layers = weatherLayers(clockWeather ? hours : []);
+    // A forecast hour can start halfway through a local clock hour.
+    const row = mapMode && rows ? forecastHour(rows, Math.floor((time - rows[0].time) / HOUR_MS))
+      : hours[Math.floor(t / 60)];
+    let kind = clockWeather ? weatherKind(row) : "clear";
     let shadow, rainbowStrength, rainbowTimes;
     if (settings.weather.value) {
-      const rainbows = forecast.rainbows(clock, now, lat, lon);
+      const rainbows = clockWeather && rows ? forecast.rainbows(clock, now, lat, lon) : [];
       if (bow == null) rainbowTimes = rainbows.map(event => event.time);
       layers.rainbows = rainbows.map(event => event.minute);
       rainbowStrength = rainbows.map(event => rainbowOpacity((clock.currentDate - event.time) / 60000));
@@ -130,27 +137,27 @@ class SkyEvents {
       }
       else if (rainbows.some(({time}, i) => clock.currentDate >= time && rainbowStrength[i] > 0))
         kind = "rainbow";
-      else if (!day && (row?.cloud ?? 0) < 75) {
+      else if (clockWeather && !day && (row?.cloud ?? 0) < 75) {
         if (now < forecast.aurora.expires && forecast.auroraAt(clock, lat, lon)) kind = "aurora";
         else if (meteorWindow(clock.currentDate, lat, lon)) kind = "meteors";
       }
     }
-    const uv = uvAt(rows, +clock.currentDate);
+    const uv = uvAt(rows, time);
     const marine = forecast.marine;
-    const liveSea = marine.usable(now) ? marine.data : null;
-    const time = +clock.currentDate;
+    const liveSea = locating ? null : mapMode ? marine.rowsAt(now, time)
+      : marine.usable(now) ? marine.data : null;
     // A fresh feed can still be out of range when the visitor moves the clock.
     // Keep an empty inland result distinct from an unavailable forecast.
-    const sampleSea = !!settings.waves?.value && (liveSea?.length
+    const sampleSea = !mapMode && !!settings.waves?.value && (liveSea?.length
       ? time < liveSea[0].time || time > liveSea.at(-1).time
       : !liveSea && (simulatedWeather || (marine.url && (forecast.city || marine.failed || !!marine.data))));
     const marineRows = sampleSea ? forecast.sampleWeather(clock, lat, lon) : liveSea;
     return { band, bands, t, kind, shadow, rainbowStrength, rainbowTimes, moonPhase, moon: this.moon, hours, windHours, layers,
       simulated: !!sampleSea || simulatedWeather,
-      daily, temperature: instantAt(rows, time, "temperature"),
+      daily, readingHour: row, temperature: instantAt(rows, time, "temperature"),
       visibility: instantAt(rows, time, "visibility"),
-      uv, waves: forecast.waves(clock, now, marineRows),
-      saved: forecast.weather.saved(now) || forecast.marine.saved(now),
+      uv, waves: mapMode ? null : forecast.waves(clock, now, marineRows),
+      saved: (!!rows && forecast.weather.saved(now)) || (!!liveSea && marine.saved(now)),
       marineRows,
       cloudLayers: settings.weather.value ? cloudLayers : layers,
       cloudStart: settings.weather.value ? cloudStart : null, cloudFraction, lat, lon };

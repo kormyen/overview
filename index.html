@@ -4,7 +4,11 @@
   <meta charset="utf-8">
   <meta name="format-detection" content="telephone=no">
   <link rel="stylesheet" href="asset/style.css"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#192c55">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="canonical" href="https://overview.kor.nz/">
   <title>Overview — A 24-hour weather clock</title>
   <meta name="description" content="Turn the dial to explore wind, rain, tides and upcoming sky events on a 24-hour weather clock.">
@@ -46,6 +50,11 @@
   <script src="js/data/tide/stormglasswrapper.js"></script>
 
   <script src="js/draw/drawshared.js"></script>
+  <script src="js/data/earth/land50.js"></script>
+  <script src="js/data/earth/globe.js"></script>
+  <script src="js/data/earth/timezones.js"></script>
+  <script src="js/data/earth/timezone.js"></script>
+  <script src="js/draw/globe.js"></script>
   <script src="js/draw/drawsun.js"></script>
   <script src="js/state.js"></script>
   <script src="js/settings/settings.js"></script>
@@ -55,6 +64,7 @@
   <script src="js/settings/elementButton.js"></script>
   <script src="js/settings/elementH2.js"></script>
   <script src="js/settings/elementLabel.js"></script>
+  <script src="js/settings/citysearch.js"></script>
   <script src="js/playback.js"></script>
   <script src="js/rolling.js"></script>
   <script src="js/readout.js"></script>
@@ -83,9 +93,21 @@
   <script src="js/overview.js"></script>
   <dialog class="clock-card" id="settingsDialog" aria-labelledby="settingsTitle">
     <header><h2 id="settingsTitle">Settings</h2><button id="closeSettings" aria-label="Close settings" autofocus>×</button></header>
-    <div class="overview-settings-container" id="settingsContainer"></div>
+    <div class="overview-settings-container" id="settingsContainer">
+      <div id="citySearch">
+        <div class="overview-setting-label" id="locationSummary"></div>
+        <input class="overview-button" id="locationSearch" type="search" placeholder="Search for a city"
+          aria-label="Search for a city" aria-controls="locationResults" autocomplete="off" spellcheck="false">
+        <div class="overview-setting-label" id="locationStatus" role="status"></div>
+        <div id="locationResults" role="group" aria-label="City results"></div>
+      </div>
+    </div>
   </dialog>
 
+  <div id="viewModeSwitch" class="view-mode-switch" role="group" aria-label="View mode">
+    <button type="button" data-mode="clock">Clock</button>
+    <button type="button" data-mode="map">Map</button>
+  </div>
   <button id="settingsToggle" aria-label="Settings" aria-controls="settingsDialog" aria-haspopup="dialog" aria-expanded="false">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
       <path d="M3 7h5m4 0h9M3 17h9m4 0h5"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="17" r="2"/>
@@ -97,6 +119,7 @@
       <button id="debugEvents" aria-pressed="true">Events</button>
       <button id="debugExtreme" aria-pressed="false">Extreme</button>
       <button id="debugClouds" aria-pressed="false">Clouds</button>
+      <button id="debugGlobe" aria-pressed="false">Globe</button>
       <button id="closeLabs" aria-label="Close Labs">×</button>
     </div>
     <details id="performancePanel">
@@ -112,6 +135,21 @@
       <button id="debugNext" aria-label="Next style">›</button>
     </div>
     <button id="extremePreview" hidden>Full preview</button>
+    <div id="globeControls" hidden>
+      <label>Map opacity <output id="globeOpacityValue"></output>
+        <input id="globeOpacity" type="range" min="0" max="1" step="0.01">
+      </label>
+      <label>Sunlight opacity <output id="globeSunlightValue"></output>
+        <input id="globeSunlight" type="range" min="0" max="1" step="0.01">
+      </label>
+      <label>Line width <output id="globeLineValue"></output>
+        <input id="globeLine" type="range" min="0.5" max="3" step="0.1">
+      </label>
+      <label class="globe-toggle"><input id="globeBands" type="checkbox"> Twilight bands</label>
+      <label class="globe-toggle"><input id="globeDot" type="checkbox"> Center dot</label>
+      <label class="globe-toggle"><input id="globeFilled" type="checkbox"> Filled landmasses</label>
+      <button id="globeReset" type="button">Reset to defaults</button>
+    </div>
   </section>
   <dialog class="clock-card" id="timeline" aria-labelledby="timelineTitle">
     <header><h2 id="timelineTitle">Timeline</h2><button id="closeTimeline" aria-label="Close timeline" autofocus>×</button></header>
@@ -194,6 +232,24 @@
     settings.setupState();
     var input = new Input(overview);
     overview.start(input);
+    window.syncViewMode = function() {
+      const mode = readViewMode();
+      document.body.dataset.viewMode = mode;
+      for (const button of document.querySelectorAll(".view-mode-switch button"))
+        button.setAttribute("aria-pressed", button.dataset.mode === mode ? "true" : "false");
+    };
+    document.getElementById("viewModeSwitch").addEventListener("click", event => {
+      const button = event.target.closest("button[data-mode]");
+      if (!button) return;
+      writeViewMode(button.dataset.mode);
+      window.dispatchEvent(new Event("viewModeChanged"));
+    });
+    window.addEventListener("viewModeChanged", () => {
+      syncViewMode();
+      overview.globePreview = null;
+      overview.refresh();
+    });
+    syncViewMode();
   </script>
 </body>
 </html>

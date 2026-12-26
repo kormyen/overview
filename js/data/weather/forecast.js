@@ -112,7 +112,7 @@ function instantAt(rows, time, field) {
 // Do not label a partial day at either end of the forecast as a daily range.
 function dailyReadings(rows, clock) {
   if (!rows?.length) return {};
-  const localDay = time => Math.floor(+wallTime(new Date(time), clock.zone) / DAY_MS);
+  const localDay = time => Math.floor(+clockWallAt(clock, new Date(time)) / DAY_MS);
   const start = rows[0].time, end = rows[rows.length - 1].time;
   let missingTemp = localDay(start - HOUR_MS) >= clock.day || localDay(end + HOUR_MS) <= clock.day;
   let missingUV = localDay(start - 1.5 * HOUR_MS) >= clock.day || localDay(end + .5 * HOUR_MS) <= clock.day;
@@ -133,7 +133,7 @@ function dailyReadings(rows, clock) {
         uvLow = Math.min(uvLow ?? row.uv, row.uv);
       }
     }
-    const wall = wallTime(new Date(row.time), clock.zone);
+    const wall = clockWallAt(clock, new Date(row.time));
     if (Math.floor(+wall / DAY_MS) !== clock.day) continue;
     const minute = wall.getUTCHours() * 60 + wall.getUTCMinutes();
     if (row.visibility == null) missingVis = true;
@@ -161,7 +161,7 @@ function forecastDay(rows, clock) {
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     if (Math.abs(row.time - clock.noon) > 14 * HOUR_MS) continue;
-    const wall = wallTime(new Date(row.time), clock.zone);
+    const wall = clockWallAt(clock, new Date(row.time));
     if (Math.floor(+wall / DAY_MS) !== clock.day) continue;
     const h = wall.getUTCHours();
     // During the repeated hour use the second occurrence only once it begins.
@@ -177,10 +177,20 @@ class SkyFeed {
     this.cacheKey = name && "overview-feed-v1-" + name;
   }
 
-  // One validated response per provider. A location change must never reuse
-  // the previous site's forecast. The URL includes the rounded coordinates.
+  // Keep recent places in memory and only the latest response on disk.
+  // Each URL includes the rounded coordinates and requested variables.
+  recent = new Map();
+
   restore(url, parse, interval, now) {
-    if (!this.cacheKey || !url) return;
+    if (!url) return;
+    const cached = this.recent.get(url);
+    this.recent.delete(url);
+    if (cached && now < cached.expires) {
+      Object.assign(this, cached);
+      this.restored = true;
+      return;
+    }
+    if (!this.cacheKey) return;
     try {
       const saved = JSON.parse(localStorage.getItem(this.cacheKey));
       if (saved?.url !== url || !Number.isFinite(saved.time) || saved.time > now) return;
@@ -199,8 +209,17 @@ class SkyFeed {
     return !!this.data && now < this.expires;
   }
 
+  rowsAt(now, time) {
+    const rows = this.data;
+    return this.usable(now) && rows.length && time >= rows[0].time && time <= rows.at(-1).time ? rows : null;
+  }
+
   update(url, parse, interval, now) {
     if (url !== this.url) {
+      if (this.url && this.usable(now)) {
+        this.recent.set(this.url, {data: this.data, expires: this.expires, retryAt: this.retryAt});
+        if (this.recent.size > 8) this.recent.delete(this.recent.keys().next().value);
+      }
       this.controller?.abort();
       this.controller = null;
       this.url = url;
@@ -332,7 +351,7 @@ class SkyForecast {
     // Cache the two occurrences of each notch around the selected time.
     // Use the same transition width as the continuous tide contour.
     const time = +clock.currentDate;
-    const key = [Math.floor(time / HOUR_MS), clock.zone].join("/");
+    const key = [Math.floor(time / HOUR_MS), clock.zone, clock.solarOffset].join("/");
     if (this.waveKey !== key || this.waveRows !== rows) {
       this.waveKey = key;
       this.waveRows = rows;
@@ -340,7 +359,7 @@ class SkyForecast {
       for (const row of rows) {
         const delta = row.time - time;
         if (delta < -WAVE_BLEND_HOURS * HOUR_MS || delta > 25 * HOUR_MS) continue;
-        const h = wallTime(new Date(row.time), clock.zone).getUTCHours();
+        const h = clockWallAt(clock, new Date(row.time)).getUTCHours();
         if (delta <= 0) this.wavePairs[h].past = row;
         else this.wavePairs[h].future ??= row;
       }
@@ -365,12 +384,12 @@ class SkyForecast {
   // On a first visit without a usable feed, keep the preview local. These
   // example rows never enter the forecast cache or generate timeline events.
   sampleWeather(clock, lat, lon) {
-    const key = [clock.day, clock.zone, lat, lon].join("/");
+    const key = [clock.day, clock.zone, clock.solarOffset, lat, lon].join("/");
     if (this.sample?.key === key) return this.sample.rows;
 
     const rows = Array.from({length: 58}, (_, i) => {
       const time = Math.floor(clock.noon / HOUR_MS + i - 16) * HOUR_MS;
-      const h = wallTime(new Date(time), clock.zone).getUTCHours();
+      const h = clockWallAt(clock, new Date(time)).getUTCHours();
       const sample = AUCKLAND_SAMPLE[h];
       const daylight = SunCalc.getPosition(new Date(time - HOUR_MS / 2), lat, lon).altitude > 0;
       return {...sample, time, visibility: AUCKLAND_VISIBILITY[h], seaTemperature: AUCKLAND_SEA_TEMPERATURE[h],
@@ -390,7 +409,7 @@ class SkyForecast {
     if (!rows?.length || (time >= rows[0].time && time <= rows.at(-1).time)) return rows;
     const cycle = 24 * Math.floor(rows.length / 24);
     if (!cycle) return rows;
-    const key = [clock.day, clock.zone, lat, lon].join("/");
+    const key = [clock.day, clock.zone, clock.solarOffset, lat, lon].join("/");
     if (this.simulation?.source === rows && this.simulation.key === key) return this.simulation.rows;
 
     // Cover the entire local day plus the rolling 24-hour cloud window.
@@ -411,7 +430,7 @@ class SkyForecast {
   }
 
   day(clock, now, rows = now < this.weather.expires ? this.weather.data : null) {
-    const key = [clock.day, clock.zone, clock.currentDate - wallTime(clock.currentDate, clock.zone)].join(
+    const key = [clock.day, clock.zone, clock.solarOffset, clock.currentDate - clockWallAt(clock, clock.currentDate)].join(
       "/"
     );
     if (this.key !== key || this.rows !== rows) {
@@ -426,12 +445,12 @@ class SkyForecast {
   rainbows(clock, now, lat, lon) {
     const rows = now < this.weather.expires ? this.weather.data : null;
     if (!rows) return [];
-    const key = [clock.zone, lat, lon].join("/");
+    const key = [clock.zone, clock.solarOffset, lat, lon].join("/");
     if (this.rainbowKey !== key || this.rainbowRows !== rows) {
       this.rainbowKey = key;
       this.rainbowRows = rows;
       this.rainbowTimes = rainbowWindows(rows, lat, lon).map(({time}) => {
-        const wall = wallTime(new Date(time), clock.zone);
+        const wall = clockWallAt(clock, new Date(time));
         return {time, minute: wall.getUTCHours() * 60 + wall.getUTCMinutes()};
       });
     }
@@ -442,17 +461,17 @@ class SkyForecast {
 
   upcoming(clock, now, rows = now < this.weather.expires ? this.weather.data : null) {
     const time = +clock.currentDate;
-    const key = [clock.day, Math.floor(clock.currentDayPercentage * 24), Math.floor(time / HOUR_MS), clock.zone].join("/");
+    const key = [clock.day, Math.floor(clock.currentDayPercentage * 24), Math.floor(time / HOUR_MS), clock.zone, clock.solarOffset].join("/");
     if (this.windKey !== key || this.windRows !== rows) {
       this.windRows = rows;
       this.windKey = key;
-      const windHours = upcomingWind(rows, time, clock.zone);
+      const windHours = upcomingWind(rows, time, clock);
       // Sample both ends of the local hour. The end is also the next
       // hour's start, including at midnight and repeated DST hours.
       const elapsed = Math.round(clock.currentDayPercentage * DAY_MS) % HOUR_MS;
       const start = time - elapsed;
       const cloudsAt = instant => {
-        const hours = upcomingWind(rows, instant - 1, clock.zone);
+        const hours = upcomingWind(rows, instant - 1, clock);
         return weatherLayers(hours.map(row => {
           if (!row) return null;
           const i = rows.indexOf(row);
@@ -473,11 +492,11 @@ class SkyForecast {
 }
 
 // Each notch shows the next occurrence of its local hour, including DST repeats.
-function upcomingWind(rows, time, zone) {
+function upcomingWind(rows, time, clock) {
   const wind = Array(24).fill(null);
   for (const row of rows || []) {
     if (row.time <= time || row.time > time + 25 * HOUR_MS) continue;
-    const wall = wallTime(new Date(row.time), zone);
+    const wall = typeof clock === "string" ? wallTime(new Date(row.time), clock) : clockWallAt(clock, new Date(row.time));
     // Some zones have a half-hour or quarter-hour UTC offset.
     if (row.time - wall.getUTCMinutes() * 60000 <= time) continue;
     const h = wall.getUTCHours();

@@ -28,11 +28,44 @@ function Overview() {
   const yearMarks = new DialLayer();
   const year = new DrawSun(shared, .46, 2, .03, .015, .0075);
   let width, height, ratio, input, timer, frame;
+  let bleed = 0;
+  function centreSky() {
+    if (bleed && scrollY !== bleed && !document.querySelector("dialog[open]")) {
+      window.scrollTo(0, bleed);
+    }
+  }
+  const theme = document.querySelector('meta[name="theme-color"]');
+  let sample, nextTint = 0;
+
+  // Some mobile browsers tint both bars from a single page colour.
+  function tintBrowser(now) {
+    if (!bleed || now < nextTint) return;
+    nextTint = now + 500;
+    if (!sample) {
+      const strip = document.createElement("canvas");
+      strip.width = 32;
+      strip.height = 2;
+      sample = strip.getContext("2d", {willReadFrequently: true});
+    }
+    const source = document.getElementById("lightSky") || canvas;
+    const edge = Math.round(source.height * bleed / (height + 2 * bleed));
+    sample.drawImage(source, 0, edge, source.width, 1, 0, 0, 32, 1);
+    sample.drawImage(source, 0, source.height - edge - 1, source.width, 1, 0, 1, 32, 1);
+    const pixels = sample.getImageData(0, 0, 32, 2).data;
+    const rgb = [0, 0, 0];
+    for (let i = 0; i < pixels.length; i += 4) {
+      for (let channel = 0; channel < 3; channel++) rgb[channel] += pixels[i + channel];
+    }
+    const color = "#" + rgb.map(sum => Math.round(sum / 64).toString(16).padStart(2, "0")).join("");
+    if (theme.content === color) return;
+    document.documentElement.style.setProperty("--sky-edge", color);
+    theme.content = color;
+  }
 
   // Measure only on layout changes. Keep the dial steady while the UI fades.
   const when = document.getElementById("when");
   const conditions = document.getElementById("conditions");
-  let layoutDirty = true, dialLimit = Infinity, rulerCenter;
+  let layoutDirty = true, dialLimit = Infinity, rulerCenter, swipeTop;
   const observer = new ResizeObserver(() => {
     layoutDirty = true;
     this.refresh();
@@ -45,6 +78,7 @@ function Overview() {
       const time = when.getBoundingClientRect();
       const weather = conditions.getBoundingClientRect();
       rulerCenter = time.left + time.width / 2;
+      swipeTop = time.top; // The digital time is the first row of #when.
       const clearance = width > height
         ? Math.min(width / 2 - time.right, conditions.hidden ? Infinity : weather.left - width / 2)
         : Math.min(time.top - height / 2, height / 2 - weather.bottom);
@@ -70,12 +104,19 @@ function Overview() {
     if (width === innerWidth && height === innerHeight && ratio === scale) return;
     width = innerWidth;
     height = innerHeight;
+    // Draw behind translucent mobile browser bars without moving the dial or hit targets.
+    bleed = matchMedia("(pointer: coarse)").matches
+      ? Math.max(0, Math.min(120, screen.height - height)) : 0;
+    const skyHeight = height + 2 * bleed;
+    document.body.style.setProperty("--sky-bleed", bleed + "px");
+    document.body.style.setProperty("--sky-height", skyHeight + "px");
+    document.documentElement.classList.toggle("sky-scroll", bleed > 0);
+    centreSky();
     ratio = scale;
     canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
+    canvas.height = Math.round(skyHeight * ratio);
     canvas.style.width = width + "px";
-    canvas.style.height = height + "px";
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, bleed * ratio);
     layoutDirty = true;
   }
 
@@ -100,37 +141,46 @@ function Overview() {
     const started = performance.now();
     const active = input.advance(timestamp);
     const now = Date.now();
-    clock.update(settings.zone.value || undefined, now);
+    const globePreview = this.globePreview;
+    const mapMode = readViewMode() === "map";
+    clock.update(mapMode && globePreview?.zone || settings.zone.value || undefined, now,
+      mapMode ? globePreview?.solarOffset ?? null : null);
     const coordinate = (field, limit) => {
       const value = Number(field.value);
       return Number.isFinite(value) && Math.abs(value) <= limit ? value : field.defaultValue;
     };
     const lat = coordinate(settings.latitude, 90), lon = coordinate(settings.longitude, 180);
     this.location = {lat, lon};
+    const globe = mapMode ? (globePreview || this.location) : this.location;
+    sky.globeLocation = globe;
+    sky.globeZoom = mapMode ? (globePreview?.zoom || this.globeZoom || 1) : 1;
+    sky.globeStyle = this.globeStyle || readGlobeStyle(localStorage);
+    sky.dragging = mapMode && !!globePreview;
     this.animationPaused = settings.lowPerformance.value || (quality.paused && enabled);
     this.lightAnimation = enabled && quality.light && !this.animationPaused;
     const cached = this.animationPaused || this.lightAnimation;
     const second = Math.floor(+clock.currentDate / 1000);
-    const update = dirty || second !== lastSecond || clock.travelRate || clock.jumping || debug.minute !== lastMinute;
+    const update = dirty || second !== lastSecond || clock.travelRate || clock.jumping || debug.minute !== lastMinute || (mapMode && !!globePreview);
     if (update) {
       dirty = false;
       lastSecond = second;
       lastMinute = debug.minute;
-      sun.updateGregorian(clock, lat, lon);
-      forecast.update(lat, lon, now, invalidate, editing || debug.active);
+      sun.updateGregorian(clock, globe.lat, globe.lon);
+      const locating = mapMode && !!globePreview;
+      if (!locating) forecast.update(lat, lon, now, invalidate, editing || debug.active);
       preview.hidden = debug.open || editing || !debug.active;
       if (debug.index === "extreme") preview.textContent = "Preview · " + debug.extreme + " · Return to clock";
       else if (debug.active) preview.textContent = SKY_EXAMPLES[debug.index] + " · Return to clock";
       const key = !debug.active && settings.tide.value ? settings.stormglassKey.value.trim() : "";
-      if (!editing && !debug.active) {
+      if (!locating && !editing && !debug.active) {
         tide.updateTides(lat, lon, key, now)?.then(invalidate);
       }
-      const matching = key && tide.key === key && tide.location === [Number(lat), Number(lon)].join(",");
+      const matching = !locating && key && tide.key === key && tide.location === [Number(lat), Number(lon)].join(",");
       series = matching && tide.result?.covers(+clock.currentDate) ? tide.result : null;
       const status = tide.status || "";
       if (settings.tideStatus.textContent !== status) settings.tideStatus.textContent = status;
       scene = debug.active ? debug.scene() :
-        events.current(clock, lat, lon, sun.result, forecast, now);
+        events.current(clock, globe.lat, globe.lon, sun.result, forecast, now, {mapMode, locating});
       const message = debug.active ? "" :
         scene.simulated ? (forecast.status || "This date is outside the forecast. Weather is simulated.") :
         scene.saved ? "Showing the last forecast saved on this device." :
@@ -143,21 +193,28 @@ function Overview() {
     const size = fitDial(!debug.active);
     this.dial = {x, y, height, rulerCenter: width > height && !debug.active ? rulerCenter : x,
       deadZone: size * .07, radius: size * 228 / SKY_SIZE,
-      swipeTop: y + size * 202 / SKY_SIZE};
+      globeRadius: size * 228 / SKY_SIZE, globeDragRadius: size * SKY_TRACK_RADIUS / SKY_SIZE,
+      swipeTop};
     // The visible bitmap is the cache for stars, lighting, water, wind and
     // weather. Guide motion must not invalidate it or duplicate that bitmap.
     const minute = Math.floor(+clock.currentDate / 60000);
     const key = cached && !clock.travelRate && !clock.spinBlur ?
-      [this.lightAnimation, minute, clock.offset, width, height, ratio, size, lat, lon, clock.zone, debug.minute,
+      [this.lightAnimation, minute, clock.offset, width, height, ratio, size, lat, lon, globe.lat, globe.lon, clock.zone, clock.solarOffset, debug.minute,
         scene.kind, scene.shadow?.amount, editing, settings.year.value, settings.wind.value,
         settings.timeOfDay.value, settings.minimalMarks.value, settings.uv.value,
-        settings.weather.value, settings.tide.value, settings.waves.value].join("/") : null;
+        settings.weather.value, settings.tide.value, settings.waves.value,
+        readViewMode(), sky.globeZoom, sky.globeStyle.bands,
+        sky.globeStyle.filled, sky.globeStyle.opacity, sky.globeStyle.sunlight,
+        sky.globeStyle.lineWidth, sky.globeStyle.dot].join("/") : null;
     let fading = false;
     const rebuild = !key || key !== staticKey;
     if (rebuild) {
       staticKey = key;
-      ctx.clearRect(0, 0, width, height);
-      fading = sky.display(ctx, x, y, clock, scene, series, 180, quality.effects, cached, this.lightAnimation);
+      ctx.clearRect(0, -bleed, width, height + 2 * bleed);
+      ctx.save();
+      ctx.translate(0, -bleed);
+      fading = sky.display(ctx, x, y + bleed, clock, scene, series, 180, quality.effects, cached, this.lightAnimation);
+      ctx.restore();
       const blackout = sky.blackout;
       const uiOpacity = 1 - .5 * blackout;
       if (settings.year.value && !debug.active) {
@@ -174,6 +231,7 @@ function Overview() {
       }
     }
     if (this.lightAnimation) sky.animateLight(timestamp);
+    if (rebuild || this.lightAnimation) tintBrowser(timestamp);
     if (cached) {
       if (!guide) {
         guide = document.createElement("canvas");
@@ -243,6 +301,9 @@ function Overview() {
   this.start = controls => {
     input = controls;
     window.addEventListener("resize", invalidate);
+    window.addEventListener("scroll", centreSky, {passive: true});
+    window.addEventListener("pageshow", centreSky);
+    document.addEventListener("close", centreSky, true);
     settings.container.addEventListener("input", invalidate);
     settings.container.addEventListener("change", invalidate);
     settings.container.addEventListener("click", invalidate);
