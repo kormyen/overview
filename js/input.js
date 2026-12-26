@@ -236,12 +236,18 @@ function Input(view) {
       if (focused === button.dataset.time) button.focus({preventScroll: true});
     }
   }
-  timelineToggle.onclick = () => {
+  function openTimeline() {
     stop();
     list = null;
     updateTimeline();
     timeline.showModal();
     document.getElementById("timelineRows").scrollTop = 0;
+  }
+  timelineToggle.onclick = openTimeline;
+  document.getElementById("settingsTimeline").onclick = event => {
+    event.stopPropagation();
+    toggleSettings();
+    openTimeline();
   };
   document.getElementById("closeTimeline").onclick = () => timeline.close();
 
@@ -729,7 +735,7 @@ function Input(view) {
     timeData.travelRate = rate;
     // Jumps already use the speed of their easing curve. For direct input,
     // use elapsed time travel immediately, even within the first day.
-    if (mapMode && !timeData.jumping && !reduced.matches && !settings.lowPerformance?.value)
+    if (mapMode && !timeData.jumping && !reduced.matches && !settings.isLowPerformance?.())
       timeData.spinBlur = speedBlur(rate, true);
     const fast = !!(jump || drag || speed) && Math.abs(rate) > 12000;
     // Keep the cloud optimisation independent of the visible trail.

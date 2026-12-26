@@ -108,6 +108,7 @@ function mapPlayer(reduced = false) {
   view.location = {lat: 0, lon: 179};
   const setting = value => ({value, setValue(next) { this.value = next; }, save() { this.saved = this.value; }});
   Object.assign(ctx.settings, {
+    automaticQuality: setting(true), lowPerformance: setting(false),
     latitude: setting(0), longitude: setting(179), zone: setting("UTC"),
     geolocation: setting(true), chartDatum: setting("1.94"),
     selectZone(name) { this.zone.value = name; }

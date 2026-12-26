@@ -10,14 +10,14 @@ const SKY_DIAL_TURN = -Math.PI / 2;
 
 function readViewMode(storage) {
   try {
-    return (storage || localStorage).getItem("settingViewMode") === "clock" ? "clock" : "map";
+    return (storage || localStorage).getItem("settingViewMode") === "map" ? "map" : "clock";
   } catch {
-    return "map";
+    return "clock";
   }
 }
 
 function writeViewMode(mode, storage) {
-  const next = mode === "clock" ? "clock" : "map";
+  const next = mode === "map" ? "map" : "clock";
   (storage || localStorage).setItem("settingViewMode", next);
   return next;
 }

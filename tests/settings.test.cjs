@@ -24,6 +24,22 @@ function load(timeZone = "Europe/London") {
   return {context, cache};
 }
 
+test("automatic quality hides both manual controls without losing their choices", () => {
+  const {context} = load();
+  const settings = new context.Settings();
+  settings.automaticQuality = {value: true};
+  settings.lowPerformance = {value: true, button: {}};
+  settings.constantAnimation = {value: false, button: {}};
+  for (const automatic of [true, false, true]) {
+    settings.automaticQuality.value = automatic;
+    settings.updateQualityControls();
+    assert.equal(settings.lowPerformance.button.hidden, automatic);
+    assert.equal(settings.constantAnimation.button.hidden, automatic);
+    assert.equal(settings.isLowPerformance(), !automatic);
+    assert.equal(settings.constantAnimation.value, false);
+  }
+});
+
 function field(value) {
   return {
     value,

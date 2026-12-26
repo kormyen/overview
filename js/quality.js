@@ -13,7 +13,8 @@ class RenderQuality {
   retryDelay = 15000;
   interval = 1000 / 60;
 
-  constructor() {
+  constructor(automatic = true) {
+    this.automatic = automatic;
     this.reset();
   }
 
@@ -44,7 +45,7 @@ class RenderQuality {
   }
 
   record(cost, total) {
-    if (!this.focused) return;
+    if (!this.automatic || !this.focused) return;
     this.work = total;
     for (const name in this.effects) {
       const previous = this.costs[name] ?? 0;
@@ -86,7 +87,7 @@ class RenderQuality {
   }
 
   sample(now, ambient = true, continuous = false) {
-    if (!this.focused) return;
+    if (!this.automatic || !this.focused) return;
     // A static clock cannot measure animation cost. Try real motion briefly,
     // then wait longer between attempts on consistently slow devices.
     if (this.paused) {
@@ -163,6 +164,7 @@ class StartupCheck {
   samples = [];
 
   finished(now, quality) {
+    if (!quality.automatic) return true;
     if (this.last == null) {
       this.last = now;
       return false;

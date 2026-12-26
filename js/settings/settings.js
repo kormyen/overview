@@ -13,7 +13,9 @@ function Settings()
 {
   this.container;
 
-  this.timeOfDay;
+  // These layers are always enabled, even with old hidden preferences.
+  for (const layer of ["timeOfDay", "wind", "waves", "uv", "weather", "tide"])
+    this[layer] = {value: true};
   this.year;
 
   this.settings = [];
@@ -46,6 +48,7 @@ function Settings()
     this.container = container;
     this.dialog = document.getElementById("settingsDialog");
     const title = document.getElementById("settingsTitle");
+    const back = document.getElementById("settingsBack");
     const parent = document.createElement("div");
     parent.className = "settings-page";
     container.append(parent);
@@ -57,21 +60,19 @@ function Settings()
       page.hidden = true;
       container.append(page);
       const link = new ElementButton();
-      const back = new ElementButton();
       const show = open => {
         if (!open) onClose?.();
+        back.hidden = !open;
+        back.onclick = open ? () => show(false) : null;
         parent.hidden = open;
         page.hidden = !open;
         container.scrollTop = 0;
         title.textContent = open ? label : "Settings";
         if (this.dialog.open)
-          (open ? back : link).button.focus({preventScroll: true});
+          (open ? back : link.button).focus({preventScroll: open});
       };
       link.setup(parent, label, () => show(true));
       link.button.setAttribute("aria-controls", id);
-      back.setup(page, "Settings", () => show(false));
-      back.button.classList.add("settings-back");
-      back.button.setAttribute("aria-label", "Back to Settings");
       return {page, show};
     };
 
@@ -80,23 +81,49 @@ function Settings()
       box.setup(page, label, "sky-" + name, initial);
       this.settings.push(box);
     };
+    new ElementH2().setup(parent, "Quality");
+    option("automaticQuality", "Automatic Quality");
     option("lowPerformance", "Low performance mode", false);
     option("constantAnimation", "Constant animation");
+    // Keep manual choices from before the automatic switch was available.
+    if (localStorage.getItem(this.automaticQuality.id) === null &&
+        (this.lowPerformance.value || !this.constantAnimation.value))
+      this.automaticQuality.setValue(false);
+    this.automaticQuality.button.addEventListener("settingChecked", this.updateQualityControls);
+    this.updateQualityControls();
+
+    const viewTitle = new ElementH2();
+    viewTitle.setup(parent, "View");
+    const viewRow = document.createElement("div");
+    viewRow.className = "view-mode-switch";
+    viewRow.id = "settingsViewMode";
+    for (const mode of ["clock", "map"]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.mode = mode;
+      button.textContent = mode === "clock" ? "Clock" : "Map";
+      button.addEventListener("click", () => {
+        writeViewMode(mode);
+        window.dispatchEvent(new Event("viewModeChanged"));
+      });
+      viewRow.append(button);
+    }
+    parent.append(viewRow);
+
+    new ElementH2().setup(parent, "Options");
+    option("monochrome", "Monochrome", false);
+    option("minimalMarks", "Minimal graduations");
+    // Preserve an existing preference for more detail until the new switch is saved.
+    if (localStorage.getItem("sky-minimalMarks") === null &&
+        ["sky-nearby", "settingGraduationMinimal"].some(key => localStorage.getItem(key) === "false"))
+      this.minimalMarks.setValue(false);
+
+    new ElementH2().setup(parent, "Data and tools");
     const weather = subpage("weatherLocation", "Weather and location", () => this.citySearch.clear());
     const weatherPage = weather.page;
     this.showWeatherPage = weather.show;
     new ElementLabel().setup(weatherPage, "Drag the globe in Map view or search for a city here. Forecasts load when the globe stops moving.");
 
-    const labs = new ElementButton();
-    labs.setup(parent, "Labs");
-    labs.button.id = "debugToggle";
-    labs.button.setAttribute("aria-controls", "debugPanel");
-    labs.button.setAttribute("aria-expanded", "false");
-    option("monochrome", "Monochrome", false);
-    option("wind", "Wind");
-    option("waves", "Sea");
-    option("uv", "UV");
-    option("weather", "Special effects");
     // GEOLOCATION
     let titleGeolocation = new ElementH2();
     titleGeolocation.setup(weatherPage, "Geolocation");
@@ -170,44 +197,9 @@ function Settings()
       this.requestBrowserGeolocation();
     }
 
-    const viewTitle = new ElementH2();
-    viewTitle.setup(parent, "View");
-    const viewRow = document.createElement("div");
-    viewRow.className = "view-mode-switch";
-    viewRow.id = "settingsViewMode";
-    for (const mode of ["clock", "map"]) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.mode = mode;
-      button.textContent = mode === "clock" ? "Clock" : "Map";
-      button.addEventListener("click", () => {
-        writeViewMode(mode);
-        window.dispatchEvent(new Event("viewModeChanged"));
-      });
-      viewRow.append(button);
-    }
-    parent.append(viewRow);
-
-    // TIME OF DAY
-    let titleTimeOfDay = new ElementH2();
-    titleTimeOfDay.setup(parent, "Day");
-
-    this.timeOfDay = new ElementCheckbox();
-    this.timeOfDay.setup(parent, "Show day", "settingTimeOfDay", true);
-    this.settings.push(this.timeOfDay);
-
-    option("minimalMarks", "Minimal graduations");
-    // Preserve an existing preference for more detail until the new switch is saved.
-    if (localStorage.getItem("sky-minimalMarks") === null &&
-        ["sky-nearby", "settingGraduationMinimal"].some(key => localStorage.getItem(key) === "false"))
-      this.minimalMarks.setValue(false);
-
-    // YEAR
-    let titleYear = new ElementH2();
-    titleYear.setup(parent, "Year");
-
     this.year = new ElementCheckbox();
     this.year.setup(parent, "Show Year", "settingShowYear", false);
+    this.year.button.hidden = true;
     this.settings.push(this.year);
 
     // COLORS
@@ -219,14 +211,6 @@ function Settings()
     cssRoot.style.setProperty('--color-background', this.colorBackground);
     cssRoot.style.setProperty('--color-dark', this.colorDark);
     cssRoot.style.setProperty('--color-ascent', this.colorAscent);
-
-    // TIDE
-    let titleTide = new ElementH2();
-    titleTide.setup(parent, "Tide");
-
-    this.tide = new ElementCheckbox();
-    this.tide.setup(parent, "Show Tide", "settingShowTide", true);
-    this.settings.push(this.tide);
 
     const credits = subpage("dataSources", "Data sources and licences");
     const sources = credits.page;
@@ -249,14 +233,21 @@ function Settings()
       " by David Nash, Astronexus. The clock uses 8,920 stars with rounded coordinates, magnitudes and colour indices.");
     source("The original and adapted star data use ", "CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/", ".");
 
-    // RESET BUTTON
-    let titleDanger = new ElementH2();
-    titleDanger.setup(parent, "Reset");
-    let labelDanger1 = new ElementLabel();
-    labelDanger1.setup(parent, "Immediately reset all settings to default values.");
+    const timeline = new ElementButton();
+    timeline.setup(parent, "Timeline");
+    timeline.button.id = "settingsTimeline";
+    timeline.button.setAttribute("aria-controls", "timeline");
+    timeline.button.setAttribute("aria-haspopup", "dialog");
 
+    const labs = new ElementButton();
+    labs.setup(parent, "Labs");
+    labs.button.id = "debugToggle";
+    labs.button.setAttribute("aria-controls", "debugPanel");
+    labs.button.setAttribute("aria-expanded", "false");
+
+    new ElementH2().setup(parent, "Reset");
     let resetButton = new ElementButton();
-    resetButton.setup(parent, "RESET", ()=>{ this.resetDefaults(); });
+    resetButton.setup(parent, "Reset", () => this.resetDefaults());
 
     // SETUP
     this.refreshLocationRow();
@@ -363,14 +354,17 @@ function Settings()
     this.showWeatherPage(false);
     this.showCredits(false);
   }
+  this.isLowPerformance = function() { return !this.automaticQuality.value && this.lowPerformance.value; };
+
+  this.updateQualityControls = () => {
+    this.lowPerformance.button.hidden = this.constantAnimation.button.hidden = this.automaticQuality.value;
+  };
+
   this.showSettings = function()
   {
     if (!this.dialog.open) this.dialog.showModal();
     
-    if (this.lowPerformance.value) this.constantAnimation.hide();
-    else this.constantAnimation.show();
-    if (this.timeOfDay.value) this.minimalMarks.show();
-    else this.minimalMarks.hide();
+    this.updateQualityControls();
   }
 
   this.saveSettings = function()
@@ -399,8 +393,9 @@ function Settings()
         }
       }
     }
-    writeViewMode("map");
-    overview.debug.resetGlobe();
+    this.updateQualityControls();
+    writeViewMode("clock");
+    overview.globeStyle = resetGlobeStyle(localStorage);
     overview.globeZoom = 1;
     window.dispatchEvent(new Event("viewModeChanged"));
     localStorage.setItem("settingCity", "");

@@ -152,7 +152,7 @@ test("crossing the antimeridian preserves the unwrapped distance for city travel
   assert.ok(after - start < 60);
 });
 
-test("globe labs defaults, clamps, persistence and reset", () => {
+test("globe style defaults, clamps, persistence and reset", () => {
   const storage = {
     data: {},
     getItem(key) { return this.data[key] ?? null; },
@@ -397,11 +397,10 @@ test("London and New York keep daylight-saving offsets on the displayed clock", 
   assert.equal(ctx.wallTime(new Date(winter), "Pacific/Auckland").getUTCDate(), 24);
 });
 
-test("view mode defaults to map and clock restores the original dial geometry", () => {
+test("view mode defaults to Clock and remembers an explicit Map selection", () => {
   const weather = fs.readFileSync(path.join(__dirname, "../js/draw/weather.js"), "utf8");
   const sky = fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8");
   const input = fs.readFileSync(path.join(__dirname, "../js/input.js"), "utf8");
-  assert.match(weather, /getItem\("settingViewMode"\) === "clock" \? "clock" : "map"/);
   assert.match(weather, /mode === "clock" \? SKY_TRACK_RADIUS : MAP_TRACK_RADIUS/);
   assert.match(weather, /mode === "clock" \? 0 : SKY_DIAL_TURN/);
   assert.match(sky, /if \(!mapMode\) \{/);
@@ -410,6 +409,10 @@ test("view mode defaults to map and clock restores the original dial geometry", 
   assert.match(input, /readViewMode\(\) === "map"/);
   const store = {data: {}, getItem(key) { return this.data[key] ?? null; }, setItem(key, value) { this.data[key] = String(value); }};
   vm.runInContext(weather, ctx);
+  assert.equal(ctx.readViewMode(store), "clock");
+  assert.equal(ctx.readViewMode({getItem() { throw new Error("blocked"); }}), "clock");
+  assert.equal(ctx.readViewMode({getItem: () => "unknown"}), "clock");
+  assert.equal(ctx.writeViewMode("map", store), "map");
   assert.equal(ctx.readViewMode(store), "map");
   assert.equal(ctx.writeViewMode("clock", store), "clock");
   assert.equal(ctx.readViewMode(store), "clock");

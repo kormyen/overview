@@ -7,6 +7,18 @@ const RenderQuality = vm.runInNewContext(
   fs.readFileSync(require.resolve("../js/quality.js"), "utf8") + "\nRenderQuality"
 );
 
+test("manual quality skips startup probing and never reduces animation", () => {
+  const quality = new RenderQuality(false);
+  assert.equal(new StartupCheck().finished(0, quality), true);
+  for (let now = 0; now < 30000; now += 80) {
+    quality.record({clouds: 30}, 40);
+    quality.sample(now);
+  }
+  assert.equal(quality.level, 0);
+  assert.equal(quality.paused, false);
+  assert.equal(quality.costs.clouds, undefined);
+});
+
 function session() {
   const quality = new RenderQuality();
   let time = 0;

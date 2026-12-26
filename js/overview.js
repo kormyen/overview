@@ -16,10 +16,11 @@ function Overview() {
     this.refresh();
   };
   const sky = new DrawSky(shared, invalidate);
+  this.globeStyle = readGlobeStyle(localStorage);
   const forecast = this.forecast = new SkyForecast();
   const events = new SkyEvents();
   const debug = this.debug = new SkyDebug(invalidate);
-  const quality = new RenderQuality();
+  let quality = new RenderQuality(settings.automaticQuality.value);
   const loading = document.getElementById("loading");
   let startup = new StartupCheck(), revealTimer;
   let ambient = false;
@@ -124,7 +125,13 @@ function Overview() {
     frame = null;
     if (document.hidden) return;
     const editing = state.mode === globals.MODE_SETTINGS;
-    const enabled = sky.animationEnabled();
+    const automatic = settings.automaticQuality.value;
+    if (automatic !== quality.automatic) {
+      const focused = quality.focused;
+      quality = new RenderQuality(automatic);
+      quality.setFocused(focused, timestamp);
+    }
+    const enabled = quality.automatic && sky.animationEnabled();
     const probing = startup && enabled && quality.focused && !editing && !debug.active;
     if (probing && quality.light && quality.skip(timestamp, true)) {
       frame = requestAnimationFrame(draw);
@@ -154,9 +161,9 @@ function Overview() {
     const globe = mapMode ? (globePreview || this.location) : this.location;
     sky.globeLocation = globe;
     sky.globeZoom = mapMode ? (globePreview?.zoom || this.globeZoom || 1) : 1;
-    sky.globeStyle = this.globeStyle || readGlobeStyle(localStorage);
+    sky.globeStyle = this.globeStyle;
     sky.dragging = mapMode && !!globePreview;
-    this.animationPaused = settings.lowPerformance.value || (quality.paused && enabled);
+    this.animationPaused = settings.isLowPerformance() || (quality.paused && enabled);
     this.lightAnimation = enabled && quality.light && !this.animationPaused;
     const cached = this.animationPaused || this.lightAnimation;
     const second = Math.floor(+clock.currentDate / 1000);

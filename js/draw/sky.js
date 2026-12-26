@@ -74,7 +74,8 @@ function DrawSky(shared, refresh) {
     if (weather.target) weather = new WeatherFade();
   };
 
-  this.animationEnabled = () => !settings.lowPerformance.value && settings.constantAnimation.value && !reduced.matches;
+  this.animationEnabled = () => !reduced.matches && (settings.automaticQuality.value ||
+    (!settings.lowPerformance.value && settings.constantAnimation.value));
 
   this.display = (c, x, y, clock, scene, series, degrees, quality, paused, lightweight = false) => {
     if (!lightweight && lightSky) {
