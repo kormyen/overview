@@ -153,11 +153,7 @@ function DialHighlights(source, invalidate) {
 
   function stop() {
     generation++;
-    if (active) {
-      active.toggle.hidden = true;
-      active.toggle.onclick = null;
-      settings.setHdrAvailable(false);
-    }
+    if (active) settings.setHdrAvailable(false);
     active?.canvas.remove();
     active?.device.destroy();
     active = null;
@@ -187,14 +183,8 @@ function DialHighlights(source, invalidate) {
       if (id !== generation) return;
       const track = device.createBuffer({size: 112, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
       const filter = device.createSampler({minFilter: "linear", magFilter: "linear"});
-      const toggle = document.getElementById("hdrToggle");
-      active = {device, canvas, ctx, pipeline, track, filter, toggle, effects: new SkyHighlights()};
+      active = {device, canvas, ctx, pipeline, track, filter, effects: new SkyHighlights()};
       settings.setHdrAvailable(true);
-      toggle.onclick = () => {
-        settings.hdrPreview = !active.enabled;
-        invalidate();
-      };
-      toggle.hidden = false;
       const fallback = () => { if (generation === id) stop(); };
       device.lost.then(fallback);
       device.addEventListener("uncapturederror", fallback);
@@ -212,28 +202,15 @@ function DialHighlights(source, invalidate) {
   this.begin = (scale, mapMode) => {
     if (!active) return;
     // The highlight mask follows the Clock dial, including its Sun and Moon.
-    active.toggle.hidden = mapMode;
-    if (mapMode) {
-      active.canvas.hidden = true;
-      return;
-    }
-    const configured = Object.values(settings.hdr).some(level => level > 1);
-    const enabled = settings.hdrPreview ?? configured;
-    if (active.enabled !== enabled || active.configured !== configured) {
-      active.enabled = enabled;
-      active.configured = configured;
-      active.toggle.setAttribute("aria-pressed", String(enabled));
-      active.toggle.title = enabled ? "Turn HDR off" : configured ? "Use HDR settings" : "Preview default HDR brightness";
-    }
+    active.enabled = !mapMode && settings.hdrEnabled.value &&
+      Object.values(settings.hdr).some(level => level > 1);
     if (!active.enabled) {
       active.canvas.hidden = true;
       active.images?.forEach(image => image.destroy());
       active.images = active.group = null;
       return;
     }
-    // A temporary comparison must not change the saved sliders.
-    const levels = configured ? settings.hdr : settings.hdrDefaults;
-    return active.effects.begin(source.width, source.height, scale, levels);
+    return active.effects.begin(source.width, source.height, scale);
   };
 
   this.draw = (scale, sky, rebuild) => {

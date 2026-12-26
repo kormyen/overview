@@ -93,6 +93,7 @@ function Settings()
     this.updateQualityControls();
 
     const hdr = subpage("hdrSettings", "HDR");
+    option("hdrEnabled", "HDR", true, hdr.page);
     const hdrTitle = hdr.link.firstChild;
     const hdrSwitch = document.createElement("span");
     hdrSwitch.className = "overview-switch";
@@ -318,7 +319,6 @@ function Settings()
   {
     this.hdr = {};
     new ElementLabel().setup(page, "1× keeps normal brightness. The display limits peak brightness.");
-    this.hdrDefaults = {};
     for (const [key, label, initial = 1] of [
       ["sun", "Sun and arc", 2], ["sunGlow", "Sun glow"], ["uvGlow", "UV glow", 1.5],
       ["cloudLight", "Sunlit clouds", 1.5], ["moon", "Moon", 2], ["blood", "Blood moon"],
@@ -337,11 +337,9 @@ function Settings()
       const output = document.createElement("span");
       const setValue = value => {
         input.value = value;
-        this.hdrPreview = null;
         this.hdr[key] = input.valueAsNumber;
         output.textContent = input.value + "×";
       };
-      this.hdrDefaults[key] = initial;
       setValue(localStorage.getItem(input.id) ?? initial);
       input.oninput = () => setValue(input.value);
       row.append(label, input, output);

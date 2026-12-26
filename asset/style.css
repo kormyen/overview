@@ -310,35 +310,6 @@ input:focus-visible + .overview-slider { outline: 2px solid white; outline-offse
 }
 #travel #simulated { transition: opacity .16s; }
 body:is(.dragging, .ruler-fading) #travel #simulated { opacity: 0; pointer-events: none; }
-#timeRow { position: relative; width: max-content; margin: 0 auto; }
-#travel #hdrToggle {
-  position: absolute;
-  right: calc(100% + clamp(5px, 1vw, 16px));
-  top: 50%;
-  transform: translateY(-50%);
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  color: white;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: .04em;
-  cursor: pointer;
-  pointer-events: auto;
-  touch-action: manipulation;
-}
-#hdrToggle::before {
-  content: "";
-  position: absolute;
-  inset: 10px 1px;
-  border-radius: 7px;
-  border: 1px solid #ffffff99;
-  background: #00132b44;
-  z-index: -1;
-}
-#travel #hdrToggle[aria-pressed=true] { color: #10233a; }
-#hdrToggle[aria-pressed=true]::before { background: white; }
 #clockTime { display: block; font-size: var(--time-size); font-weight: 200; line-height: 1.04; }
 #travel .clockDigit, #travel .clockDigit span {
   font: inherit;
@@ -616,7 +587,7 @@ body:is(.dragging, .ruler-fading) :is(#settingsToggle, #viewModeSwitch) { displa
   opacity: .25;
   pointer-events: none;
 }
-#hdrSettings label { display: grid; grid-template-columns: 1fr 40% 3ch; }
+#hdrSettings > label { display: grid; grid-template-columns: 1fr 40% 3ch; }
 #hdrSettings input[type=range] { width: 100%; max-width: none; margin: 0; }
 #hdrSettings span { text-align: right; }
 .settings-page > .overview-setting-h2:not(:first-child) { margin-top: 14px; }
