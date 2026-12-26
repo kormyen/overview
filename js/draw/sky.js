@@ -769,12 +769,11 @@ function DrawSky(shared, refresh) {
       this.marker = {angle: a(t), distance: (trackRadius - markerRadius) * scale};
       if (!mapMode && !scene.example && (clock.spinBlur || clock.trail)) travelTrail(clock.spinBlur || clock.trail);
       if (!mapMode) {
-        const minimal = settings.minimalMarks.value;
-        // Only the nearby hour fades vary between quarter-hour boundaries.
+        // Only the sunrise and sunset fades vary between quarter-hour boundaries.
         const markKey = clock.travelRate || travelling ? null :
-          [rotation, band.rise, band.set, band.missing, band.full, minimal,
+          [rotation, band.rise, band.set, band.missing, band.full,
             Math.floor(t / 15), Math.floor(t * 2)].join("/");
-        marks.draw(c, 0, 0, 194, markKey, target => drawHourMarks(target, shared, a, t, band, minimal, 179));
+        marks.draw(c, 0, 0, 194, markKey, target => drawHourMarks(target, shared, a, t, band, false, 179));
         dial();
       }
     }

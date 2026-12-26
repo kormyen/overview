@@ -231,18 +231,19 @@
     settings.setupState();
     var input = new Input(overview);
     overview.start(input);
+    const viewButtons = document.querySelectorAll("#viewModeSwitch button[data-mode], #viewSettings button[data-mode]");
     window.syncViewMode = function() {
       const mode = readViewMode();
       document.body.dataset.viewMode = mode;
-      for (const button of document.querySelectorAll(".view-mode-switch button"))
+      for (const button of viewButtons)
         button.setAttribute("aria-pressed", button.dataset.mode === mode ? "true" : "false");
     };
-    document.getElementById("viewModeSwitch").addEventListener("click", event => {
-      const button = event.target.closest("button[data-mode]");
-      if (!button) return;
-      writeViewMode(button.dataset.mode);
-      window.dispatchEvent(new Event("viewModeChanged"));
-    });
+    for (const button of viewButtons) {
+      button.addEventListener("click", () => {
+        writeViewMode(button.dataset.mode);
+        window.dispatchEvent(new Event("viewModeChanged"));
+      });
+    }
     window.addEventListener("viewModeChanged", () => {
       syncViewMode();
       overview.globePreview = null;

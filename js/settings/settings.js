@@ -92,59 +92,6 @@ function Settings()
     this.automaticQuality.button.addEventListener("settingChecked", this.updateQualityControls);
     this.updateQualityControls();
 
-    const hdr = subpage("hdrSettings", "HDR");
-    option("hdrEnabled", "HDR", true, hdr.page);
-    const hdrTitle = hdr.link.firstChild;
-    const hdrSwitch = document.createElement("span");
-    hdrSwitch.className = "overview-switch";
-    hdrSwitch.setAttribute("aria-hidden", "true");
-    const slider = document.createElement("span");
-    slider.className = "overview-slider";
-    hdrSwitch.append(slider);
-    hdr.link.append(hdrSwitch);
-    this.setHdrAvailable = available => {
-      if (available && !this.hdr) this.setupHdr(hdr.page);
-      if (!available && !hdr.page.hidden) hdr.show(false);
-      hdr.link.disabled = !available;
-      hdrTitle.textContent = available ? "HDR" : "HDR (not available here)";
-      hdrSwitch.hidden = available;
-      if (available) {
-        hdr.link.removeAttribute("role");
-        hdr.link.removeAttribute("aria-checked");
-      } else {
-        hdr.link.setAttribute("role", "switch");
-        hdr.link.setAttribute("aria-checked", "false");
-      }
-    };
-    this.setHdrAvailable(false);
-    this.hideHdrPage = () => hdr.show(false);
-
-    const viewTitle = new ElementH2();
-    viewTitle.setup(parent, "View");
-    const viewRow = document.createElement("div");
-    viewRow.className = "view-mode-switch";
-    viewRow.id = "settingsViewMode";
-    for (const mode of ["clock", "map"]) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.mode = mode;
-      button.textContent = mode === "clock" ? "Clock" : "Map";
-      button.addEventListener("click", () => {
-        writeViewMode(mode);
-        window.dispatchEvent(new Event("viewModeChanged"));
-      });
-      viewRow.append(button);
-    }
-    parent.append(viewRow);
-
-    new ElementH2().setup(parent, "Options");
-    option("monochrome", "Monochrome", false);
-    option("minimalMarks", "Minimal graduations");
-    // Preserve an existing preference for more detail until the new switch is saved.
-    if (localStorage.getItem("sky-minimalMarks") === null &&
-        ["sky-nearby", "settingGraduationMinimal"].some(key => localStorage.getItem(key) === "false"))
-      this.minimalMarks.setValue(false);
-
     new ElementH2().setup(parent, "Data and tools");
     const weather = subpage("weatherLocation", "Weather and location", () => this.citySearch.clear());
     const weatherPage = weather.page;
@@ -239,6 +186,21 @@ function Settings()
     cssRoot.style.setProperty('--color-dark', this.colorDark);
     cssRoot.style.setProperty('--color-ascent', this.colorAscent);
 
+    const view = subpage("viewSettings", "View");
+    this.showViewPage = view.show;
+    for (const choice of document.querySelectorAll("#viewModeSwitch button[data-mode]")) {
+      const button = choice.cloneNode(true);
+      button.className = "overview-button";
+      view.page.append(button);
+    }
+
+    const timeline = new ElementButton();
+    timeline.setup(parent, "Timeline");
+    timeline.button.id = "settingsTimeline";
+    timeline.button.setAttribute("aria-controls", "timeline");
+    timeline.button.setAttribute("aria-haspopup", "dialog");
+
+    new ElementH2().setup(parent, "System");
     const credits = subpage("dataSources", "Data sources and licences");
     const sources = credits.page;
     this.showCredits = credits.show;
@@ -260,19 +222,12 @@ function Settings()
       " by David Nash, Astronexus. The clock uses 8,920 stars with rounded coordinates, magnitudes and colour indices.");
     source("The original and adapted star data use ", "CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/", ".");
 
-    const timeline = new ElementButton();
-    timeline.setup(parent, "Timeline");
-    timeline.button.id = "settingsTimeline";
-    timeline.button.setAttribute("aria-controls", "timeline");
-    timeline.button.setAttribute("aria-haspopup", "dialog");
-
     const labs = new ElementButton();
     labs.setup(parent, "Labs");
     labs.button.id = "debugToggle";
     labs.button.setAttribute("aria-controls", "debugPanel");
     labs.button.setAttribute("aria-expanded", "false");
 
-    new ElementH2().setup(parent, "Reset");
     let resetButton = new ElementButton();
     resetButton.setup(parent, "Reset", () => this.resetDefaults());
 
@@ -313,40 +268,6 @@ function Settings()
     const coords = Math.abs(lat).toFixed(2) + "\u00b0 " + (lat < 0 ? "S" : "N") + ", " +
       Math.abs(lon).toFixed(2) + "\u00b0 " + (lon < 0 ? "W" : "E");
     this.locationSummary.textContent = city ? city + " \u00b7 " + coords : coords;
-  }
-
-  this.setupHdr = function(page)
-  {
-    this.hdr = {};
-    new ElementLabel().setup(page, "1× keeps normal brightness. The display limits peak brightness.");
-    for (const [key, label, initial = 1] of [
-      ["sun", "Sun and arc", 2], ["sunGlow", "Sun glow"], ["uvGlow", "UV glow", 1.5],
-      ["cloudLight", "Sunlit clouds", 1.5], ["moon", "Moon", 2], ["blood", "Blood moon"],
-      ["rim", "Blood moon rim"], ["eclipse", "Solar eclipse", 2],
-      ["meteors", "Meteors", 2], ["rainbow", "Rainbow", 2],
-      ["sparkles", "Rainbow sparkles"], ["stars", "Stars", 2]
-    ]) {
-      const row = document.createElement("label");
-      row.className = "overview-button";
-      const input = document.createElement("input");
-      input.type = "range";
-      input.id = "hdr-" + key;
-      input.min = 1;
-      input.max = 6;
-      input.step = .5;
-      const output = document.createElement("span");
-      const setValue = value => {
-        input.value = value;
-        this.hdr[key] = input.valueAsNumber;
-        output.textContent = input.value + "×";
-      };
-      setValue(localStorage.getItem(input.id) ?? initial);
-      input.oninput = () => setValue(input.value);
-      row.append(label, input, output);
-      page.append(row);
-      this.settings.push({defaultValue: initial, setValue,
-        save: () => localStorage.setItem(input.id, input.value)});
-    }
   }
 
   this.setupState = function()
@@ -414,7 +335,7 @@ function Settings()
     this.dialog.close();
     this.showWeatherPage(false);
     this.showCredits(false);
-    this.hideHdrPage();
+    this.showViewPage(false);
   }
   this.isLowPerformance = function() { return !this.automaticQuality.value && this.lowPerformance.value; };
 

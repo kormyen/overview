@@ -29,23 +29,21 @@ test("SDR skips GPU setup and a display change cancels pending HDR setup", async
   assert.equal(destroyed, 1);
 });
 
-test("star intensity follows the star setting and a 1x setting adds no light", () => {
+test("stars use 2x brightness and a 1x gain adds no light", () => {
   const alpha = [];
   const c = {
     resetTransform() {}, clearRect() {}, setTransform() {},
     beginPath() {}, arc() {}, fill() { alpha.push(this.globalAlpha); }
   };
-  const settings = {hdr: {stars: 3}};
   const SkyHighlights = vm.runInNewContext(
     fs.readFileSync(require.resolve("../js/draw/hdr.js"), "utf8") + "\nSkyHighlights",
-    {settings, document: {createElement: () => ({getContext: () => c})}}
+    {document: {createElement: () => ({getContext: () => c})}}
   );
   const mask = new SkyHighlights().begin(390, 844, 1);
   mask.spot(150, 250, 1, mask.level.stars, .5);
   mask.spot(150, 250, 1, mask.level.stars);
-  settings.hdr.stars = 1;
-  mask.spot(150, 250, 1, mask.level.stars);
-  assert.deepEqual(alpha, [.2, .4]);
+  mask.spot(150, 250, 1, 1);
+  assert.deepEqual(alpha, [.1, .2]);
 });
 
 test("HDR follows displayed minutes in either direction across both horizons", () => {

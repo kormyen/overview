@@ -19,7 +19,6 @@
   outline: none;
   font-family: Arial, Helvetica, sans-serif;
 }
-body:has(#sky-monochrome:checked) :is(#overview, #lightSky, #dialHighlights) { filter: grayscale(1); }
 #overview, #staticGuide {
   padding: 0;
   display: block;
@@ -202,37 +201,41 @@ input:focus-visible + .overview-slider { outline: 2px solid white; outline-offse
 .overview-setting-label:empty { display: none; }
 .overview-setting-label:not(:empty):not([hidden]) { display: block; }
 .overview-setting-label-link { color: white; }
-.view-mode-switch {
+#viewModeSwitch {
+  position: fixed;
+  top: calc(var(--settings-top) + var(--view-switch-height) / 2);
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
   display: flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 999px;
-  background: #0b152288;
+  align-items: center;
+  background: transparent;
+  opacity: var(--controls-opacity, 1);
 }
 .view-mode-switch button {
+  position: relative;
+  height: 44px;
+  padding: 0 22px 0 calc(22px + .28em);
   border: 0;
-  border-radius: 999px;
-  padding: 6px 10px;
-  color: #d5e4f2;
   background: transparent;
-  font: inherit;
-  font-size: 12px;
+  color: rgb(255 255 255 / 65%);
+  font: 650 11px -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: .28em;
+  text-shadow: 0 1px 5px #071e4266;
   cursor: pointer;
 }
-.view-mode-switch button[aria-pressed=true] {
-  background: #ffffff22;
-  color: white;
+.view-mode-switch button[aria-pressed=true] { color: white; }
+.view-mode-switch button + button::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1px;
+  height: 13px;
+  background: #ffffff66;
 }
-#viewModeSwitch {
-  box-sizing: border-box;
-  height: var(--view-switch-height);
-  opacity: var(--controls-opacity, 1);
-  position: fixed;
-  top: var(--settings-top);
-  left: max(8px, env(safe-area-inset-left));
-  z-index: 2;
-}
-#settingsViewMode { flex: none; margin: 8px 0 4px; }
 #settingsToggle {
   position: fixed;
   top: calc(var(--settings-top) + var(--view-switch-height) / 2);
@@ -588,6 +591,8 @@ body:is(.dragging, .ruler-fading) :is(#settingsToggle, #viewModeSwitch) { displa
   outline: none;
   background: rgba(255, 255, 255, 0.18);
 }
+
+#viewSettings button[aria-pressed=true]::after { content: "✓"; color: #9ed8cb; font-size: 18px; }
 .settings-page:not([hidden]) { display: contents; }
 .clock-card header button { flex: 0 0 44px; }
 .panel-back:not([hidden]) { display: grid; place-items: center; padding: 0; }
@@ -595,28 +600,15 @@ body:is(.dragging, .ruler-fading) :is(#settingsToggle, #viewModeSwitch) { displa
 #settingsTitle { font-size: 20px; }
 #settingsBack:not([hidden]) + #settingsTitle { font-size: 18px; }
 .overview-button[hidden] { display: none; }
-[aria-controls="hdrSettings"]:disabled {
-  justify-content: flex-start;
-  cursor: default;
-  color: #bbc9d9;
-  background: #ffffff08;
-}
-[aria-controls="hdrSettings"] .overview-switch {
-  margin-left: auto;
-  opacity: .25;
-  pointer-events: none;
-}
-#hdrSettings > label { display: grid; grid-template-columns: 1fr 40% 3ch; }
-#hdrSettings input[type=range] { width: 100%; max-width: none; margin: 0; }
-#hdrSettings span { text-align: right; }
 .settings-page > .overview-setting-h2:not(:first-child) { margin-top: 14px; }
-[aria-controls="hdrSettings"]:enabled::after, [aria-controls="weatherLocation"]::after, [aria-controls="dataSources"]::after, #settingsTimeline::after, #debugToggle::after { content: "›"; font-size: 24px; }
+[aria-controls="weatherLocation"]::after, [aria-controls="dataSources"]::after, [aria-controls="viewSettings"]::after, #settingsTimeline::after, #debugToggle::after { content: "›"; font-size: 24px; }
 #dataSources:not([hidden]) { display: grid; gap: 12px; flex: none; padding-bottom: 16px; }
 #dataSources a { color: white; text-decoration: underline; }
 #debugPanel * { background: transparent; }
 #debugTime {
-  position: fixed; top: calc(max(12px, env(safe-area-inset-top)) + 10px);
-  left: 50%; transform: translateX(-50%); z-index: 1; pointer-events: none;
+  position: fixed; top: calc(var(--settings-top) + var(--view-switch-height) / 2);
+  left: max(12px, env(safe-area-inset-left)); transform: translateY(-50%);
+  z-index: 1; pointer-events: none;
   background: transparent; color: white; font-size: 18px; font-weight: 300;
   font-variant-numeric: tabular-nums; text-shadow: 0 1px 6px #07172a99;
 }

@@ -15,14 +15,18 @@ class SkyHighlights {
   canvas = document.createElement("canvas");
   c = this.canvas.getContext("2d");
 
-  begin(width, height, scale, levels = settings.hdr) {
+  level = {
+    sun: 2, sunGlow: 1, uvGlow: 1.5, cloudLight: 1.5, moon: 2, blood: 1,
+    rim: 1, eclipse: 2, meteors: 2, rainbow: 2, sparkles: 1, stars: 2
+  };
+
+  begin(width, height, scale) {
     if (this.canvas.width !== width) this.canvas.width = width;
     if (this.canvas.height !== height) this.canvas.height = height;
     const c = this.c;
     c.resetTransform();
     c.clearRect(0, 0, width, height);
     c.setTransform(scale, 0, 0, scale, width / 2, height / 2);
-    this.level = levels;
     return this;
   }
 
@@ -153,7 +157,6 @@ function DialHighlights(source, invalidate) {
 
   function stop() {
     generation++;
-    if (active) settings.setHdrAvailable(false);
     active?.canvas.remove();
     active?.device.destroy();
     active = null;
@@ -184,7 +187,6 @@ function DialHighlights(source, invalidate) {
       const track = device.createBuffer({size: 112, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
       const filter = device.createSampler({minFilter: "linear", magFilter: "linear"});
       active = {device, canvas, ctx, pipeline, track, filter, effects: new SkyHighlights()};
-      settings.setHdrAvailable(true);
       const fallback = () => { if (generation === id) stop(); };
       device.lost.then(fallback);
       device.addEventListener("uncapturederror", fallback);
@@ -202,8 +204,7 @@ function DialHighlights(source, invalidate) {
   this.begin = (scale, mapMode) => {
     if (!active) return;
     // The highlight mask follows the Clock dial, including its Sun and Moon.
-    active.enabled = !mapMode && settings.hdrEnabled.value &&
-      Object.values(settings.hdr).some(level => level > 1);
+    active.enabled = !mapMode;
     if (!active.enabled) {
       active.canvas.hidden = true;
       active.images?.forEach(image => image.destroy());

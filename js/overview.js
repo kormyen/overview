@@ -216,7 +216,7 @@ function Overview() {
     const key = cached && !clock.travelRate && !clock.spinBlur ?
       [this.lightAnimation, minute, clock.offset, width, height, ratio, size, lat, lon, globe.lat, globe.lon, clock.zone, clock.solarOffset, debug.minute,
         scene.kind, scene.shadow?.amount, editing, settings.year.value, settings.wind.value,
-        settings.timeOfDay.value, settings.minimalMarks.value, settings.uv.value,
+        settings.timeOfDay.value, settings.uv.value,
         settings.weather.value, settings.tide.value, settings.waves.value,
         readViewMode(), sky.globeZoom, sky.globeStyle.bands,
         sky.globeStyle.filled, sky.globeStyle.opacity, sky.globeStyle.sunlight,
@@ -247,10 +247,6 @@ function Overview() {
       }
     }
     if (this.lightAnimation) sky.animateLight(timestamp);
-    if (rebuild || this.lightAnimation) {
-      if (!mapMode) highlights?.draw(size * ratio / SKY_SIZE, sky, rebuild);
-      tintBrowser(timestamp);
-    }
     if (cached) {
       if (!guide) {
         guide = document.createElement("canvas");
@@ -275,6 +271,11 @@ function Overview() {
       guide?.remove();
       guide = null;
       input.drawGuide(ctx, sky.marker);
+    }
+    // The HDR pass copies the complete frame, including guides drawn directly on the clock.
+    if (rebuild || this.lightAnimation) {
+      if (!mapMode) highlights?.draw(size * ratio / SKY_SIZE, sky, rebuild);
+      tintBrowser(timestamp);
     }
     if (!startup && loading.isConnected) {
       if (sky.loadingWeather()) {
