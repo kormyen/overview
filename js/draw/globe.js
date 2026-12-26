@@ -70,7 +70,7 @@ function DrawGlobe() {
     // Twilight is a soft field. Cap the raster and let the display scale it.
     const size = Math.max(2, Math.min(384, Math.round(radius * 2 * detail)));
     const key = [date / 1000 | 0, lat.toFixed(fast ? 3 : 4), lon.toFixed(fast ? 3 : 4), size, fast ? 1 : 0, zoom.toFixed(3),
-      fadeRange.join(","), style.bands ? 1 : 0].join("/");
+      fadeRange.join(","), style.bands ? 1 : 0, style.sunlight].join("/");
     if (twilightKey === key) return twilight;
     twilight ??= document.createElement("canvas");
     if (twilight.width !== size) twilight.width = twilight.height = size;

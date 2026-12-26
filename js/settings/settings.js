@@ -15,6 +15,21 @@ function Settings()
   this.colorDark = '#1B2022';
   this.colorAscent = '#EE4B2B';
 
+  // Geocoders and the globe can return valid aliases and fixed-offset zones
+  // that Intl.supportedValuesOf omits. Restore those options on reload too.
+  this.selectZone = function(name)
+  {
+    if (name && !Array.from(this.zone.options).some(option => option.value === name)) {
+      try {
+        new Intl.DateTimeFormat("en", {timeZone: name});
+      } catch {
+        name = "";
+      }
+      if (name) this.zone.add(new Option(name.replaceAll("_", " "), name));
+    }
+    this.zone.value = name || "";
+  }
+
   this.setup = function(container)
   {
     this.container = container;
@@ -101,7 +116,7 @@ function Settings()
       this.zone.add(new Option(name.replaceAll("_", " "), name));
     }
     const defaultCity = Number(this.latitude.value) === AUCKLAND.lat && Number(this.longitude.value) === AUCKLAND.lon;
-    this.zone.value = localStorage.getItem("settingZone") ?? (defaultCity ? AUCKLAND.zone : "");
+    this.selectZone(localStorage.getItem("settingZone") ?? (defaultCity ? AUCKLAND.zone : ""));
     zone.append(this.zone);
     weatherPage.append(zone);
 
@@ -155,7 +170,6 @@ function Settings()
       button.textContent = mode === "clock" ? "Clock" : "Map";
       button.addEventListener("click", () => {
         writeViewMode(mode);
-        syncViewMode();
         window.dispatchEvent(new Event("viewModeChanged"));
       });
       viewRow.append(button);
@@ -328,6 +342,10 @@ function Settings()
         }
       }
     }
+    writeViewMode("map");
+    overview.debug.resetGlobe();
+    overview.globeZoom = 1;
+    window.dispatchEvent(new Event("viewModeChanged"));
     this.zone.value = AUCKLAND.zone;
     this.saveSettings();
   }

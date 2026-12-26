@@ -101,12 +101,13 @@ class SkyDebug {
       this.refresh();
     };
     for (const input of [mask, fade, opacity, bands, filled, sunlight, line, dot]) input.oninput = apply;
-    document.getElementById("globeReset").onclick = () => {
+    this.resetGlobe = () => {
       const style = resetGlobeStyle(localStorage);
       if (window.overview) window.overview.globeStyle = style;
       show(style);
       this.refresh();
     };
+    document.getElementById("globeReset").onclick = this.resetGlobe;
     show(readGlobeStyle(localStorage));
   }
 
@@ -171,9 +172,9 @@ class SkyDebug {
     document.getElementById("globeControls").hidden = this.category !== "Globe";
     for (const button of this.extremes.children)
       button.setAttribute("aria-pressed", String(button.textContent === this.extreme));
-    this.picker.hidden = !this.events.hidden;
+    this.picker.hidden = this.category === "Events" || this.category === "Globe";
     this.panel.scrollTop = 0;
-    if (open && this.events.hidden) this.step(0);
+    if (open && !this.picker.hidden) this.step(0);
     else this.refresh();
   }
 

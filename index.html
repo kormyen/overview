@@ -236,9 +236,7 @@
       const button = event.target.closest("button[data-mode]");
       if (!button) return;
       writeViewMode(button.dataset.mode);
-      syncViewMode();
-      overview.globePreview = null;
-      overview.refresh();
+      window.dispatchEvent(new Event("viewModeChanged"));
     });
     window.addEventListener("viewModeChanged", () => {
       syncViewMode();

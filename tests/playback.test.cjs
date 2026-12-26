@@ -48,9 +48,12 @@ function player(debug, reduced = false, halfWidth = 180, rulerCenter = halfWidth
     return animation;
   };
   ctx.getComputedStyle = () => ({opacity: "0.5"});
-  const input = new ctx.Input({ canvas, timeData, debug, animationPaused, dial: {rulerCenter, x: halfWidth, y: 320, height: 640, deadZone: 24, radius: 150, swipeTop: 452}, refresh() {} });
+  const view = {canvas, timeData, debug, animationPaused,
+    dial: {rulerCenter, x: halfWidth, y: 320, height: 640, deadZone: 24, radius: 150, swipeTop: 452},
+    refresh() {}};
+  const input = new ctx.Input(view);
   return {
-    fades,
+    fades, ctx, view,
     get rate() { return timeData.travelRate; },
     get blur() { return timeData.spinBlur; },
     get trail() { return timeData.trail; },
@@ -85,6 +88,61 @@ function player(debug, reduced = false, halfWidth = 180, rulerCenter = halfWidth
     }
   };
 }
+
+function mapPlayer(reduced = false) {
+  const p = player(null, reduced);
+  const {ctx, view} = p;
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/data/earth/globe.js"), "utf8"), ctx);
+  ctx.readViewMode = () => "map";
+  ctx.releaseTimezone = () => "UTC";
+  ctx.wallTime = date => date;
+  ctx.localStorage = new Map();
+  ctx.localStorage.setItem = ctx.localStorage.set;
+  view.dial.globeRadius = 150;
+  view.location = {lat: 0, lon: 179};
+  const setting = value => ({value, setValue(next) { this.value = next; }, save() { this.saved = this.value; }});
+  Object.assign(ctx.settings, {
+    latitude: setting(0), longitude: setting(179), zone: setting("UTC"),
+    geolocation: setting(true), chartDatum: setting("1.94"),
+    selectZone(name) { this.zone.value = name; }
+  });
+  return p;
+}
+
+test("pinching in place and cancelled pans preserve GPS, coordinates and chart datum", () => {
+  const p = mapPlayer(true);
+  p.pointer("down", -20, 0);
+  p.pointer("down", 20, 0, 2);
+  p.pointer("move", -40, 0);
+  p.pointer("move", 40, 0, 2);
+  p.pointer("up", 40, 0, 2);
+  p.pointer("up", -40, 0);
+  assert.equal(p.view.globeZoom, 2);
+  p.pointer("down", 0, 0);
+  p.pointer("move", -30, 0);
+  p.pointer("cancel", 0, 0);
+  assert.equal(p.view.globePreview, null);
+  assert.equal(p.ctx.settings.geolocation.value, true);
+  assert.equal(p.ctx.settings.chartDatum.value, "1.94");
+  assert.equal(p.ctx.settings.longitude.saved, undefined);
+});
+
+test("tapping to stop a coast across the date line saves the visible longitude", () => {
+  const p = mapPlayer();
+  p.pointer("down", 0, 0);
+  p.pointer("move", -8, 0);
+  p.at(40);
+  p.pointer("move", -16, 0);
+  p.pointer("up", -16, 0);
+  p.at(72);
+  const visible = p.view.globePreview.lon;
+  assert.ok(visible > -173 && visible < -160);
+  p.pointer("down", 0, 0);
+  p.pointer("up", 0, 0);
+  p.at(700);
+  assert.equal(p.ctx.settings.longitude.saved, Math.round(visible * 1e4) / 1e4);
+  assert.equal(p.ctx.settings.geolocation.saved, false);
+});
 
 test("static day steps and Now fade once per destination without travel or blur", () => {
   const p = player(null, false, 180, 180, true);

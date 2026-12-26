@@ -1496,8 +1496,9 @@ test("the cloud worker produces the same pixels as the strip renderer", () => {
   };
   vm.runInContext(fs.readFileSync(path.join(draw, "cloud-worker.js"), "utf8"), worker);
   const painter = new ctx.CloudPainter();
-  for (const live of [true, false]) {
-    const spec = {width: 74, height: 48, rotation: .32, moving: true, live, detail: 320,
+  const previous = new Map();
+  for (const mapMode of [false, true]) for (const live of [true, false]) {
+    const spec = {mapMode, width: 74, height: 48, rotation: .32, moving: true, live, detail: 320,
       layers: {clouds: [[0, 720, .8, false, "gold"], [720, 1440, .9, true, "front"]], snow: [], rain: []}};
     const image = {data: new Uint8ClampedArray(spec.width * spec.height * 4)};
     const paint = painter.create(spec);
@@ -1509,6 +1510,8 @@ test("the cloud worker produces the same pixels as the strip renderer", () => {
     assert.equal(result.id, 12);
     assert.ok(image.data.some(Boolean));
     assert.deepEqual(Buffer.from(result.pixels), Buffer.from(image.data));
+    if (mapMode) assert.notDeepEqual(image.data, previous.get(live));
+    previous.set(live, image.data);
   }
 });
 

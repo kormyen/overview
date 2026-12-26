@@ -30,6 +30,12 @@ function timezoneAt(lat, lon) {
 // when the new cell is only a nautical Etc zone and the move stayed local.
 function releaseTimezone(lat, lon, previousZone, previousLat, previousLon) {
   const zone = timezoneAt(lat, lon);
+  // Older browsers may predate a zone in the grid. Keep wallTime usable.
+  try {
+    new Intl.DateTimeFormat("en", {timeZone: zone});
+  } catch {
+    return "UTC";
+  }
   if (!previousZone || zone === previousZone || !zone.startsWith("Etc/") || previousZone.startsWith("Etc/"))
     return zone;
   const moved = Math.hypot(lat - previousLat, wrapLongitude(lon - previousLon));

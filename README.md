@@ -18,11 +18,11 @@ This is a 24h clock face design that more literally references the origins of ho
 
 ## Time travel
 
-Try dragging the Sun around until it sets. Then go back a few months and see how much earlier it disappears.
+Switch to **Clock** and try dragging the Sun around until it sets. Then go back a few months and see how much earlier it disappears.
 
 - Turn the dial with your finger or mouse. One trip around is one day.
 - Drag left or right below the clock to go faster. In landscape, drag anywhere in the left column. At either end you can do 30 days a second.
-- Scroll with a mouse or trackpad. Use **←** and **→** to go back or forward a day. Use **↑** to go forward a month and **↓** to go back a month.
+- Scroll over the dial in **Clock** or over the time ruler in **Map**. Use **←** and **→** to go back or forward a day. Use **↑** to go forward a month and **↓** to go back a month.
 - Open **Timeline** to jump to a meteor shower, an eclipse or a break in the rain where you might see a rainbow.
 - Tap the clock to hide or show the numbers. Double-click it, press **Space** or use **Return to now** to come home.
 - Press **Esc** or use the sliders in the top right for **Settings**. Try **Labs** if you don’t feel like waiting for an eclipse.
@@ -37,7 +37,9 @@ Try dragging the Sun around until it sets. Then go back a few months and see how
 
 ## Reading the clock
 
-Noon is on the left. Midnight is on the right. The Sun or Moon tells you the time. The centre of the dial is a north-up globe of your location, with daylight and twilight on the Earth at the time you are viewing. Drag the middle of the globe to choose another place. The clock time follows that place as you drag.
+Overview opens in **Map** and remembers your last view. Drag the north-up globe to explore daylight and twilight. Pinch or scroll to zoom. The time follows longitude as you drag, then settles on an approximate local time zone from a one-degree grid. Check the time zone in Settings near coasts and borders.
+
+Switch to **Clock** to see the 24-hour dial. Noon is at the top and midnight is at the bottom. The Sun or Moon tells you the time.
 
 - **Gold** shows how much daylight you get. **Pale blue** shows when the Moon is up. The dots mark where each rises and sets.
 - **Wind** ribbons point downwind. Longer ones mean more wind. Rain streaks show when you might get wet.

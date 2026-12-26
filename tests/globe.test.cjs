@@ -245,9 +245,9 @@ test("clock mode restores main sun glow, cloud fade, year ring and paint order",
   assert.match(sky, /mapMode \? trackRadius : 0/);
   assert.match(sky, /if \(!mapMode && settings\.wind\.value\)/);
   assert.match(sky, /if \(mapMode\) \{\s*paintWater\(\);/);
-  assert.match(clouds, /readViewMode\(\) === "map"\s*\? cloudEdge\(d\) : skyEase\(\(d - 63\) \/ 210\)/);
+  assert.match(clouds, /mapMode\s*\? cloudEdge\(d\) : skyEase\(\(d - 63\) \/ 210\)/);
   assert.match(clouds, /skyEase\(\(d - 95\) \/ 172\)/);
-  assert.match(staticWeather, /readViewMode\(\) === "map"\) softenCloudMask/);
+  assert.match(staticWeather, /if \(mapMode\) softenCloudMask/);
   assert.match(shared, /readViewMode\(\) === "map" \? 180 : 90/);
   assert.match(overview, /const globe = mapMode \? \(globePreview \|\| this\.location\) : this\.location;/);
   assert.match(overview, /clock\.update\(mapMode && globePreview\?\.zone/);

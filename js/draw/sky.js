@@ -671,7 +671,7 @@ function DrawSky(shared, refresh) {
     }
     const waterStart = performance.now();
     cost.extreme = waterStart - extremeStart;
-    paintWater();
+    if (!mapMode) paintWater();
     cost.water = performance.now() - waterStart;
     if (!mapMode && settings.wind.value) {
       const start = performance.now();

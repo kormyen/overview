@@ -2,7 +2,7 @@
 
 // Leave room outside the hour marks for the wave contour.
 const SKY_SIZE = 550;
-// Sun and moon ride the same circle as the outer cyan tide ring.
+// The clock uses the original inner track. The map uses the outer rim.
 const SKY_TRACK_RADIUS = 145;
 const MAP_TRACK_RADIUS = 228;
 // Rotate the dial 90° counter-clockwise: noon on the left, midnight on the right.

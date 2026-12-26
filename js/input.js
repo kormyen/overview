@@ -4,6 +4,7 @@ function Input(view) {
   const {canvas, timeData} = view;
   const toggle = document.getElementById("settingsToggle");
   const travel = document.getElementById("travel");
+  const viewSwitch = document.getElementById("viewModeSwitch");
   const ruler = document.getElementById("timeRuler");
   let rulerBox;
   function measureRuler() {
@@ -45,8 +46,9 @@ function Input(view) {
         settings.dialog?.open || timeline.open || view.debug?.open) return leaveHover();
     const swipe = inSliderArea(event);
     if (!swipe && inGlobeDrag(event)) {
+      leaveHover();
       setCursor("grab");
-      return leaveHover();
+      return;
     }
     setCursor("");
     if (swipe) {
@@ -113,7 +115,8 @@ function Input(view) {
   }
 
   function beginSettle(lat, lon, zoom, fromOffset) {
-    const zone = releaseTimezone(lat, wrapLongitude(lon), settings.zone.value, view.location?.lat, view.location?.lon);
+    lon = wrapLongitude(lon);
+    const zone = releaseTimezone(lat, lon, settings.zone.value, view.location?.lat, view.location?.lon);
     const to = solarOffsetMinutes(timeData.currentDate || new Date(), zone);
     const delta = shortestOffsetDelta(fromOffset, to);
     if (reduced.matches || Math.abs(delta) < 0.02) {
@@ -484,17 +487,6 @@ function Input(view) {
   }
 
   function pointerDown(event) {
-    // Grab the live coasted position before inertia or stop() can fall back
-    // to the last saved latitude and longitude.
-    const held = liveGlobe();
-    if (coast) {
-      coast = null;
-      view.globePreview = held ? previewAt(held.lat, held.lon, held.zoom, held.solarOffset) : null;
-    }
-    if (settle) {
-      settle = null;
-      view.globePreview = held ? previewAt(held.lat, held.lon, held.zoom, held.solarOffset) : null;
-    }
     if (drag?.globe && event.pointerType !== "mouse") {
       pointers.set(event.pointerId, {x: event.clientX, y: event.clientY});
       canvas.setPointerCapture?.(event.pointerId);
@@ -505,6 +497,9 @@ function Input(view) {
     if (!event.isPrimary || event.button !== 0) return;
     const debug = !!view.debug?.active;
     if (!view.dial) return;
+    // Only a valid grab can interrupt inertia. A tap stops at the visible position.
+    const held = liveGlobe();
+    coast = settle = null;
     const returning = releasedGuide;
     const hint = event.pointerType === "mouse" ? hover : null;
     stop();
@@ -526,6 +521,7 @@ function Input(view) {
     if (globe) {
       pointers.clear();
       pointers.set(event.pointerId, {x: event.clientX, y: event.clientY});
+      drag.interrupted = !!held;
       drag.zoom = held?.zoom || view.globeZoom || 1;
       drag.totalDeltaLon = 0;
       drag.startOffset = held?.solarOffset ?? displayedOffset();
@@ -612,7 +608,12 @@ function Input(view) {
     handledPointer = event;
     if (drag?.globe) {
       if (!pointers.has(event.pointerId)) return;
-      if (event.type === "pointerup" || event.type === "pointercancel") move(event);
+      if (event.type === "pointerup") move(event);
+      if (event.type === "pointercancel") {
+        stop();
+        view.refresh();
+        return;
+      }
       dropPointer(pointers, event.pointerId);
       if (pointers.size) {
         anchorGlobe();
@@ -622,7 +623,7 @@ function Input(view) {
     } else if (event.pointerId !== drag?.id) return;
     if (event.type === "pointerup" || event.type === "pointercancel") {
       if (!drag.globe) move(event);
-      if (event.type === "pointerup" && !drag.pill && !drag.debug && !drag.moved && !view.debug?.open && toggle.getAttribute("aria-expanded") !== "true") {
+      if (event.type === "pointerup" && !drag.pill && !drag.debug && !drag.moved && !drag.interrupted && !view.debug?.open && toggle.getAttribute("aria-expanded") !== "true") {
         leaveHover();
         dismissed = !dismissed;
         controlsFade = {start: performance.now(), from: controlsOpacity};
@@ -634,7 +635,9 @@ function Input(view) {
     if (!reduced.matches && opacity)
       releasedGuide = {...drag, released, opacity, offset: drag.swipe ? rulerOffset(drag, released) : 0};
     const debug = drag.debug;
-    if ((event.type === "pointerup" || event.type === "pointercancel") && drag.globe && drag.moved) {
+    const panned = drag.globe && (Math.abs(drag.lat - view.location.lat) > 1e-8 ||
+      Math.abs(wrapLongitude(drag.lon - view.location.lon)) > 1e-8);
+    if (event.type === "pointerup" && panned && (drag.moved || drag.interrupted)) {
       const velocity = !drag.pinched && !reduced.matches && event.type === "pointerup"
         ? globeReleaseVelocity(drag.samples, performance.now()) : {lat: 0, lon: 0};
       if (velocity.lat || velocity.lon) {
@@ -665,16 +668,15 @@ function Input(view) {
 
   function commitGlobe(lat, lon) {
     const nextLat = Math.round(lat * 1e4) / 1e4;
-    const nextLon = Math.round(lon * 1e4) / 1e4;
+    const nextLon = Math.round(wrapLongitude(lon) * 1e4) / 1e4;
     settings.latitude.setValue(nextLat);
     settings.longitude.setValue(nextLon);
     settings.latitude.save();
     settings.longitude.save();
     const zone = releaseTimezone(nextLat, nextLon, settings.zone.value, view.location?.lat, view.location?.lon);
-    if (![...settings.zone.options].some(option => option.value === zone))
-      settings.zone.add(new Option(zone.replaceAll("_", " "), zone));
-    settings.zone.value = zone;
-    localStorage.setItem("settingZone", zone);
+    settings.selectZone(zone);
+    localStorage.setItem("settingZone", settings.zone.value);
+    settings.refreshLocationRow?.();
     settings.chartDatum.setValue("");
     settings.chartDatum.save();
     if (settings.geolocation.value) {
@@ -699,6 +701,7 @@ function Input(view) {
     if (drag?.globe) event.preventDefault();
   }, {passive: false});
   window.addEventListener("blur", stop);
+  window.addEventListener("viewModeChanged", stop);
 
   function stepCoast(timestamp) {
     if (typeof readViewMode === "function" && readViewMode() !== "map") {
@@ -937,7 +940,7 @@ function Input(view) {
       document.body.style.setProperty("--controls-opacity", alpha);
     }
     const inactive = dismissed && !showSettings;
-    if (travel.inert !== inactive) toggle.inert = travel.inert = inactive;
+    if (travel.inert !== inactive) toggle.inert = travel.inert = viewSwitch.inert = inactive;
     // Keep both readouts in layout so rotation can fit the dial while they are invisible.
     const concealed = showSettings || (dismissed && !controlsFade);
     travel.classList.toggle("concealed", concealed);
