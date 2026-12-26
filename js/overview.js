@@ -28,6 +28,39 @@ function Overview() {
   const yearMarks = new DialLayer();
   const year = new DrawSun(shared, .46, 2, .03, .015, .0075);
   let width, height, ratio, input, timer, frame;
+  let bleed = 0;
+  function centreSky() {
+    if (bleed && scrollY !== bleed && !document.querySelector("dialog[open]")) {
+      window.scrollTo(0, bleed);
+    }
+  }
+  const theme = document.querySelector('meta[name="theme-color"]');
+  let sample, nextTint = 0;
+
+  // Some mobile browsers tint both bars from a single page colour.
+  function tintBrowser(now) {
+    if (!bleed || now < nextTint) return;
+    nextTint = now + 500;
+    if (!sample) {
+      const strip = document.createElement("canvas");
+      strip.width = 32;
+      strip.height = 2;
+      sample = strip.getContext("2d", {willReadFrequently: true});
+    }
+    const source = document.getElementById("lightSky") || canvas;
+    const edge = Math.round(source.height * bleed / (height + 2 * bleed));
+    sample.drawImage(source, 0, edge, source.width, 1, 0, 0, 32, 1);
+    sample.drawImage(source, 0, source.height - edge - 1, source.width, 1, 0, 1, 32, 1);
+    const pixels = sample.getImageData(0, 0, 32, 2).data;
+    const rgb = [0, 0, 0];
+    for (let i = 0; i < pixels.length; i += 4) {
+      for (let channel = 0; channel < 3; channel++) rgb[channel] += pixels[i + channel];
+    }
+    const color = "#" + rgb.map(sum => Math.round(sum / 64).toString(16).padStart(2, "0")).join("");
+    if (theme.content === color) return;
+    document.documentElement.style.setProperty("--sky-edge", color);
+    theme.content = color;
+  }
 
   // Measure only on layout changes. Keep the dial steady while the UI fades.
   const when = document.getElementById("when");
@@ -71,12 +104,19 @@ function Overview() {
     if (width === innerWidth && height === innerHeight && ratio === scale) return;
     width = innerWidth;
     height = innerHeight;
+    // Draw behind translucent mobile browser bars without moving the dial or hit targets.
+    bleed = matchMedia("(pointer: coarse)").matches
+      ? Math.max(0, Math.min(120, screen.height - height)) : 0;
+    const skyHeight = height + 2 * bleed;
+    document.body.style.setProperty("--sky-bleed", bleed + "px");
+    document.body.style.setProperty("--sky-height", skyHeight + "px");
+    document.documentElement.classList.toggle("sky-scroll", bleed > 0);
+    centreSky();
     ratio = scale;
     canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
+    canvas.height = Math.round(skyHeight * ratio);
     canvas.style.width = width + "px";
-    canvas.style.height = height + "px";
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, bleed * ratio);
     layoutDirty = true;
   }
 
@@ -170,8 +210,11 @@ function Overview() {
     const rebuild = !key || key !== staticKey;
     if (rebuild) {
       staticKey = key;
-      ctx.clearRect(0, 0, width, height);
-      fading = sky.display(ctx, x, y, clock, scene, series, 180, quality.effects, cached, this.lightAnimation);
+      ctx.clearRect(0, -bleed, width, height + 2 * bleed);
+      ctx.save();
+      ctx.translate(0, -bleed);
+      fading = sky.display(ctx, x, y + bleed, clock, scene, series, 180, quality.effects, cached, this.lightAnimation);
+      ctx.restore();
       const blackout = sky.blackout;
       const uiOpacity = 1 - .5 * blackout;
       if (settings.year.value && !debug.active) {
@@ -188,6 +231,7 @@ function Overview() {
       }
     }
     if (this.lightAnimation) sky.animateLight(timestamp);
+    if (rebuild || this.lightAnimation) tintBrowser(timestamp);
     if (cached) {
       if (!guide) {
         guide = document.createElement("canvas");
@@ -257,6 +301,9 @@ function Overview() {
   this.start = controls => {
     input = controls;
     window.addEventListener("resize", invalidate);
+    window.addEventListener("scroll", centreSky, {passive: true});
+    window.addEventListener("pageshow", centreSky);
+    document.addEventListener("close", centreSky, true);
     settings.container.addEventListener("input", invalidate);
     settings.container.addEventListener("change", invalidate);
     settings.container.addEventListener("click", invalidate);

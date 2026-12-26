@@ -8,6 +8,7 @@
   --color-ascent: #000;
 
   --settings-top: max(8px, env(safe-area-inset-top));
+  --view-switch-height: 30px;
   --footer-bottom: max(8px, env(safe-area-inset-bottom));
   --size-columnPaddingNormal: 10px;
 }
@@ -22,16 +23,15 @@ body:has(#sky-monochrome:checked) :is(#overview, #lightSky) { filter: grayscale(
 #overview, #staticGuide {
   padding: 0;
   display: block;
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  -ms-transform: translate(-50%, -50%);
-  transform: translate(-50%, -50%);
+  position: fixed;
+  inset: 0;
 }
 
 
 
 
+html { background-color: var(--sky-edge, #192c55); }
+body { background: transparent; }
 html, body {
   margin: 0;
   touch-action: none;
@@ -43,7 +43,18 @@ input[type="text"], input[type="password"], textarea {
   -webkit-user-select: text;
   user-select: text;
 }
-#lightSky { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#lightSky, #overview {
+  position: fixed;
+  inset: calc(0px - var(--sky-bleed, 0px)) 0 auto;
+  width: 100%;
+  height: var(--sky-height, 100%);
+}
+#lightSky { pointer-events: none; }
+/* Give translucent browser bars real page content beyond both viewport edges. */
+html.sky-scroll { overflow-y: auto; scrollbar-width: none; }
+html.sky-scroll::-webkit-scrollbar { display: none; }
+.sky-scroll body { height: var(--sky-height); }
+.sky-scroll :is(#overview, #lightSky) { position: absolute; top: 0; }
 #lightSky + #overview { background: transparent; }
 #staticGuide { background: transparent; pointer-events: none; }
 #overview { touch-action: none; cursor: grab; }
@@ -199,6 +210,8 @@ input:focus-visible + .overview-slider { outline: 2px solid white; outline-offse
   color: white;
 }
 #viewModeSwitch {
+  box-sizing: border-box;
+  height: var(--view-switch-height);
   opacity: var(--controls-opacity, 1);
   position: fixed;
   top: var(--settings-top);
@@ -208,7 +221,8 @@ input:focus-visible + .overview-slider { outline: 2px solid white; outline-offse
 #settingsViewMode { margin: 8px 0 4px; }
 #settingsToggle {
   position: fixed;
-  top: var(--settings-top);
+  top: calc(var(--settings-top) + var(--view-switch-height) / 2);
+  transform: translateY(-50%);
   right: max(8px, env(safe-area-inset-right));
   display: grid;
   z-index: 2;
