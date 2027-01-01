@@ -1,5 +1,21 @@
 "use strict";
 
+// Trail the Moon, but centre the light on the displayed time so reversing
+// playback cannot jump the glow to the opposite side of its exposure.
+function mapExposure(date, lat, lon, radius, blur) {
+  const count = 2 * Math.ceil(Math.abs(blur) * 12);
+  const samples = [];
+  const step = 7200000 * Math.abs(blur) / (count || 1);
+  for (let i = count; i > 0; i--) {
+    const at = new Date(+date - Math.sign(blur) * step * i);
+    const lightAt = new Date(+date + step * (i - count / 2 - .5));
+    samples.push({sun: globeSunlight(lightAt, lat, lon, radius),
+      moonLightSource: globeSunlight(at, lat, lon, radius),
+      moon: moonOrbitPosition(at, lat, lon, radius)});
+  }
+  return samples;
+}
+
 function sunlightPeak(band, hours) {
   const span = ((band.set - band.rise) * 1440 + 1440) % 1440;
   let minute = band.missing ? 720 : (band.rise * 1440 + span / 2) % 1440;
@@ -139,6 +155,8 @@ function DrawSky(shared, refresh) {
     const sun = hasGlobe ? globeSunlight(clock.currentDate, globeLat, globeLon, earthRadius)
       : {x: px, y: py, strength: 1};
     const moon = moonOrbit || {x: px, y: py, visibility: 1};
+    const exposure = hasGlobe && clock.spinBlur
+      ? mapExposure(clock.currentDate, globeLat, globeLon, earthRadius, clock.spinBlur) : null;
     const phaseCos = Math.cos(2 * pi * moonPhase);
     const illuminated = sun.fraction ?? (1 - phaseCos) / 2;
     const moonLight = (.035 + .965 * illuminated) * lunarGlow;
@@ -354,7 +372,7 @@ function DrawSky(shared, refresh) {
       glow(trackRadius * Math.cos(head), trackRadius * Math.sin(head), 88, "61,167,255", strength * .85);
       c.restore();
     }
-    function drawOrbitMoon(c, moon, light, gain, earthRadius) {
+    function drawOrbitMoon(c, moon, light, gain, earthRadius, opacity = 1, source = sun) {
       if (!moon.visibility) return;
       c.save();
       if (!moon.front) {
@@ -365,17 +383,17 @@ function DrawSky(shared, refresh) {
       }
       c.translate(moon.x, moon.y);
       const radius = moon.discRadius;
-      c.globalAlpha = moon.opacity;
+      c.globalAlpha = moon.opacity * opacity;
       glow(0, 0, radius * 3.2, "171,201,238", .35 * light * gain * moon.visibility);
-      c.globalAlpha = 1;
+      c.globalAlpha = opacity;
       dot(0, 0, radius, "#46505c");
-      c.globalAlpha = moon.opacity;
+      c.globalAlpha = moon.opacity * opacity;
       // Rotate the bright side towards the same Sun that lights the globe.
       // The signed radius moves the terminator continuously through half light.
-      c.rotate(sun.angle);
+      c.rotate(source.angle);
       c.beginPath();
       c.arc(0, 0, radius, -pi / 2, pi / 2);
-      const terminator = 1 - 2 * sun.fraction;
+      const terminator = 1 - 2 * source.fraction;
       c.ellipse(0, 0, Math.abs(terminator) * radius, radius, 0, pi / 2, 1.5 * pi, terminator > 0);
       c.fillStyle = "#fbfcff";
       c.fill();
@@ -385,7 +403,12 @@ function DrawSky(shared, refresh) {
       const gradient = target.createConicGradient(0, 0, 0);
       const stops = 180;
       for (let i = 0; i <= stops; i++) {
-        const light = limbLightAt(i / stops * 2 * pi, sun);
+        const angle = i / stops * 2 * pi;
+        let light = limbLightAt(angle, sun);
+        if (exposure) {
+          for (const sample of exposure) light += limbLightAt(angle, sample.sun);
+          light /= exposure.length + 1;
+        }
         gradient.addColorStop(i / stops, `rgba(255,${176 + 50 * light},${78 + 70 * light},${light})`);
       }
       return gradient;
@@ -396,7 +419,7 @@ function DrawSky(shared, refresh) {
       const extent = radius + reach;
       const scale = Math.min(2, Math.abs(c.getTransform().a) || 1);
       const size = Math.max(2, Math.min(768, Math.ceil(extent * 2 * scale)));
-      const key = [Math.round(+date / 1000), lat.toFixed(4), lon.toFixed(4), zoom.toFixed(3), size].join("/");
+      const key = [Math.round(+date / 1000), lat.toFixed(4), lon.toFixed(4), zoom.toFixed(3), size, clock.spinBlur || 0].join("/");
       if (limbGlowKey !== key) {
         limbGlow ??= document.createElement("canvas");
         if (limbGlow.width !== size) limbGlow.width = limbGlow.height = size;
@@ -414,9 +437,12 @@ function DrawSky(shared, refresh) {
         layer.arc(0, 0, radius + reach, 0, 2 * pi);
         layer.arc(0, 0, Math.max(0, radius - 1.2), 0, 2 * pi, true);
         layer.fill("evenodd");
+        // The next frame reuses this canvas and must paint before masking.
+        layer.save();
         layer.globalCompositeOperation = "destination-in";
         layer.fillStyle = limbGradient(layer);
         layer.fillRect(-extent, -extent, extent * 2, extent * 2);
+        layer.restore();
         limbGlowKey = key;
       }
       c.save();
@@ -760,12 +786,21 @@ function DrawSky(shared, refresh) {
       if (flights.length && !blackout) meteors.draw(c, flights, width, height, rotation, glow, dot, hdr);
     }
     if (hasGlobe) {
-      globe.display(c, clock.currentDate, globeLat, globeLon, false, globeZoom, this.globeStyle);
+      globe.display(c, clock.currentDate, globeLat, globeLon, false, globeZoom, this.globeStyle, clock.spinBlur);
       drawLitLimb(c, clock.currentDate, globeLat, globeLon, globeZoom);
     }
-    if (moonOrbit && !moonOrbit.front) drawOrbitMoon(c, moonOrbit, moonLight, gain, earthRadius);
+    const trail = exposure ? .65 * Math.abs(clock.spinBlur) : 0;
+    function moonTrail(front) {
+      for (const sample of exposure) {
+        if (sample.moon.front === front)
+          drawOrbitMoon(c, sample.moon, moonLight, gain, earthRadius, trail / exposure.length, sample.moonLightSource);
+      }
+    }
+    if (exposure) moonTrail(false);
+    if (moonOrbit && !moonOrbit.front) drawOrbitMoon(c, moonOrbit, moonLight, gain, earthRadius, 1 - trail);
     if (mapMode) paintWater();
-    if (moonOrbit && moonOrbit.front) drawOrbitMoon(c, moonOrbit, moonLight, gain, earthRadius);
+    if (exposure) moonTrail(true);
+    if (moonOrbit && moonOrbit.front) drawOrbitMoon(c, moonOrbit, moonLight, gain, earthRadius, 1 - trail);
     const dialStart = performance.now();
     this.marker = null;
     if (settings.timeOfDay.value) {
@@ -781,9 +816,9 @@ function DrawSky(shared, refresh) {
         dial();
       }
     }
-    if (clock.spinBlur) {
+    if (!mapMode && clock.spinBlur) {
       spin ??= new DialBlur();
-      spin.draw(c, clock.spinBlur, hasGlobe ? globeLat : null, earthRadius);
+      spin.draw(c, clock.spinBlur);
     }
     c.restore();
     cost.dial = performance.now() - dialStart;

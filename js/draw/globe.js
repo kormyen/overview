@@ -54,7 +54,7 @@ function coastMesh() {
 }
 
 function DrawGlobe() {
-  let twilight, twilightKey, coast, coastKey;
+  let twilight, twilightKey, coast, coastKey, daylightBlur;
 
   function coastStroke(elevation) {
     if (elevation > TWILIGHT_DAY) return "rgba(255,236,206,.88)";
@@ -256,7 +256,7 @@ function DrawGlobe() {
     c.restore();
   }
 
-  this.display = (c, date, lat, lon, fast = false, zoom = 1, style = GLOBE_STYLE_DEFAULTS) => {
+  this.display = (c, date, lat, lon, fast = false, zoom = 1, style = GLOBE_STYLE_DEFAULTS, blur = 0) => {
     style = globeStyleOrDefault(style);
     const radius = GLOBE_RADIUS * clampGlobeZoom(zoom);
     const scale = Math.abs(c.getTransform().a) || 1;
@@ -273,6 +273,11 @@ function DrawGlobe() {
     c.drawImage(overlay, -extent, -extent, extent * 2, extent * 2);
     c.restore();
     drawContours(c, date, lat, lon, radius, style);
+    // Trail the moving daylight boundary before drawing stationary geography.
+    if (blur) {
+      daylightBlur ??= new DialBlur();
+      daylightBlur.draw(c, -blur, lat, radius);
+    }
     const coastCache = [lat.toFixed(fast ? 3 : 4), lon.toFixed(fast ? 3 : 4), +date / 60000 | 0,
       Math.round(scale * 100), fast ? 1 : 0, radius.toFixed(2), extent,
       style.filled ? 1 : 0, style.opacity.toFixed(2), style.bands ? 1 : 0,
