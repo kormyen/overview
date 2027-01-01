@@ -229,6 +229,10 @@ function Input(view) {
       button.append(name, date);
       button.onclick = () => {
         timeline.close();
+        if (readViewMode() === "map") {
+          writeViewMode("clock");
+          window.dispatchEvent(new Event("viewModeChanged"));
+        }
         const target = clampOffset(time - Date.now());
         travelTo(target, eventDuration(target - timeData.offset), time, contact);
       };

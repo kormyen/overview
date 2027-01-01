@@ -777,7 +777,7 @@ function DrawSky(shared, refresh) {
         const markKey = clock.travelRate || travelling ? null :
           [rotation, band.rise, band.set, band.missing, band.full,
             Math.floor(t / 15), Math.floor(t * 2)].join("/");
-        marks.draw(c, 0, 0, 194, markKey, target => drawHourMarks(target, shared, a, t, band, false, 179));
+        marks.draw(c, 0, 0, 194, markKey, target => drawHourMarks(target, shared, a, t, band, true, 179));
         dial();
       }
     }

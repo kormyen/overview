@@ -404,7 +404,7 @@ test("view mode defaults to Clock and remembers an explicit Map selection", () =
   assert.match(weather, /mode === "clock" \? SKY_TRACK_RADIUS : MAP_TRACK_RADIUS/);
   assert.match(weather, /mode === "clock" \? 0 : SKY_DIAL_TURN/);
   assert.match(sky, /if \(!mapMode\) \{/);
-  assert.match(sky, /drawHourMarks\(target, shared, a, t, band, false, 179\)/);
+  assert.match(sky, /drawHourMarks\(target, shared, a, t, band, true, 179\)/);
   assert.match(sky, /if \(hasGlobe\) \{\s*globe\.display/);
   assert.match(input, /readViewMode\(\) === "map"/);
   const store = {data: {}, getItem(key) { return this.data[key] ?? null; }, setItem(key, value) { this.data[key] = String(value); }};

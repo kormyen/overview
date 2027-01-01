@@ -82,7 +82,7 @@ function Overview() {
   observer.observe(when);
   observer.observe(conditions);
 
-  function fitDial(showControls) {
+  function fitDial(fitMapToControls) {
     if (layoutDirty) {
       const time = when.getBoundingClientRect();
       const weather = conditions.getBoundingClientRect();
@@ -95,7 +95,8 @@ function Overview() {
       dialLimit = Math.max(1, (clearance - Math.min(24, height * .025)) / .46);
       layoutDirty = false;
     }
-    const size = Math.min(width, height, showControls ? dialLimit : Infinity);
+    // Clock text may overlap the dial in short in-app browsers.
+    const size = Math.min(width, height, fitMapToControls ? dialLimit : Infinity);
     if (shared.size?.height !== size) {
       shared.setSize({height: size});
       year.setLineWidth(Math.max(1, size / 512));
@@ -205,7 +206,7 @@ function Overview() {
     resize(timestamp);
     const x = width / 2, y = height / 2;
     input.readout(clock, series, scene, update);
-    const size = fitDial(!debug.active);
+    const size = fitDial(mapMode && !debug.active);
     this.dial = {x, y, height, rulerCenter: width > height && !debug.active ? rulerCenter : x,
       deadZone: size * .07, radius: size * 228 / SKY_SIZE,
       globeRadius: size * 228 / SKY_SIZE, globeDragRadius: size * SKY_TRACK_RADIUS / SKY_SIZE,
