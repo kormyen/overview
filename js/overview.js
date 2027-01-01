@@ -71,32 +71,24 @@ function Overview() {
     theme.content = color;
   }
 
-  // Measure only on layout changes. Keep the dial steady while the UI fades.
+  // Measure the time readout only for gesture placement.
   const when = document.getElementById("when");
-  const conditions = document.getElementById("conditions");
-  let layoutDirty = true, dialLimit = Infinity, rulerCenter, swipeTop;
+  let layoutDirty = true, rulerCenter, swipeTop;
   const observer = new ResizeObserver(() => {
     layoutDirty = true;
     this.refresh();
   });
   observer.observe(when);
-  observer.observe(conditions);
 
-  function fitDial(fitMapToControls) {
+  function fitDial() {
     if (layoutDirty) {
       const time = when.getBoundingClientRect();
-      const weather = conditions.getBoundingClientRect();
       rulerCenter = time.left + time.width / 2;
       swipeTop = time.top; // The digital time is the first row of #when.
-      const clearance = width > height
-        ? Math.min(width / 2 - time.right, conditions.hidden ? Infinity : weather.left - width / 2)
-        : Math.min(time.top - height / 2, height / 2 - weather.bottom);
-      // Allow for the outer year marks and a gap between the dial and text.
-      dialLimit = Math.max(1, (clearance - Math.min(24, height * .025)) / .46);
       layoutDirty = false;
     }
-    // Clock text may overlap the dial in short in-app browsers.
-    const size = Math.min(width, height, fitMapToControls ? dialLimit : Infinity);
+    // Let text overlap either view in short in-app browsers.
+    const size = Math.min(width, height);
     if (shared.size?.height !== size) {
       shared.setSize({height: size});
       year.setLineWidth(Math.max(1, size / 512));
@@ -206,7 +198,7 @@ function Overview() {
     resize(timestamp);
     const x = width / 2, y = height / 2;
     input.readout(clock, series, scene, update);
-    const size = fitDial(mapMode && !debug.active);
+    const size = fitDial();
     this.dial = {x, y, height, rulerCenter: width > height && !debug.active ? rulerCenter : x,
       deadZone: size * .07, radius: size * 228 / SKY_SIZE,
       globeRadius: size * 228 / SKY_SIZE, globeDragRadius: size * SKY_TRACK_RADIUS / SKY_SIZE,
