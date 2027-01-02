@@ -233,6 +233,8 @@ function Settings()
     this.showCredits = credits.show;
     const source = (...args) => new ElementLabel().setupWithLink(sources, ...args);
     source("City search from ", "Open-Meteo", "https://open-meteo.com/en/docs/geocoding-api", " using GeoNames data.");
+    source("Time zone boundaries adapted from ", "Timezone Boundary Builder", "https://github.com/evansiroky/timezone-boundary-builder", ".");
+    source("© ", "OpenStreetMap contributors", "https://www.openstreetmap.org/copyright", " (ODbL 1.0).");
     source("Hourly weather and wind in knots from ", "Open-Meteo", "https://open-meteo.com/", ".");
     source("Wave forecasts from ", "Open-Meteo Marine", "https://open-meteo.com/en/docs/marine-weather-api",
       " (ECMWF, DWD, NOAA and Copernicus Marine). The Clock ring shows tide or wave height. The blue outline in Map is decorative.");

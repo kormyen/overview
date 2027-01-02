@@ -109,11 +109,11 @@ function Input(view) {
     return solarOffsetMinutes(timeData.currentDate || new Date(), zone);
   }
 
-  // Match the saved coordinate precision so release cannot change grid cells.
+  // Match the saved coordinate precision so release cannot change zones.
   function mapLocation(lat, lon) {
     lat = Math.round(lat * 1e4) / 1e4;
     lon = Math.round(wrapLongitude(lon) * 1e4) / 1e4;
-    const zone = releaseTimezone(lat, lon, settings.zone.value, view.location?.lat, view.location?.lon);
+    const zone = releaseTimezone(lat, lon);
     return {lat, lon, zone};
   }
 

@@ -1,36 +1,47 @@
 "use strict";
 
-function timezoneBytes() {
-  if (timezoneBytes.cache) return timezoneBytes.cache;
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  const clean = TIMEZONE_GRID.replace(/=+$/, "");
-  const bytes = new Uint8Array(clean.length * 3 / 4);
-  let out = 0;
-  for (let i = 0; i < clean.length; i += 4) {
-    const n = alphabet.indexOf(clean[i]) << 18 | alphabet.indexOf(clean[i + 1]) << 12 |
-      (clean[i + 2] ? alphabet.indexOf(clean[i + 2]) : 0) << 6 |
-      (clean[i + 3] ? alphabet.indexOf(clean[i + 3]) : 0);
-    bytes[out++] = n >> 16;
-    if (clean[i + 2]) bytes[out++] = n >> 8 & 255;
-    if (clean[i + 3]) bytes[out++] = n & 255;
+// Decode each shared border only when a lookup reaches its polygon.
+function timezoneArc(id) {
+  const arc = TIMEZONE_ARCS[id];
+  if (typeof arc !== "string") return arc;
+  const points = [];
+  for (let i = 0; i < arc.length;) {
+    let value = 0, shift = 0, digit;
+    do {
+      digit = arc.charCodeAt(i++) - 63;
+      value |= (digit & 31) << shift;
+      shift += 5;
+    } while (digit >= 32);
+    const delta = (value >>> 1) ^ -(value & 1);
+    points.push((points[points.length - 2] ?? 0) + delta);
   }
-  return timezoneBytes.cache = bytes;
+  return TIMEZONE_ARCS[id] = Int32Array.from(points);
 }
 
-// Offline IANA lookup from a 1° grid. Cell centres match the bundled table.
 function timezoneAt(lat, lon) {
-  const bytes = timezoneBytes();
-  const x = Math.min(359, Math.max(0, Math.floor(wrapLongitude(lon) + 180)));
-  const y = Math.min(179, Math.max(0, Math.floor(90 - lat)));
-  const i = (y * 360 + x) * 2;
-  return TIMEZONE_NAMES[bytes[i] | bytes[i + 1] << 8] || "UTC";
+  const {scale, translate} = TIMEZONE_TRANSFORM;
+  const x = (wrapLongitude(lon) - translate[0]) / scale[0];
+  const y = (Math.max(-90, Math.min(89.999999, lat)) - translate[1]) / scale[1];
+  for (const [zone, west, south, east, north, ids] of TIMEZONE_POLYGONS) {
+    if (x < west || x >= east || y < south || y >= north) continue;
+    // Count all crossings to the east, including the edges of holes.
+    let inside = false;
+    for (const id of ids) {
+      const points = timezoneArc(id);
+      for (let i = 2; i < points.length; i += 2) {
+        const ay = points[i - 1], by = points[i + 1];
+        if ((ay > y) === (by > y)) continue;
+        const ax = points[i - 2], bx = points[i];
+        if (x < ax + (bx - ax) * (y - ay) / (by - ay)) inside = !inside;
+      }
+    }
+    if (inside) return zone;
+  }
+  return "UTC";
 }
 
-// A short drag can leave a coarse coastal cell. Keep the previous civil zone
-// when the new cell is only a nautical Etc zone and the move stayed local.
-function releaseTimezone(lat, lon, previousZone, previousLat, previousLon) {
+function releaseTimezone(lat, lon) {
   const zone = timezoneAt(lat, lon);
-  // Validate each grid zone once, even when dragging across many cells.
   const supported = releaseTimezone.supported ??= new Map();
   if (!supported.has(zone)) {
     try {
@@ -40,9 +51,5 @@ function releaseTimezone(lat, lon, previousZone, previousLat, previousLon) {
       supported.set(zone, false);
     }
   }
-  if (!supported.get(zone)) return "UTC";
-  if (!previousZone || zone === previousZone || !zone.startsWith("Etc/") || previousZone.startsWith("Etc/"))
-    return zone;
-  const moved = Math.hypot(lat - previousLat, wrapLongitude(lon - previousLon));
-  return moved < 1.5 ? previousZone : zone;
+  return supported.get(zone) ? zone : "UTC";
 }

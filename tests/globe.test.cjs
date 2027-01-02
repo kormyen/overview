@@ -350,10 +350,61 @@ test("city transitions take the shortest correction across the date line", () =>
   assert.equal(ctx.shortestOffsetDelta(-10 * 60, 13 * 60), -60);
 });
 
+test("New Zealand coastal locations follow Auckland through daylight saving", () => {
+  const locations = [
+    AUCKLAND, [-41.2865, 174.7762], // Wellington
+    [-40.91, 174.98], // Kāpiti Coast
+    [-45.874, 170.504], // Dunedin
+    [-46.413, 168.354], // Invercargill
+    [-46.6, 166.9], // south-west coast
+    [-47.1, 167.9], // Stewart Island
+  ];
+  for (const [lat, lon] of locations) {
+    const zone = ctx.releaseTimezone(lat, lon);
+    assert.equal(zone, "Pacific/Auckland", [lat, lon].join(", "));
+    assert.equal(ctx.wallTime(new Date("2027-01-02T00:00Z"), zone).getUTCHours(), 13);
+    assert.equal(ctx.wallTime(new Date("2027-07-02T00:00Z"), zone).getUTCHours(), 12);
+  }
+  assert.equal(ctx.timezoneAt(-43.95, -176.56), "Pacific/Chatham");
+  assert.equal(ctx.timezoneAt(-47.1, 165), "Etc/GMT-11");
+  assert.equal(ctx.timezoneAt(-41.3, 179), "Etc/GMT-12");
+});
+
+test("islands and coastal cities keep civil dates and seasonal offsets", () => {
+  for (const [lat, lon, expected, january, july] of [
+    [21.31, -157.86, "Pacific/Honolulu", -600, -600],
+    [23.11, -82.37, "America/Havana", -300, -240],
+    [-21.21, -159.78, "Pacific/Rarotonga", -600, -600],
+    [-13.83, -171.75, "Pacific/Apia", 780, 780],
+    [-21.14, -175.2, "Pacific/Tongatapu", 780, 780],
+    [1.87, -157.4, "Pacific/Kiritimati", 840, 840],
+    [6.93, 79.86, "Asia/Colombo", 330, 330],
+    [-31.55, 159.08, "Australia/Lord_Howe", 660, 630],
+    [-31.95, 141.45, "Australia/Broken_Hill", 630, 570],
+  ]) {
+    const zone = ctx.releaseTimezone(lat, lon);
+    assert.equal(zone, expected);
+    for (const [month, offset] of [[0, january], [6, july]]) {
+      const date = new Date(Date.UTC(2027, month, 2));
+      assert.equal(+ctx.wallTime(date, zone) - date, offset * 60000, zone);
+    }
+  }
+});
+
+test("boundaries distinguish nearby zones, enclaves, overlaps and polar waters", () => {
+  assert.equal(ctx.timezoneAt(36.14, -5.35), "Europe/Gibraltar");
+  assert.equal(ctx.timezoneAt(36.155, -5.35), "Europe/Madrid");
+  assert.equal(ctx.timezoneAt(35.87, -110.6), "America/Phoenix");
+  assert.equal(ctx.timezoneAt(35.9, -111.3), "America/Denver");
+  assert.equal(ctx.timezoneAt(43.8, 87.58), "Asia/Urumqi");
+  assert.equal(ctx.timezoneAt(85, 179.9), "Etc/GMT-12");
+  assert.equal(ctx.timezoneAt(85, 180.1), "Etc/GMT+12");
+});
+
 test("offline timezone lookup finds Auckland, London, New York and Tokyo", () => {
   assert.equal(ctx.timezoneAt(-36.8485, 174.7633), "Pacific/Auckland");
-  assert.equal(ctx.releaseTimezone(-37.52, 173.65, "Pacific/Auckland", -36.8485, 174.7633), "Pacific/Auckland");
-  assert.equal(ctx.releaseTimezone(-41.3, -147, "Pacific/Auckland", -36.8485, 174.7633), "Etc/GMT+10");
+  assert.equal(ctx.releaseTimezone(-37.52, 173.65), "Etc/GMT-12");
+  assert.equal(ctx.releaseTimezone(-41.3, -147), "Etc/GMT+10");
   assert.equal(ctx.timezoneAt(51.5074, -0.1278), "Europe/London");
   assert.equal(ctx.timezoneAt(40.7128, -74.006), "America/New_York");
   assert.equal(ctx.timezoneAt(35.6762, 139.6503), "Asia/Tokyo");

@@ -37,7 +37,7 @@ Switch to **Clock** and try dragging the Sun around until it sets. Then go back 
 
 ## Reading the clock
 
-Overview opens in **Clock** and remembers your last view. Switch to **Map** and drag the north-up globe to explore daylight and twilight. Pinch or scroll to zoom. The time follows local time zones as you drag, using an offline one-degree grid. Check the time zone in Settings near coasts and borders.
+Overview opens in **Clock** and remembers your last view. Switch to **Map** and drag the north-up globe to explore daylight and twilight. Pinch or scroll to zoom. The time follows local time zones as you drag, using offline time zone boundaries. Near a border or where two zones overlap, you can select the time zone in Settings.
 
 Choose **Settings → Quality** to change how the sky moves. **Automatic** adjusts effects to maintain the frame rate and restores them when performance improves. **High** runs the full simulation. **Medium** animates cached weather layers at up to 30 frames per second. **Low** shows a still image that updates with the time and forecast. The clock and controls stay interactive. Device motion preferences still apply.
 
@@ -88,6 +88,8 @@ node --test tests/*.cjs
 I’ve shared the source so you can see how I made the clock. If you’d like to reuse my work, please ask me first. [All rights reserved](LICENSE).
 
 Third-party code and data keep their own licences. See the [SunCalc licence](js/lib/suncalc.LICENSE) and [data sources](RESEARCH.md).
+
+Time zone boundaries adapted from [Timezone Boundary Builder 2026f](https://github.com/evansiroky/timezone-boundary-builder/releases/tag/2026f), © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The [simplified database](js/data/earth/timezones.js) uses [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). See the [build script](scripts/build-timezones.cjs) to reproduce it.
 
 Star data adapted from [HYG v4.1 by David Nash, Astronexus](https://github.com/astronexus/HYG-Database/tree/main/hyg/CURRENT). The original and adapted data use [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
