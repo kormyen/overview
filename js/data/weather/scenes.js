@@ -49,13 +49,31 @@ function rainbowOpacity(minutesSince) {
   return 1 - skyEase(minutesSince / 5);
 }
 
+// Clip the forecast to the next 24 elapsed hours at the displayed minute.
+// Keep rows in time order, including repeated hours on a daylight saving change.
+function dialWeather(intervals, time, shower) {
+  const first = Math.floor(time / 60000) * 60000;
+  const sectors = [];
+  for (const row of intervals) {
+    const skip = Math.max(0, (first - row.time) / 60000);
+    const length = Math.min(60, (first + DAY_MS - row.time) / 60000) - skip;
+    if (length <= 0) continue;
+    const start = (row.minute + skip) % 1440;
+    const end = start + length;
+    const hour = row.time === shower?.time ? shower : row;
+    sectors.push({...hour, start, end: Math.min(end, 1440)});
+    if (end > 1440) sectors.push({...hour, start: 0, end: end - 1440});
+  }
+  return weatherLayers(sectors);
+}
+
 function weatherLayers(hours) {
   const layers = { clouds: [], rain: [], snow: [], fog: [], storms: [], rainbows: [] };
-  for (let h = 0; h < 24; h++) {
+  for (let h = 0; h < hours.length; h++) {
     const row = hours[h];
     if (!row) continue;
-    const start = h * 60,
-      end = start + 60,
+    const start = row.start ?? h * 60,
+      end = row.end ?? start + 60,
       kind = weatherKind(row);
     const shape = row.shape !== undefined ? row.shape : cloudShape(row, hours[h - 1], hours[h + 1]);
     if (shape) {
@@ -67,7 +85,9 @@ function weatherLayers(hours) {
     if (kind === "fog") layers.fog.push([start, end]);
     if (kind === "storm") {
       const prev = layers.storms.at(-1);
-      if (prev?.[1] === start) prev[1] = end;
+      // The first and last sectors can touch on the dial a day apart.
+      const adjacent = weatherKind(hours[h - 1]) === "storm";
+      if (adjacent && prev[1] % 1440 === start) prev[1] += end - start;
       else layers.storms.push([start, end]);
     }
   }
@@ -238,8 +258,10 @@ function weatherTint(scene) {
   const position = scene.t / 60 - 0.5;
   const left = Math.floor(position);
   const f = skyEase(position - left);
-  const before = SKY_TINT[weatherKind(scene.hours[left] || scene.hours[left + 1])];
-  const after = SKY_TINT[weatherKind(scene.hours[left + 1] || scene.hours[left])];
+  const earlier = left < 0 ? scene.previousHour : scene.hours[left];
+  const later = left === 23 ? scene.nextHour : scene.hours[left + 1];
+  const before = SKY_TINT[weatherKind(earlier || later)];
+  const after = SKY_TINT[weatherKind(later || earlier)];
   const a = (1 - f) * before[3],
     b = f * after[3];
   if (!a && !b) return SKY_TINT.clear;

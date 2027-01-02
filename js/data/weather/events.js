@@ -106,16 +106,21 @@ class SkyEvents {
       this.introShower = null;
     }
     const bow = this.introShower?.minute;
+    let shower;
     if (bow != null) {
       // Copy only the shower hour. Never write the demo into a saved forecast.
       const h = Math.floor((bow + 1439) % 1440 / 60);
       hours = hours.slice();
-      hours[h] = {...hours[h], rain: Math.max(2.5, hours[h]?.rain ?? 0)};
+      shower = {...hours[h], rain: Math.max(2.5, hours[h]?.rain ?? 0)};
+      hours[h] = shower;
       if (daily?.rainHigh != null) daily = {...daily, rainHigh: Math.max(daily.rainHigh, hours[h].rain)};
     }
-    const {windHours, cloudLayers, cloudStart, cloudFraction} = mapMode ? {} : forecast.upcoming(clock, now, rows);
+    const {windHours, intervals, cloudLayers, cloudStart, cloudFraction} = mapMode ? {} : forecast.upcoming(clock, now, rows);
     const clockWeather = !mapMode && settings.weather.value;
-    const layers = weatherLayers(clockWeather ? hours : []);
+    const layers = clockWeather ? dialWeather(intervals, time, shower) : weatherLayers([]);
+    // Colour follows the current weather, independent of the forecast dial.
+    const previousHour = t < 30 ? intervals?.find(row => row.minute >= 1380 && row.time < time) : null;
+    const nextHour = t >= 1410 ? intervals?.find(row => row.minute < 60 && row.time > time) : null;
     // A forecast hour can start halfway through a local clock hour.
     const row = mapMode && rows ? forecastHour(rows, Math.floor((time - rows[0].time) / HOUR_MS))
       : hours[Math.floor(t / 60)];
@@ -152,7 +157,7 @@ class SkyEvents {
       ? time < liveSea[0].time || time > liveSea.at(-1).time
       : !liveSea && (simulatedWeather || (marine.url && (forecast.city || marine.failed || !!marine.data))));
     const marineRows = sampleSea ? forecast.sampleWeather(clock, lat, lon) : liveSea;
-    return { band, bands, t, kind, shadow, rainbowStrength, rainbowTimes, moonPhase, moon: this.moon, hours, windHours, layers,
+    return { band, bands, t, kind, shadow, rainbowStrength, rainbowTimes, moonPhase, moon: this.moon, hours, previousHour, nextHour, windHours, layers,
       simulated: !!sampleSea || simulatedWeather,
       daily, readingHour: row, temperature: instantAt(rows, time, "temperature"),
       visibility: instantAt(rows, time, "visibility"),

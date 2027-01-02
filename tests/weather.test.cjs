@@ -502,6 +502,73 @@ test("per-shape cloud weights blend across midnight without changing forecast co
   }
 });
 
+test("Clock shows the next 24 hours of storms, rain, fog and snow across midnight", () => {
+  const ctx = load(), forecast = new ctx.SkyForecast(), events = new ctx.SkyEvents();
+  ctx.settings = {weather: {value: true}, waves: {value: false}};
+  const midnight = Date.parse("2027-01-02T11:00Z"); // 3 January in Auckland
+  forecast.weather.expires = 100;
+  forecast.weather.data = Array.from({length: 80}, (_, i) => {
+    const h = i - 30;
+    return {time: midnight + h * 3600000, temperature: h < 0 ? 20 : 15, uv: 0, visibility: 9000,
+      code: [-10, 3, 4, 27].includes(h) ? 95 : h === 6 ? 45 : h === 7 ? 71 : 0,
+      rain: h === 4 ? 2 : 0, snow: h === 8 ? 1 : 0};
+  });
+  const scene = minutes => events.current(clockAt(ctx, new Date(midnight + minutes * 60000).toISOString(),
+    "Pacific/Auckland"), -36.85, 174.76, [,,, {rise:.25, set:.75}], forecast, 0);
+  for (const minute of [-58, -1, 0, 33, -58]) {
+    const s = scene(minute);
+    assert.deepEqual(Array.from(s.layers.storms.flat()), [180, 300]);
+    assert.deepEqual(Array.from(s.layers.rain.flat()), [180, 240, 2]);
+    assert.deepEqual(Array.from(s.layers.fog.flat()), [360, 420]);
+    assert.deepEqual(Array.from(s.layers.snow.flat()), [420, 480, 1]);
+    assert.equal(s.readingHour.rain, 0);
+    assert.equal(s.daily.high.temperature, minute < 0 ? 20 : 15);
+  }
+  assert.deepEqual(Array.from(scene(195).layers.storms.flat()), [195, 300, 180, 195]);
+  assert.deepEqual(Array.from(scene(300).layers.storms.flat()), [180, 240]);
+  ctx.settings.weather.value = false;
+  assert.equal(scene(-58).layers.storms.length, 0);
+});
+
+test("the dial clips partial forecast hours and keeps the 24-hour limit through daylight saving", () => {
+  const ctx = load(), forecast = new ctx.SkyForecast();
+  const start = Date.parse("2027-03-14T04:00Z");
+  const rows = Array.from({length: 26}, (_, i) => ({
+    time: start + i * 3600000, code: [0, 24, 25].includes(i) ? 95 : 0, rain: 1
+  }));
+  const time = start + 15 * 60000;
+  const at = zone => {
+    const clock = clockAt(ctx, new Date(time).toISOString(), zone);
+    const {intervals} = forecast.upcoming(clock, 0, rows);
+    return ctx.dialWeather(intervals, time);
+  };
+  // Delhi starts this window at 09:45. The next day's 09:30 storm
+  // occupies only the first 15 minutes of its hour.
+  const india = at("Asia/Kolkata");
+  assert.deepEqual(Array.from(india.storms.flat()), [585, 630, 570, 585]);
+  const ny = at("America/New_York");
+  assert.deepEqual(Array.from(ny.storms.flat()), [1395, 1440, 0, 15]);
+  assert.ok(!ny.rain.some(([start]) => start === 120));
+  for (const layers of [india, ny])
+    assert.equal(layers.rain.reduce((sum, [start, end]) => sum + end - start, 0), 1440);
+});
+
+test("a storm spanning midnight stays connected and sky colour blends across days", () => {
+  const ctx = load(), forecast = new ctx.SkyForecast(), events = new ctx.SkyEvents();
+  ctx.settings = {weather: {value: true}, waves: {value: false}};
+  const midnight = Date.UTC(2027, 0, 3);
+  forecast.weather.expires = 100;
+  forecast.weather.data = Array.from({length: 30}, (_, i) => ({
+    time: midnight + (i - 3) * 3600000, code: i === 2 || i === 3 ? 95 : 0
+  }));
+  const scene = m => events.current(clockAt(ctx, new Date(midnight + m * 60000).toISOString()),
+    0, 0, [,,, {rise:.25, set:.75}], forecast, 0);
+  assert.deepEqual(Array.from(scene(-90).layers.storms.flat()), [1380, 1500]);
+  forecast.weather.data = forecast.weather.data.map((row, i) => i === 2 ? {...row, code: 0} : row);
+  assert.equal(ctx.weatherTint(scene(0))[4], .5);
+  assert.ok(Math.abs(ctx.weatherTint(scene(-1))[4] - ctx.weatherTint(scene(1))[4]) < .06);
+});
+
 test("clouds advance with wind, reverse at midnight and leave missing hours clear", () => {
   const ctx = load(), forecast = new ctx.SkyForecast();
   const start = Date.UTC(2026, 11, 20, 11); // Midnight in Auckland

@@ -479,7 +479,16 @@ class SkyForecast {
           return {...hour, shape: cloudShape(hour, rows[i - 1], rows[i + 1])};
         }));
       };
-      this.window = {windHours, start, cloudStart: cloudsAt(start), cloudLayers: cloudsAt(start + HOUR_MS)};
+      // Keep the adjacent forecast hours for the sky tint and both partial
+      // hours at the ends of the dial. Convert to local time once per hour.
+      const intervals = [];
+      for (let i = 0; i < (rows?.length || 0); i++) {
+        const delta = rows[i].time - time;
+        if (delta <= -2 * HOUR_MS || delta > DAY_MS) continue;
+        const wall = clockWallAt(clock, new Date(rows[i].time));
+        intervals.push({...forecastHour(rows, i), minute: wall.getUTCHours() * 60 + wall.getUTCMinutes()});
+      }
+      this.window = {windHours, intervals, start, cloudStart: cloudsAt(start), cloudLayers: cloudsAt(start + HOUR_MS)};
     }
     return {...this.window, cloudFraction: (time - this.window.start) / HOUR_MS};
   }

@@ -50,7 +50,7 @@ Both views show forecast readings. Only Clock draws weather effects such as clou
 Switch to **Clock** to see the 24-hour dial. Noon is at the top and midnight is at the bottom. The Sun or Moon tells you the time.
 
 - **Gold** shows how much daylight you get. **Pale blue** shows when the Moon is up. The dots mark where each rises and sets.
-- **Wind** ribbons point downwind. Longer ones mean more wind. Rain streaks show when you might get wet.
+- **Wind** ribbons point downwind. Longer ones mean more wind. Rain, snow, fog and lightning show the next 24 hours from the time on the clock, including forecasts after midnight.
 - **Sea** in Clock glows brightest at high tide and fades at low tide. If only wave data is available, the brighter bits show bigger waves. In Map the blue outline is decorative and stays visible while you move.
 
 The little numbers beside UV, temperature, rain and visibility are the day’s high and low. Wind gets gusts and direction. Sea gets wave height (∼) and water temperature.
