@@ -71,7 +71,6 @@ function skyUV(scene, mode) {
 function DrawSky(shared, refresh) {
   const pi = Math.PI;
   let weather = new WeatherFade(), lastMode;
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const art = refresh && new StaticWeather(refresh);
   this.loadingWeather = () => !!art?.pending;
   const clouds = new CloudLayer(art);
@@ -90,7 +89,7 @@ function DrawSky(shared, refresh) {
     if (weather.target) weather = new WeatherFade();
   };
 
-  this.animationEnabled = () => !reduced.matches && settings.quality !== "Low";
+  this.animationEnabled = () => settings.quality !== "Low";
 
   this.display = (c, x, y, clock, scene, series, degrees, quality, paused, lightweight = false, hdr) => {
     if (!lightweight && lightSky) {
@@ -100,7 +99,7 @@ function DrawSky(shared, refresh) {
     const { band, t, kind, hours, moonPhase } = scene;
     const preview = scene.example && !scene.shadow && (kind === "blood" || kind === "eclipse");
     const now = performance.now();
-    const instant = reduced.matches || paused;
+    const instant = paused;
     const animated = this.animationEnabled();
     const moving = animated && !paused;
     const cost = this.cost = {stars: 0, wind: 0, rain: 0, snow: 0, clouds: 0, weather: 0};
@@ -735,8 +734,8 @@ function DrawSky(shared, refresh) {
       sunlight.uvGlow = uvGlow;
       sunlight.rain = rain;
       const cloudStart = performance.now();
-      // Cached animation holds the live cloud field. Only Low and reduced
-      // motion use the separately painted static clouds.
+      // Cached animation holds the live cloud field. Low quality
+      // uses the separately painted static clouds.
       clouds.update(x * 2, y * 2, scene.cloudLayers || layers, rotation, scene.cloudStyle,
         scene.debug, a(t), sunlight, instant, scene.cloudStart, scene.cloudFraction, animated,
         Math.abs(clock.spinBlur) > .2 || clock.fastTravel, clock.travelRate, quality.clouds, paused);

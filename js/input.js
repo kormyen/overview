@@ -14,7 +14,6 @@ function Input(view) {
   const simulated = document.getElementById("simulated");
   const timeline = document.getElementById("timeline");
   const timelineToggle = document.getElementById("timelineToggle");
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const cover = document.getElementById("timeFade");
   let jump, fade, transition, dismissed = false;
   let controlsOpacity = 1, controlsFade;
@@ -25,7 +24,7 @@ function Input(view) {
     if (!hover) return 0;
     if (!hover.swipe) return hover.amount;
     const target = hover.leaving ? 0 : 1;
-    return reduced.matches ? target : hover.from + (target - hover.from) * guideEase(now - hover.started, hoverDuration);
+    return hover.from + (target - hover.from) * guideEase(now - hover.started, hoverDuration);
   }
   function setCursor(value) {
     if (canvas.style) canvas.style.cursor = value;
@@ -79,7 +78,6 @@ function Input(view) {
     return f * f * (3 - 2 * f);
   }
   function guideOpacity(guide, now) {
-    if (reduced.matches) return 1;
     if (guide.released != null) return guide.opacity * guideEase(guideDuration - (now - guide.released));
     const from = guide.fromOpacity ?? 0;
     return from + (1 - from) * guideEase(now - guide.started);
@@ -96,7 +94,7 @@ function Input(view) {
   const pointers = new Map();
   view.globeZoom = view.globeZoom || 1;
   const readout = new ClockReadout({
-    get matches() { return reduced.matches || view.animationPaused || view.lightAnimation; }
+    get matches() { return view.animationPaused || view.lightAnimation; }
   });
 
   let coast = null;
@@ -162,7 +160,7 @@ function Input(view) {
 
   function travelTo(target, duration, destination, contact) {
     // Repeated taps during the fade change only the pending destination.
-    if (fade && !reduced.matches) {
+    if (fade) {
       fade.target = target;
       fade.destination = destination;
       return;
@@ -170,8 +168,7 @@ function Input(view) {
     const opacity = transition ? Number(getComputedStyle(cover).opacity) : 0;
     stop();
     const startTime = performance.now();
-    if (reduced.matches) timeData.offset = target;
-    else if (view.animationPaused || view.lightAnimation) {
+    if (view.animationPaused || view.lightAnimation) {
       // The compositor fades the whole clock without drawing intermediate dates.
       const pending = {target, destination};
       fade = pending;
@@ -299,7 +296,7 @@ function Input(view) {
     toggleSettings();
     const zone = timezone || releaseTimezone(lat, lon);
     settings.setLocation(lat, lon, zone, name);
-    if (!from || readViewMode() !== "map" || reduced.matches) return;
+    if (!from || readViewMode() !== "map") return;
 
     // Save just the destination. Preview frames never trigger location requests.
     const dLat = lat - from.lat, dLon = wrapLongitude(lon - from.lon);
@@ -318,7 +315,7 @@ function Input(view) {
     if (!cityMove) return;
     const {from, dLat, dLon, fromOffset, delta, start, duration} = cityMove;
     const t = Math.max(0, (timestamp - start) / duration);
-    if (t >= 1 || reduced.matches) {
+    if (t >= 1) {
       cityMove = null;
       view.globePreview = null;
       view.refresh();
@@ -330,7 +327,7 @@ function Input(view) {
   }
 
   function reset() {
-    if (!timeData.offset || reduced.matches) {
+    if (!timeData.offset) {
       stop();
       timeData.offset = 0;
       view.refresh();
@@ -632,13 +629,13 @@ function Input(view) {
     // Keep the final geometry independent of any subsequent swipe inertia.
     const released = performance.now();
     const opacity = drag.moved && !drag.globe && guideOpacity(drag, released);
-    if (!reduced.matches && opacity)
+    if (opacity)
       releasedGuide = {...drag, released, opacity, offset: drag.swipe ? rulerOffset(drag, released) : 0};
     const debug = drag.debug;
     const panned = drag.globe && (Math.abs(drag.lat - view.location.lat) > 1e-8 ||
       Math.abs(wrapLongitude(drag.lon - view.location.lon)) > 1e-8);
     if (event.type === "pointerup" && panned && (drag.moved || drag.interrupted)) {
-      const velocity = !drag.pinched && !reduced.matches && event.type === "pointerup"
+      const velocity = !drag.pinched
         ? globeReleaseVelocity(drag.samples, performance.now()) : {lat: 0, lon: 0};
       if (velocity.lat || velocity.lon) {
         coast = {
@@ -653,7 +650,7 @@ function Input(view) {
     } else view.globePreview = null;
     pointers.clear();
     setCursor("");
-    if (event.type !== "pointerup" || reduced.matches || debug) speed = 0;
+    if (event.type !== "pointerup" || debug) speed = 0;
     drag = undefined;
     view.refresh();
   }
@@ -722,7 +719,7 @@ function Input(view) {
     if (jump) {
       const f = Math.min(1, Math.max(0, (timestamp - jump.startTime) / jump.duration));
       timeData.offset = clampOffset(jumpOffset(jump, f));
-      if (!reduced.matches && f < 1) timeData.spinBlur = jumpBlur(jump, f, mapMode);
+      if (f < 1) timeData.spinBlur = jumpBlur(jump, f, mapMode);
       if (f === 1) {
         if (jump.destination != null) timeData.offset = clampOffset(jump.destination - Date.now());
         jump = null;
@@ -736,7 +733,7 @@ function Input(view) {
         previewDelta += delta;
       } else timeData.offset = clampOffset(timeData.offset + delta);
       swipeDelta += drag?.debug ? delta : timeData.offset - previous;
-      if (!mapMode && !reduced.matches && !view.animationPaused && !view.lightAnimation) timeData.spinBlur = swipeBlur(speed, swipeDelta);
+      if (!mapMode && !view.animationPaused && !view.lightAnimation) timeData.spinBlur = swipeBlur(speed, swipeDelta);
       if (!drag) {
         // Shed the extra edge speed quickly, then coast at the normal rate.
         const daysPerSecond = Math.abs(speed) * 1000 / DAY_MS;
@@ -752,20 +749,20 @@ function Input(view) {
     timeData.travelRate = rate;
     // Jumps already use the speed of their easing curve. For direct input,
     // use elapsed time travel immediately, even within the first day.
-    if (mapMode && !timeData.jumping && !reduced.matches && settings.quality !== "Low")
+    if (mapMode && !timeData.jumping && settings.quality !== "Low")
       timeData.spinBlur = speedBlur(rate, true);
     const fast = !!(jump || drag || speed) && Math.abs(rate) > 12000;
     // Keep the cloud optimisation independent of the visible trail.
-    timeData.fastTravel = fast && !reduced.matches;
+    timeData.fastTravel = fast;
     timeData.trail = !jump || !timeData.fastTravel ? 0 :
       Math.sign(rate) * Math.min(1, Math.log(Math.abs(rate) / 12000) / 4);
     if (controlsFade) {
-      const f = reduced.matches ? 1 : Math.max(0, Math.min(1, (timestamp - controlsFade.start) / 300));
+      const f = Math.max(0, Math.min(1, (timestamp - controlsFade.start) / 300));
       controlsOpacity = controlsFade.from + ((dismissed ? 0 : 1) - controlsFade.from) * f * f * (3 - 2 * f);
       if (f === 1) controlsFade = null;
     }
     if (releasedGuide && timestamp - releasedGuide.released >= guideDuration) releasedGuide = undefined;
-    const hovering = hover?.swipe && !reduced.matches && timestamp - hover.started < hoverDuration;
+    const hovering = hover?.swipe && timestamp - hover.started < hoverDuration;
     if (!hovering && hover?.leaving) hover = undefined;
     return !!jump || !!drag || !!speed || !!cityMove || !!coast || !!releasedGuide || !!controlsFade || !!hovering || !!timeData.spinBlur;
   };
@@ -776,11 +773,11 @@ function Input(view) {
     // The compact ruler belongs to the controls, even during a radial fade.
     if (rulerBox && !guide?.swipe) {
       let visible = 1;
-      if (guide && !reduced.matches) {
+      if (guide) {
         const at = guide.released ?? now;
         visible = 1 - guideEase(at - guide.started, 200);
         if (guide.released != null) visible += (1 - visible) * guideEase(now - at, 200);
-      } else if (guide) visible = 0;
+      }
       if (visible) drawRuler(c, null, 0, visible);
     }
     const radial = guide || (hover?.swipe ? null : hover);

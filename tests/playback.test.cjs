@@ -163,12 +163,14 @@ test("westward travel from Auckland to London winds back through NZ daylight tim
   assert.equal(p.view.globePreview, null);
 });
 
-test("clock mode and reduced motion apply the city without a globe transition", () => {
+test("only Map animates a city selection when system Reduce Motion is on", () => {
   for (const mode of ["map", "clock"]) {
-    const p = mapPlayer(mode === "map");
+    const p = mapPlayer(true);
     p.ctx.readViewMode = () => mode;
     p.ctx.settings.onCitySelected({name: "London", latitude: 51.5, longitude: -.12, timezone: "Europe/London"});
     p.at(100);
+    assert.equal(!!p.view.globePreview, mode === "map");
+    p.at(1500);
     assert.equal(p.view.globePreview, null);
     assert.equal(p.ctx.settings.latitude.saved, 51.5);
     assert.equal(p.ctx.settings.zone.value, "Europe/London");
@@ -306,13 +308,13 @@ test("dragging cancels pending static travel and ignores a late fade callback", 
   assert.equal(p.fades.length, 1);
 });
 
-test("reduced motion takes priority over the static fade", () => {
+test("system Reduce Motion does not suppress the static fade", () => {
   const p = player(null, true, 180, 180, true);
   p.press("nextDay");
-  assert.equal(p.at(0), day);
-  p.press("now");
   assert.equal(p.at(0), 0);
-  assert.equal(p.fades.length, 0);
+  assert.equal(p.fades.length, 1);
+  p.fades[0].onfinish();
+  assert.equal(p.at(125), day);
 });
 
 test("a 24-hour step eases in and out over one second in either direction", () => {
@@ -353,12 +355,13 @@ test("Now eases back from either direction and stays on live time", () => {
   }
 });
 
-test("Now respects reduced motion", () => {
+test("Now animates with system Reduce Motion on", () => {
   const p = player(null, true);
   p.press("nextDay");
-  assert.equal(p.at(0), day);
+  assert.equal(p.at(1000), day);
   p.press("now");
-  assert.equal(p.at(0), 0);
+  assert.ok(p.at(1500) > 0);
+  assert.equal(p.at(2000), 0);
 });
 
 test("timeline durations have a half-second floor and scale after a year", () => {
@@ -632,12 +635,12 @@ test("horizontal swipes stay sharp for the first day, then blur only at high spe
   }
 });
 
-test("reduced motion disables swipe blur without stopping time changes", () => {
+test("system Reduce Motion does not disable swipe blur", () => {
   const p = player(undefined, true);
   p.pointer("down", 0, 180);
   p.pointer("move", 240, 180);
   for (let t = 50; t <= 800; t += 50) assert.ok(p.at(t) > 0);
-  assert.equal(p.blur, 0);
+  assert.notEqual(p.blur, 0);
 });
 
 test("the time marker gets a dashed spoke without a second angle arc", () => {
@@ -975,7 +978,7 @@ test("Map blur keeps slow scrubs sharp and fades during inertia", () => {
   reduced.pointer("down", 0, 180);
   reduced.pointer("move", 100, 180);
   reduced.at(16);
-  assert.equal(reduced.blur, 0);
+  assert.notEqual(reduced.blur, 0);
 });
 
 test("return to now projects solar motion sideways at the equator and around the poles", () => {
