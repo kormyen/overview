@@ -1015,10 +1015,10 @@ test("cloud masks reuse the same shape samples and resume full detail after trav
   };
   const cloud = new ctx.CloudLayer();
   const mask = amount => ({clouds: [[0,1440,amount,false,"mist"]], snow: [], rain: []});
-  function render(fast, amount, width = 200, rate = 0, expected = fast ? 160 : 320, level = 0, moving = true) {
+  function render(fast, amount, width = 200, rate = 0, expected = fast ? 160 : 320, level = 0, moving = true, hold = false) {
     samples = 0;
     cloud.update(width, 400, mask(amount), 0, null, false, 0,
-      {intensity: 0, rose: 0}, false, mask(.6), .5, moving, fast, rate, level);
+      {intensity: 0, rose: 0}, false, mask(.6), .5, moving, fast, rate, level, hold);
     let height;
     cloud.draw({drawImage(canvas) { height = canvas.height; }}, width, 400);
     assert.equal(height, expected);
@@ -1034,13 +1034,22 @@ test("cloud masks reuse the same shape samples and resume full detail after trav
   render(true, .9, 200, -60000, 160);
   time += 20;
   assert.ok(render(false, .9) < initial / 4);
+  // A stall reuses the current pair instead of jumping six fields ahead.
   time += 1200;
-  assert.ok(render(false, .9) >= initial);
+  assert.ok(render(false, .9) < initial);
   assert.ok(render(false, .9, 240) > initial);
   render(false, .9, 240, 0, 240, 2);
   render(true, .9, 240, 0, 160, 2);
   render(false, .9, 240, 0, 240, 2);
   render(false, .9, 240, 0, 320, 0);
+  // A cached sky reuses both endpoints. No new cloud fields are sampled
+  // during a long hold or on the first frame back at full quality.
+  time += 50;
+  assert.equal(render(false, .9, 240, 0, 320, 0, true, true), 0);
+  time += 60000;
+  assert.equal(render(false, .9, 240, 0, 320, 0, true, true), 0);
+  time += 5000;
+  assert.equal(render(false, .9, 240, 0, 320, 0), 0);
   // Static weather keeps full detail when idle, even after reduced animation.
   render(false, .9, 240, 0, 480, 2, false);
   render(true, .9, 240, 120000, 128, 2, false);
@@ -1111,6 +1120,23 @@ test("sea reading preserves negative levels without direction arrows and handles
   assert.equal(ctx.tideReading(scene, null, 0), "-0.5");
   scene.waves[1] = null;
   assert.equal(ctx.tideReading(scene, null, 0, offset), "");
+});
+
+test("cached clouds resume at the held phase and limit catch-up after a stall", () => {
+  const ctx = load();
+  loadWeatherScripts(ctx);
+  const motion = new ctx.CloudMotion();
+  motion.advance(1000);
+  motion.advance(1016);
+  const phase = motion.seconds;
+  motion.advance(1049, 0, true);
+  motion.advance(75000, 0, true);
+  motion.advance(90000);
+  assert.equal(motion.seconds, phase);
+  motion.advance(90016);
+  assert.ok(Math.abs(motion.seconds - phase - .016) < 1e-6);
+  motion.advance(92016);
+  assert.ok(Math.abs(motion.seconds - phase - .116) < 1e-6);
 });
 
 test("cloud motion speeds up with playback, reverses and eases back to live speed", () => {

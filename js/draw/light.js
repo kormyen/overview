@@ -54,12 +54,7 @@ class LightSky {
     c.fillStyle = this.light;
     c.fillRect(-width / 2, -height / 2, width, height);
     c.restore();
-    c.save();
-    this.cloudX = 4 * Math.sin(t * .32);
-    this.cloudY = 3 * Math.cos(t * .23);
-    c.translate(this.cloudX, this.cloudY);
-    clouds.draw(c, width + 10, height + 10);
-    c.restore();
+    clouds.draw(c, width, height, true);
     // Move a short highlight along each cached wind ribbon in its forecast direction.
     if (this.wind.length) {
       c.save();

@@ -93,6 +93,22 @@ test("ambient limit allows interaction and detects recovery on skipped frames", 
   }
 });
 
+test("a failed full animation retry ends after three consecutive slow ambient frames", () => {
+  const {quality, run} = session();
+  run(400, 40);
+  assert.equal(quality.light, true);
+  for (let i = 0; i < 500 && quality.light; i++) run(1, 16);
+  assert.equal(quality.level, 3);
+  run(2, 100);
+  run(1, 16);
+  run(2, 100);
+  assert.equal(quality.light, false);
+  run(1, 100);
+  assert.equal(quality.light, true);
+  assert.equal(quality.recovery, 24);
+  assert.equal(quality.paused, false);
+});
+
 test("stable 30 Hz callbacks preserve quality unless the draws are expensive", () => {
   const {quality, run} = session();
   quality.record({clouds: 1, weather: 2, stars: 0, wind: 0}, 5);

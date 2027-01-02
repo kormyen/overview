@@ -255,7 +255,7 @@ function DialHighlights(source, invalidate) {
       if (background) device.queue.copyExternalImageToTexture({source: background},
         {texture: active.images[2]}, [bw, bh]);
       const {sun, moon, blood, rim, eclipse, sunGlow, uvGlow, cloudLight} = effects.level;
-      const padding = background ? 10 : 0;
+      const padding = light.drift?.padding ?? 0;
       const cloudWidth = width / scale + padding, cloudHeight = height / scale + padding;
       const cloudScale = Math.min(cloudWidth, cloudHeight) / SKY_SIZE;
       const {x, y, radius, kind, daylight} = effects.marker;
@@ -267,7 +267,7 @@ function DialHighlights(source, invalidate) {
         light.edgeX, light.edgeY, light.day, light.twilight,
         light.uv, light.intensity, light.rose, cloudScale,
         sunGlow - 1, uvGlow - 1, cloudLight - 1, 0,
-        effects.lightSky?.cloudX ?? 0, effects.lightSky?.cloudY ?? 0, cloudWidth, cloudHeight
+        light.drift?.x ?? 0, light.drift?.y ?? 0, cloudWidth, cloudHeight
       ]));
       const encoder = device.createCommandEncoder();
       const pass = encoder.beginRenderPass({colorAttachments: [{

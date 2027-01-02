@@ -101,7 +101,8 @@ function DrawSky(shared, refresh) {
     const preview = scene.example && !scene.shadow && (kind === "blood" || kind === "eclipse");
     const now = performance.now();
     const instant = reduced.matches || paused;
-    const moving = this.animationEnabled() && !paused;
+    const animated = this.animationEnabled();
+    const moving = animated && !paused;
     const cost = this.cost = {stars: 0, wind: 0, rain: 0, snow: 0, clouds: 0, weather: 0};
     const seconds = moving ? now / 1000 : 0;
     // Modulate only the light. Keep forecast geometry and celestial positions fixed.
@@ -709,7 +710,9 @@ function DrawSky(shared, refresh) {
       lightSky.illuminate(source.x, source.y, day, (1 - blackout) * strength * fade,
         mapMode ? earthRadius : 0, glowScale);
     }
-    if (paused || this.dragging) {
+    // Automatic also uses the smaller backdrop for large Clock canvases.
+    const denseClock = !mapMode && settings.quality === "Automatic" && c.canvas.width * c.canvas.height > 2000000;
+    if (paused || this.dragging || denseClock) {
       // Only the broad light gradients use half resolution. Keep point stars,
       // precipitation and the clock on the device-resolution canvas.
       const target = c;
@@ -740,9 +743,11 @@ function DrawSky(shared, refresh) {
       sunlight.uvGlow = uvGlow;
       sunlight.rain = rain;
       const cloudStart = performance.now();
+      // Cached animation holds the live cloud field. Only Low and reduced
+      // motion use the separately painted static clouds.
       clouds.update(x * 2, y * 2, scene.cloudLayers || layers, rotation, scene.cloudStyle,
-        scene.debug, a(t), sunlight, instant, scene.cloudStart, scene.cloudFraction, moving,
-        Math.abs(clock.spinBlur) > .2 || clock.fastTravel, clock.travelRate, quality.clouds);
+        scene.debug, a(t), sunlight, instant, scene.cloudStart, scene.cloudFraction, animated,
+        Math.abs(clock.spinBlur) > .2 || clock.fastTravel, clock.travelRate, quality.clouds, paused);
       if (hdr) {
         hdr.lightSky = lightweight ? lightSky : null;
         const fade = hdrDaylight(dist);
@@ -752,7 +757,7 @@ function DrawSky(shared, refresh) {
           edgeX: SKY_TRACK_RADIUS * Math.cos(a(edge)), edgeY: SKY_TRACK_RADIUS * Math.sin(a(edge)),
           day: light * fade.day * visibleSun, twilight: tw * visibleSun,
           uv: uvGlow * fade.uv * visibleSun,
-          clouds: clouds.texture(), intensity: (clouds.sunResponse || 0) * fade.day * visibleSun,
+          clouds: clouds.texture(), drift: clouds.drift, intensity: (clouds.sunResponse || 0) * fade.day * visibleSun,
           rose: sunlight.rose
         };
       }

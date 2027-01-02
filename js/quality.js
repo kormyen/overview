@@ -32,6 +32,7 @@ class RenderQuality {
     this.last = this.ready = this.next = null;
     this.slow = this.smooth = this.severe = 0;
     this.window = [];
+    this.retrySlowFrames = 0;
   }
 
   setFocused(focused, now) {
@@ -103,6 +104,15 @@ class RenderQuality {
       this.start = this.ready;
     }
     this.last = now;
+    // The first step out of lightweight mode redraws the complete sky.
+    // Abort a failed retry during warm-up instead of waiting three seconds.
+    if (this.level === 3 && now - this.restored < 1500) {
+      this.retrySlowFrames = ambient && dt > 50.01 ? this.retrySlowFrames + 1 : 0;
+      if (this.retrySlowFrames >= 3) {
+        this.useLight(now);
+        return;
+      }
+    }
     if (!ambient) this.severe = 0;
     if (now < this.ready || dt <= 0) {
       this.skipped = 0;

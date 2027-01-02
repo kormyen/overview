@@ -186,18 +186,18 @@ function cloudPixel(data, i, style, x, y, d, cover, live = false, seconds = null
 // Integrate the animation phase instead of scaling the absolute timestamp.
 // Two simulated hours per second give 4x motion. Long jumps approach 8x.
 function CloudMotion() {
-  let last;
+  let last, held = false;
   this.seconds = 0;
   this.speed = 1;
-  this.advance = (now, rate = 0) => {
+  this.advance = (now, rate = 0, hold = false) => {
     if (last == null) this.seconds = now / 1000;
-    const dt = (now - (last ?? now)) / 1000;
+    // Do not replay time spent showing the cached sky. Limit catch-up after
+    // a stall to half the interval between two cloud fields.
+    const elapsed = (now - (last ?? now)) / 1000;
+    const dt = held || hold ? 0 : Math.min(.1, Math.max(0, elapsed));
     last = now;
-    if (dt > .5 || dt < 0) {
-      this.speed = 1;
-      this.seconds += Math.max(0, dt);
-      return;
-    }
+    held = hold;
+    if (elapsed > .5 || elapsed < 0 || hold) this.speed = 1;
     const target = 1 + (rate < 0 ? 9 : 7) * rate / (9600 + Math.abs(rate));
     this.speed += (target - this.speed) * (1 - Math.exp(-dt / .09));
     this.seconds += dt * this.speed;
@@ -212,8 +212,22 @@ function cloudSlot(index) {
 function CloudLayer(art) {
   const motion = new CloudMotion();
   // Composite behind precipitation, the rainbow and the dial.
-  this.draw = (ctx, width, height) => {
-    if (current) ctx.drawImage(current, -width / 2, -height / 2, width, height);
+  const drift = this.drift = {x: 0, y: 0, padding: 0};
+  let lastDraw, driftSeconds = 0, blend = 0;
+  this.draw = (ctx, width, height, lightweight = false) => {
+    if (!current) return;
+    // Ease the cheap whole-layer drift in and out on the same texture.
+    const now = performance.now();
+    const step = Math.min(.1, (now - (lastDraw ?? now)) / 1000);
+    lastDraw = now;
+    blend = Math.max(0, Math.min(1, blend + (lightweight ? 1 : -1) * step));
+    driftSeconds += step;
+    drift.x = 4 * blend * Math.sin(driftSeconds * .32);
+    drift.y = 3 * blend * Math.cos(driftSeconds * .23);
+    drift.padding = 10 * blend;
+    width += drift.padding;
+    height += drift.padding;
+    ctx.drawImage(current, drift.x - width / 2, drift.y - height / 2, width, height);
   };
   this.texture = () => current;
   let current, lightKey, fade = new WeatherFade(420, true);
@@ -303,7 +317,8 @@ function CloudLayer(art) {
   }
   let lastPaint, lastKey, lastStart;
   this.hide = () => {
-    lastPaint = null;
+    lastPaint = lastDraw = null;
+    blend = 0;
     current = lightKey = previousDetail = null;
     painter = new CloudPainter();
     queue.stop();
@@ -312,11 +327,10 @@ function CloudLayer(art) {
     this.active = false;
   };
 
-  this.update = (width, height, layers, rotation, style, debug, angle, sunlight, reduced, start, fraction, moving, fast = false, rate = 0, level = 0) => {
+  this.update = (width, height, layers, rotation, style, debug, angle, sunlight, reduced, start, fraction, moving, fast = false, rate = 0, level = 0, hold = false) => {
     const now = performance.now();
-    if (!moving && queue.running) queue.stop();
-    motion.advance(now, moving ? rate : 0);
-    const seconds = moving ? motion.seconds : null;
+    if (!moving) blend = 0;
+    if ((!moving || hold) && queue.running) queue.stop();
     // At high speeds successive frames can span multiple forecast hours.
     // Reduce only the diffuse field further while crossing those boundaries.
     const accelerated = Math.abs(motion.speed) > (previousDetail <= 160 ? 1.5 : 2.5);
@@ -329,9 +343,12 @@ function CloudLayer(art) {
       JSON.stringify([width, height, mapMode, Math.round(rotation * 100), data.clouds, data.snow, style, debug, moving, resolution, !moving && art?.version]) : null;
     const key = keyFor(layers);
     const startKey = start && keyFor(start);
-    // Keep the phase continuous when reusing a slow-moving cloud frame.
-    if (level && moving && !fast && !rate && !accelerated && current &&
+    // Only advance on a painted frame so a quality change holds the exact
+    // image last shown, even when intermediate callbacks were skipped.
+    if (!hold && level && moving && !fast && !rate && !accelerated && current &&
         key === lastKey && startKey === lastStart && now - lastPaint < 1000 / 24) return;
+    motion.advance(now, moving ? rate : 0, hold);
+    const seconds = moving ? motion.seconds : null;
     lastPaint = now;
     lastKey = key;
     lastStart = startKey;
@@ -377,8 +394,8 @@ function CloudLayer(art) {
       return;
     }
     if (moving) {
-      fade.previous?.morph?.(seconds);
-      if (fade.image !== fade.previous) fade.image?.morph?.(seconds);
+      fade.previous?.morph?.(seconds, hold);
+      if (fade.image !== fade.previous) fade.image?.morph?.(seconds, hold);
       lightKey = null;
     }
     if (!current) {
@@ -449,7 +466,7 @@ function CloudLayer(art) {
       }
       return field;
     }
-    canvas.morph = seconds => {
+    canvas.morph = (seconds, hold) => {
       const frame = seconds * 5;
       const index = Math.floor(frame), f = frame - index;
       const reverse = motion.speed < 0;
@@ -460,7 +477,7 @@ function CloudLayer(art) {
       const field = fields[cloudSlot(next)];
       // Only predict the spare slot. Current frames always have a synchronous
       // fallback. A late answer must never replace a frame after a reversal.
-      if (field.index !== next && requested !== next) {
+      if (!hold && field.index !== next && requested !== next) {
         if (detail >= 240 && Math.abs(motion.speed) < 1.5 && queue.submit(spec, next, pixels => {
           if (requested !== next) return;
           requested = null;
