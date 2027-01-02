@@ -1,10 +1,27 @@
 // Rebuild from https://github.com/evansiroky/timezone-boundary-builder/releases/tag/2026f
 // Unzip timezones-with-oceans.geojson.zip, then run in the download directory:
 // npx --yes mapshaper@0.8.41 combined-with-oceans.json -simplify dp planar interval=0.003 keep-shapes -o format=topojson quantization=360001 zones.topojson
-// node /path/to/overview/scripts/build-timezones.cjs zones.topojson
+// curl -fLO https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_time_zones.geojson
+// npx --yes mapshaper@0.8.41 ne_10m_time_zones.geojson -simplify dp planar interval=0.01 keep-shapes -o format=topojson quantization=360001 bands.json
+// node /path/to/overview/scripts/build-timezones.cjs zones.topojson bands.json
 const fs = require("node:fs");
 const path = require("node:path");
 const {arcs, objects, transform} = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+
+const bands = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
+const firstBandArc = arcs.length;
+// Convert both datasets to the same integer coordinates before delta encoding.
+for (const arc of bands.arcs) {
+  const source = [0, 0], previous = [0, 0];
+  arcs.push(arc.map(pair => pair.map((delta, i) => {
+    source[i] += delta;
+    const degrees = source[i] * bands.transform.scale[i] + bands.transform.translate[i];
+    const value = Math.round((degrees - transform.translate[i]) / transform.scale[i]);
+    const difference = value - previous[i];
+    previous[i] = value;
+    return difference;
+  })));
+}
 
 // Encode TopoJSON's signed deltas as printable, variable-length integers.
 function encode(delta) {
@@ -30,18 +47,56 @@ const bounds = arcs.map(arc => {
   return [west, south, east, north];
 });
 
-const polygons = [];
-for (const {type, properties, arcs} of Object.values(objects)[0].geometries) {
-  if (type !== "Polygon" && type !== "MultiPolygon") throw Error(type);
-  for (const rings of type === "Polygon" ? [arcs] : arcs) {
-    // Crossing parity is independent of arc direction and ring order, including holes.
-    const ids = rings.flat().map(id => id < 0 ? ~id : id);
-    const box = bounds[ids[0]].slice();
-    for (const id of ids) {
-      for (let i = 0; i < 4; i++) box[i] = (i < 2 ? Math.min : Math.max)(box[i], bounds[id][i]);
+function polygonsFor(objects, start, label) {
+  const polygons = [];
+  for (const {type, properties, arcs} of Object.values(objects)[0].geometries) {
+    if (type !== "Polygon" && type !== "MultiPolygon") throw Error(type);
+    for (const rings of type === "Polygon" ? [arcs] : arcs) {
+      // Crossing parity is independent of arc direction and ring order, including holes.
+      const ids = rings.flat().map(id => start + (id < 0 ? ~id : id));
+      const box = bounds[ids[0]].slice();
+      for (const id of ids) {
+        for (let i = 0; i < 4; i++) box[i] = (i < 2 ? Math.min : Math.max)(box[i], bounds[id][i]);
+      }
+      polygons.push([label(properties), ...box, ids]);
     }
-    polygons.push([properties.tzid, ...box, ids]);
   }
+  return polygons;
+}
+
+const polygons = polygonsFor(objects, 0, p => p.tzid);
+// The same standard offset can cover many regions with different DST rules.
+// Use a fixed offset for distant water where IANA provides one.
+const bandZones = new Map();
+const ocean = polygonsFor(bands.objects, firstBandArc, p => {
+  const offset = p.zone;
+  let zone = p.tz_name1st;
+  if (Number.isInteger(offset) && Math.abs(offset) <= 12)
+    zone = "Etc/GMT" + (offset === 0 ? "" : offset > 0 ? "-" + offset : "+" + -offset);
+  if (!zone && offset === 5.5) zone = "Asia/Kolkata";
+  if (!zone) throw Error("Missing time zone for " + offset);
+  bandZones.set(offset, zone);
+  return zone;
+});
+
+// Only shared land/sea edges can extend a region's seasonal rules offshore.
+// Group them by standard offset so e.g. UTC+12 never extends into UTC+11.
+const seaEdges = new Set(polygons.filter(([name]) => name.startsWith("Etc/")).flatMap(p => p[5]));
+const coasts = {};
+for (const [zone, , , , , ids] of polygons) {
+  if (zone.startsWith("Etc/")) continue;
+  const edges = ids.filter(id => seaEdges.has(id));
+  if (!edges.length) continue;
+  const format = new Intl.DateTimeFormat("en", {timeZone: zone, timeZoneName: "longOffset"});
+  const offsets = [0, 6].map(month => {
+    const date = new Date(Date.UTC(2027, month, 1));
+    const name = format.formatToParts(date).find(p => p.type === "timeZoneName").value;
+    if (name === "GMT") return 0;
+    const [, sign, hours, minutes] = /^GMT([+-])(\d+):(\d+)$/.exec(name);
+    return (sign === "-" ? -1 : 1) * (Number(hours) + minutes / 60);
+  });
+  const band = bandZones.get(Math.min(...offsets));
+  if (band) for (const id of edges) (coasts[band] ??= []).push([zone, ...bounds[id], id]);
 }
 
 // Some locations have two civil zones (e.g. Xinjiang). Prefer the smaller
@@ -52,12 +107,19 @@ polygons.sort((a, b) => a[0].startsWith("Etc/") - b[0].startsWith("Etc/") || are
 const lines = [
   '"use strict";',
   '// Generated by scripts/build-timezones.cjs from timezone-boundary-builder 2026f.',
+  '// Ocean bands from Natural Earth 5.1.2 (public domain).',
   '// © OpenStreetMap contributors https://www.openstreetmap.org/copyright',
   '// Adapted database under ODbL 1.0 https://opendatacommons.org/licenses/odbl/1-0/',
   'const TIMEZONE_TRANSFORM = ' + JSON.stringify(transform) + ';',
   'const TIMEZONE_POLYGONS = [',
   ...polygons.map(polygon => JSON.stringify(polygon) + ','),
   '];',
+  'const TIMEZONE_BANDS = [',
+  ...ocean.map(polygon => JSON.stringify(polygon) + ','),
+  '];',
+  'const TIMEZONE_COASTS = {',
+  ...Object.entries(coasts).map(([band, edges]) => JSON.stringify(band) + ': ' + JSON.stringify(edges) + ','),
+  '};',
   'const TIMEZONE_ARCS = [',
   ...arcs.map(arc => JSON.stringify(arc.map(([x, y]) => encode(x) + encode(y)).join("")) + ','),
   '];', ''

@@ -160,7 +160,12 @@ function Settings()
       this.zone.add(new Option(name.replaceAll("_", " "), name));
     }
     const defaultCity = Number(this.latitude.value) === AUCKLAND.lat && Number(this.longitude.value) === AUCKLAND.lon;
-    this.selectZone(localStorage.getItem("settingZone") ?? (defaultCity ? AUCKLAND.zone : ""));
+    const savedZone = localStorage.getItem("settingZone");
+    // The map added fixed ocean offsets to the menu. Recheck those positions
+    // against the current bands, leaving named zones and device time alone.
+    const ocean = savedZone?.startsWith("Etc/GMT") && !localStorage.getItem("settingCity") && !this.geolocation.value;
+    this.selectZone(ocean ? releaseTimezone(this.latitude.value, this.longitude.value)
+      : savedZone ?? (defaultCity ? AUCKLAND.zone : ""));
     zone.append(this.zone);
     weatherPage.append(zone);
 
@@ -235,6 +240,7 @@ function Settings()
     source("City search from ", "Open-Meteo", "https://open-meteo.com/en/docs/geocoding-api", " using GeoNames data.");
     source("Time zone boundaries adapted from ", "Timezone Boundary Builder", "https://github.com/evansiroky/timezone-boundary-builder", ".");
     source("© ", "OpenStreetMap contributors", "https://www.openstreetmap.org/copyright", " (ODbL 1.0).");
+    source("Ocean time zones from ", "Natural Earth", "https://www.naturalearthdata.com/", " (public domain).");
     source("Hourly weather and wind in knots from ", "Open-Meteo", "https://open-meteo.com/", ".");
     source("Wave forecasts from ", "Open-Meteo Marine", "https://open-meteo.com/en/docs/marine-weather-api",
       " (ECMWF, DWD, NOAA and Copernicus Marine). The Clock ring shows tide or wave height. The blue outline in Map is decorative.");

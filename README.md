@@ -37,7 +37,7 @@ Switch to **Clock** and try dragging the Sun around until it sets. Then go back 
 
 ## Reading the clock
 
-Overview opens in **Clock** and remembers your last view. Switch to **Map** and drag the north-up globe to explore daylight and twilight. Pinch or scroll to zoom. The time follows local time zones as you drag, using offline time zone boundaries. Near a border or where two zones overlap, you can select the time zone in Settings.
+Overview opens in **Clock** and remembers your last view. Switch to **Map** and drag the north-up globe to explore daylight and twilight. Pinch or scroll to zoom. The time follows local time zones as you drag, using offline time zone boundaries. Offshore, Map uses [Natural Earth](https://www.naturalearthdata.com/) time zone bands. Within approximately 200 nautical miles of a civil time zone boundary, Map follows the nearest coastal region with the same standard offset, including its daylight saving rules. This is a display convention. You can select a different time zone in Settings.
 
 Choose **Settings → Quality** to change how the sky moves. **Automatic** adjusts effects to maintain the frame rate and restores them when performance improves. **High** runs the full simulation. **Medium** animates cached weather layers at up to 30 frames per second. **Low** shows a still image that updates with the time and forecast. The clock and controls stay interactive. Device motion preferences still apply.
 

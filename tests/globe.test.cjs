@@ -353,6 +353,8 @@ test("city transitions take the shortest correction across the date line", () =>
 test("New Zealand coastal locations follow Auckland through daylight saving", () => {
   const locations = [
     AUCKLAND, [-41.2865, 174.7762], // Wellington
+    [-39.96, 173.34], // Offshore between the main islands
+    [-41.3, 179], // East of Wellington
     [-40.91, 174.98], // Kāpiti Coast
     [-45.874, 170.504], // Dunedin
     [-46.413, 168.354], // Invercargill
@@ -367,7 +369,25 @@ test("New Zealand coastal locations follow Auckland through daylight saving", ()
   }
   assert.equal(ctx.timezoneAt(-43.95, -176.56), "Pacific/Chatham");
   assert.equal(ctx.timezoneAt(-47.1, 165), "Etc/GMT-11");
-  assert.equal(ctx.timezoneAt(-41.3, 179), "Etc/GMT-12");
+});
+
+test("ocean bands follow the nearest matching coast and keep remote waters on standard time", () => {
+  for (const [lat, lon, zone, january, july] of [
+    [-42, 167, "Pacific/Auckland", 13, 12], // West of the nautical UTC+12 band
+    [-34, 153, "Australia/Sydney", 11, 10],
+    [-27, 154, "Australia/Brisbane", 10, 10],
+    [40, -72, "America/New_York", -5, -4],
+    [45, -126, "America/Los_Angeles", -8, -7],
+    [0, -158, "Pacific/Kiritimati", 14, 14],
+    [-42, 163, "Etc/GMT-11", 11, 11],
+    [40, -40, "Etc/GMT+3", -3, -3],
+  ]) {
+    assert.equal(ctx.timezoneAt(lat, lon), zone);
+    for (const [month, hours] of [[0, january], [6, july]]) {
+      const date = new Date(Date.UTC(2027, month, 2));
+      assert.equal(+ctx.wallTime(date, zone) - date, hours * 3600000, zone);
+    }
+  }
 });
 
 test("islands and coastal cities keep civil dates and seasonal offsets", () => {
@@ -403,7 +423,7 @@ test("boundaries distinguish nearby zones, enclaves, overlaps and polar waters",
 
 test("offline timezone lookup finds Auckland, London, New York and Tokyo", () => {
   assert.equal(ctx.timezoneAt(-36.8485, 174.7633), "Pacific/Auckland");
-  assert.equal(ctx.releaseTimezone(-37.52, 173.65), "Etc/GMT-12");
+  assert.equal(ctx.releaseTimezone(-37.52, 173.65), "Pacific/Auckland");
   assert.equal(ctx.releaseTimezone(-41.3, -147), "Etc/GMT+10");
   assert.equal(ctx.timezoneAt(51.5074, -0.1278), "Europe/London");
   assert.equal(ctx.timezoneAt(40.7128, -74.006), "America/New_York");

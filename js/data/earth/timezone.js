@@ -22,7 +22,15 @@ function timezoneAt(lat, lon) {
   const {scale, translate} = TIMEZONE_TRANSFORM;
   const x = (wrapLongitude(lon) - translate[0]) / scale[0];
   const y = (Math.max(-90, Math.min(89.999999, lat)) - translate[1]) / scale[1];
-  for (const [zone, west, south, east, north, ids] of TIMEZONE_POLYGONS) {
+  const zone = timezonePolygon(TIMEZONE_POLYGONS, x, y);
+  if (zone && !zone.startsWith("Etc/")) return zone;
+  const band = timezonePolygon(TIMEZONE_BANDS, x, y) || zone || "UTC";
+  const coasts = TIMEZONE_COASTS[band];
+  return (coasts && coastalTimezone(x, y, lat, coasts)) || band;
+}
+
+function timezonePolygon(polygons, x, y) {
+  for (const [zone, west, south, east, north, ids] of polygons) {
     if (x < west || x >= east || y < south || y >= north) continue;
     // Count all crossings to the east, including the edges of holes.
     let inside = false;
@@ -37,7 +45,35 @@ function timezoneAt(lat, lon) {
     }
     if (inside) return zone;
   }
-  return "UTC";
+  return null;
+}
+
+// Within 200 nautical miles of a matching civil boundary, use its seasonal
+// rules. Compare point-to-segment distances in local degrees of latitude.
+function coastalTimezone(x, y, lat, coasts) {
+  const [sx, sy] = TIMEZONE_TRANSFORM.scale;
+  const dx = sx * Math.cos(lat * Math.PI / 180);
+  const radius = 200 / 60;
+  let best = radius * radius, nearest;
+  for (const [zone, west, south, east, north, id] of coasts) {
+    if (y < south - radius / sy || y > north + radius / sy) continue;
+    // Choose the closest copy of this edge across the date line.
+    const px = x + Math.round(((west + east) / 2 - x) * sx / 360) * 360 / sx;
+    if (px < west - radius / dx || px > east + radius / dx) continue;
+    const points = timezoneArc(id);
+    for (let i = 2; i < points.length; i += 2) {
+      const ax = (points[i - 2] - px) * dx, ay = (points[i - 1] - y) * sy;
+      const vx = (points[i] - points[i - 2]) * dx, vy = (points[i + 1] - points[i - 1]) * sy;
+      const length2 = vx * vx + vy * vy;
+      const t = length2 ? Math.max(0, Math.min(1, -(ax * vx + ay * vy) / length2)) : 0;
+      const distance2 = (ax + t * vx) ** 2 + (ay + t * vy) ** 2;
+      if (distance2 < best) {
+        nearest = zone;
+        best = distance2;
+      }
+    }
+  }
+  return nearest;
 }
 
 function releaseTimezone(lat, lon) {
