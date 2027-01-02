@@ -455,7 +455,7 @@ test("view mode defaults to Clock and remembers an explicit Map selection", () =
   assert.match(weather, /mode === "clock" \? SKY_TRACK_RADIUS : MAP_TRACK_RADIUS/);
   assert.match(weather, /mode === "clock" \? 0 : SKY_DIAL_TURN/);
   assert.match(sky, /if \(!mapMode\) \{/);
-  assert.match(sky, /drawHourMarks\(target, shared, a, t, band, false, 179\)/);
+  assert.match(sky, /drawHourMarks\(target, shared, a, t, band, true, 179\)/);
   assert.match(sky, /if \(hasGlobe\) \{\s*globe\.display/);
   assert.match(input, /readViewMode\(\) === "map"/);
   const store = {data: {}, getItem(key) { return this.data[key] ?? null; }, setItem(key, value) { this.data[key] = String(value); }};
@@ -598,11 +598,27 @@ test("map moon crosses the earth disc on the near side and stays behind on the f
   assert.ok(Math.abs(Math.hypot(home.x, home.y) - radius * 1.14) > 8);
 });
 
+test("Map exposure keeps sunlight stable on reversal while the Moon trails playback", () => {
+  assert.equal(ctx.mapExposure(EVENING, ...AUCKLAND, 228, 0).length, 0);
+  const forward = ctx.mapExposure(EVENING, ...AUCKLAND, 228, .5);
+  const reverse = ctx.mapExposure(EVENING, ...AUCKLAND, 228, -.5);
+  assert.deepEqual(forward.map(s => s.sun), reverse.map(s => s.sun));
+  assert.notDeepEqual(forward[0].sun, forward.at(-1).sun);
+  for (const direction of [-1, 1]) {
+    const samples = direction > 0 ? forward : reverse;
+    const start = new Date(+EVENING - direction * 3600000);
+    assert.deepEqual(samples[0].moon, ctx.moonOrbitPosition(start, ...AUCKLAND, 228));
+    const now = ctx.moonOrbitPosition(EVENING, ...AUCKLAND, 228);
+    const distance = ({moon}) => Math.hypot(moon.x - now.x, moon.y - now.y);
+    assert.ok(distance(samples.at(-1)) < distance(samples[0]));
+  }
+});
+
 test("lit limb glow samples a continuous mask instead of segmented strokes", () => {
   const sky = fs.readFileSync(path.join(__dirname, "../js/draw/sky.js"), "utf8");
   const limb = sky.slice(sky.indexOf("function limbGradient"), sky.indexOf("function dial"));
   assert.match(limb, /createConicGradient/);
-  assert.match(limb, /destination-in/);
+  assert.match(limb, /layer\.save\(\);\s*layer\.globalCompositeOperation = "destination-in";[\s\S]*?layer\.restore\(\);\s*limbGlowKey = key;/);
   assert.match(limb, /limbLightAt/);
   assert.doesNotMatch(limb, /for \(let i = 0; i < 180; i\+\+\)/);
   assert.doesNotMatch(limb, /shadowBlur/);

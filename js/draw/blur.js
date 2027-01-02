@@ -27,13 +27,22 @@ function DialBlur() {
     const strength = Math.abs(rate);
     if (strength < .01) return;
     const {a, e, f} = c.getTransform();
-    // Keep the blend outside the zoomed globe, bounded by the screen corners.
+    // Bound the working area by the screen corners at high zoom.
     const radius = latitude == null ? SKY_SIZE / 2 :
       Math.min(Math.hypot(e, f) / a, globeRadius) / .85;
     const pixels = radius * a;
     source.clearRect(-half, -half, size, size);
+    // Exclude the bright sky before shifting samples. Leave one buffer pixel
+    // inside the limb so downsampling cannot pull the halo onto the globe.
+    if (latitude != null) {
+      source.save();
+      source.beginPath();
+      source.arc(0, 0, Math.max(0, globeRadius * half / radius - 1), 0, Math.PI * 2);
+      source.clip();
+    }
     source.drawImage(c.canvas, e - pixels, f - pixels, pixels * 2, pixels * 2,
       -half, -half, size, size);
+    if (latitude != null) source.restore();
     let src = source, dst = scratch;
     // Limit horizontal streaks to keep the globe recognisable at high zoom.
     const {angle, dx} = latitude == null ? {angle: -rate * 1.58, dx: 0}
@@ -57,6 +66,11 @@ function DialBlur() {
     src.fillRect(-half, -half, size, size);
     src.restore();
     c.save();
+    if (latitude != null) {
+      c.beginPath();
+      c.arc(0, 0, globeRadius, 0, Math.PI * 2);
+      c.clip();
+    }
     c.globalAlpha = .98 * (1 - (1 - strength) ** 3);
     c.drawImage(src.canvas, -radius, -radius, radius * 2, radius * 2);
     c.restore();
