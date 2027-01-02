@@ -65,10 +65,10 @@ function fallPhase(seed, seconds, speed, distance) {
 
 // Four of five strikes favour an edge. Alternate which end sends a
 // strike into the storm, without placing any tips outside forecast hours.
-function lightningMinute(start, end, side, cycle) {
+function lightningMinute(start, end, side, cycle, phase = start) {
   const span = end - start;
   const slot = (cycle + 2 * side) % 5;
-  const f = ((cycle + 1) * .618034 + side * .37 + start * .013) % 1;
+  const f = ((cycle + 1) * .618034 + side * .37 + phase * .013) % 1;
   if (slot === 4) return start + span * (.25 + .5 * f);
   const inset = slot === 0 ? 0 : Math.min(19, span * .2) * f;
   return side ? end - inset : start + inset;
@@ -137,14 +137,26 @@ function lightningOutline(points, width) {
   });
 }
 
+// Sample a fixed grid on the dial. Clipping one hour must not reseed
+// later hours or redistribute the particles that remain in view.
+function* weatherSamples(begin, end, density, salt) {
+  for (let i = Math.floor(begin * density); i < end * density; i++) {
+    let state = (salt + i * 104729) % 2147483647;
+    const rand = () => (state = state * 16807 % 2147483647) / 2147483647;
+    const minute = (i + .08 + .84 * rand()) / density;
+    if (minute >= begin && minute < end) yield {minute, rand, i};
+  }
+}
+
 // Extend weather to the screen edges and fade independently of the clock rim.
-function weatherCanvas(width, height, a, layers, kind, rotation, moving = false, auroraNight = null, level = 0, art = null, separate = false) {
+function weatherCanvas(width, height, a, layers, kind, rotation, moving = false, auroraNight = null, level = 0, art = null, separate = false, phases = []) {
   const layer = document.createElement("canvas"),
     scale = Math.min(1.8, 1800 / Math.max(width, height)) * (level >= 2 ? .8 : 1);
   layer.width = Math.round(width * scale);
   layer.height = Math.round(height * scale);
-  const c = layer.getContext("2d"),
-    pi = Math.PI;
+  let c = layer.getContext("2d");
+  const pi = Math.PI;
+  const animated = moving || separate;
   c.setTransform(scale, 0, 0, scale, layer.width / 2, layer.height / 2);
   function dot(x, y, r, col) {
     c.beginPath();
@@ -167,14 +179,14 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
   // Cache the expensive fog and star field independently of the
   // precipitation. WeatherFade can still snapshot the last painted frame.
   let backdrop;
-  if (moving && (layers.fog.length || kind === "meteors")) {
+  if (animated && (layers.fog.length || kind === "meteors")) {
     backdrop = weatherCanvas(width, height, a, {fog: layers.fog, rain: [], snow: [], storms: [], rainbows: []}, kind === "aurora" ? "fog" : kind, rotation, false, null, level);
   }
   const aurora = kind === "aurora" ? new Aurora(width, height, rotation, auroraNight ?? [1080, 720]) : null;
   const whiteout = kind === "particles" ? [] : layers.snow.filter(([, , rate]) => rate > 1);
   function paint(seconds, quality, cost) {
-    if (moving) {
-      c.clearRect(-width / 2 - 1, -height / 2 - 1, width + 2, height + 2);
+    if (animated) {
+      if (!separate) c.clearRect(-width / 2 - 1, -height / 2 - 1, width + 2, height + 2);
       if (backdrop) {
         c.save();
         if (kind !== "meteors") {
@@ -188,7 +200,7 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
     }
     for (const [lo, end, rate] of whiteout) {
       const strength = blowingSnow(rate);
-      for (let m = lo + 10; m < end; m += 20) {
+      for (let m = Math.ceil((lo - 10) / 20) * 20 + 10; m < end; m += 20) {
         const u = a(m), r = edgeR(u);
         const gust = .85 + .15 * Math.sin(seconds * 1.7 + m * .04);
         glow(r * .89 * Math.cos(u), r * .89 * Math.sin(u), r * .52, "220,239,255", .24 * strength * gust);
@@ -196,30 +208,27 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
     }
     aurora?.draw(c, seconds);
     precipitation(seconds, quality, cost);
-    if (!moving) atmosphere();
-    if (baked) art.drawPrecipitation(particleContext, baked, a);
-  }
-
-  let seed;
-  function rand() {
-    seed = (seed * 16807) % 2147483647;
-    return seed / 2147483647;
+    if (!animated) atmosphere();
   }
 
   function edgeR(u) {
     return Math.min(width / Math.abs(Math.cos(u)), height / Math.abs(Math.sin(u))) / 2;
   }
-  const strikes = layers.storms.flatMap(([start, end]) => [start, end].map((minute, side) => {
+  const strikes = layers.storms.flatMap(([start, end], index) => [start, end].map((minute, side) => {
     const tip = 181;
-    const period = 3.25 + (start % 11) * .08;
+    // A moving window can trim either edge. Keep the pulse clock and
+    // channel independent of the clipped minute.
+    const phase = phases[index] ?? start;
+    const period = 3.25 + (phase % 11) * .08;
+    const strength = skyEase((end - start) / 5);
     let previous, channel, angle, spine, branches;
     return seconds => {
-      const time = seconds + start * .137 + side * period * .5;
-      const cycle = moving ? Math.floor(time / period) : 0;
+      const time = seconds + phase * .137 + side * period * .5;
+      const cycle = animated ? Math.floor(time / period) : 0;
       const age = time - cycle * period;
       if (cycle !== previous) {
-        angle = a(moving ? lightningMinute(start, end, side, cycle) : minute);
-        channel = lightningChannel(1 + minute * 7919 + cycle * 104729, tip, angle, edgeR);
+        angle = a(animated ? lightningMinute(start, end, side, cycle, phase) : minute);
+        channel = lightningChannel(1 + (phase + side) * 7919 + cycle * 104729, tip, angle, edgeR);
         spine = lightningOutline(channel.trunk, channel.width);
         branches = [
           ...channel.forks.map(points => lightningOutline(points.slice().reverse(), channel.width * .44)),
@@ -228,7 +237,7 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
         previous = cycle;
       }
       const {length, offset, echo} = channel;
-      const flash = moving ? lightningPulse(age, echo) : 1;
+      const flash = animated ? strength * lightningPulse(age, echo) : 1;
       if (flash <= .002) return;
       c.save();
       c.rotate(angle);
@@ -248,14 +257,14 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
       c.globalAlpha = flash;
       glow(length - 36, offset, 210, "129,80,255", .65);
       glow(length - 40, offset, 92, "209,194,255", .88);
-      if (moving && age < .09) {
+      if (animated && age < .09) {
         c.beginPath();
         c.rect(length * (1 - skyEase(age / .09)), -height - width, length + 16, 2 * (height + width));
         c.clip();
       }
       glow(length * .44, offset * .44, 78, "151,119,255", .43);
       glow(0, 0, 22, "174,139,255", .52);
-      c.globalAlpha = moving ? lightningPulse(age) ** 1.4 : 1;
+      c.globalAlpha = animated ? strength * lightningPulse(age) ** 1.4 : 1;
       for (const branch of branches) {
         ribbon(branch, 3, "#937aff50");
         ribbon(branch, 1, "#ebeaff");
@@ -271,61 +280,51 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
     };
   }));
 
-  // Each weather layer has a fixed particle layout. Only advance the phase
-  // and drift at paint time. Keep the original seed sequence across rain and snow.
   const drops = [], flakes = [];
-  // Consume the same random sequence at every level so retained particles
-  // stay on their original paths. Keep the first particle in each interval.
   function prepareParticles() {
-    seed = 37;
+    let pass = 0;
     for (const [lo, end, amount] of layers.rain) {
-      const span = end - lo;
-      const f = Math.min(1, Math.log1p(amount) / Math.log(21)),
-        count = Math.ceil(1.5 * Math.ceil(((2 + Math.round(24 * f)) * span) / 60));
-      for (let j = 0; j < count; j++) {
-        const u = a(lo + span * (j + .08 + .84 * rand()) / count);
+      const f = Math.min(1, Math.log1p(amount) / Math.log(21));
+      const density = Math.ceil(1.5 * (2 + Math.round(24 * f))) / 60;
+      const salt = kind === "particles" ? 37 + pass++ * 7919 : 37;
+      for (const {minute, rand, i} of weatherSamples(lo, end, density, salt)) {
+        const u = a(minute);
         const distance = edgeR(u) - 165;
         const seed = rand(), depth = rand();
         const speed = (70 + 165 * f) * (.65 + .7 * depth);
         const length = 54 * (.42 + depth) * (.6 + f);
         const thickness = .65 + .45 * depth;
-        const alpha = .12 + .88 * rand() ** 1.7;
-        drops.push({optional: j % 3 === 2, u, distance, seed, speed, length, thickness, alpha});
+        const alpha = (.12 + .88 * rand() ** 1.7) * skyEase((end - lo) / 5);
+        drops.push({optional: i % 3 === 2, u, distance, seed, speed, length, thickness, alpha});
       }
     }
     for (const [begin, end, amount] of layers.snow) {
       const gust = blowingSnow(amount);
-      const count = Math.ceil((end - begin) * (1 + Math.min(1.5, amount) + 2 * gust));
-      for (let j = 0; j < count; j++) {
-        const u = a(begin + rand() * (end - begin));
+      const density = 1 + Math.min(1.5, amount) + 2 * gust;
+      const salt = kind === "particles" ? 113 + pass++ * 7919 : 113;
+      for (const {minute, rand, i} of weatherSamples(begin, end, density, salt)) {
+        const u = a(minute);
         const distance = edgeR(u) - 157;
         const seed = rand(), size = .41 + rand() ** 2 * .74;
         const speed = (10 + 17 * size) * (1 + gust * 3.8);
-        const alpha = .72 + .28 * rand();
-        flakes.push({optional: j % 4 === 3, u, distance, seed, speed, size, gust, streak: gust > 0 && j % 3 !== 0, alpha});
+        const alpha = (.72 + .28 * rand()) * skyEase((end - begin) / 5);
+        flakes.push({optional: i % 4 === 3, u, distance, seed, speed, size, gust, streak: gust > 0 && i % 3 !== 0, alpha});
       }
     }
   }
   // The atlas already includes the soft centre mask. Draw it after masking
   // other effects, so the original lightning and fog stay independently sized.
   const baked = art && !moving && Math.max(width, height) <= 1375 &&
-    (layers.rain.length || layers.snow.length) && !aurora && kind !== "meteors" &&
+    (layers.rain.length || layers.snow.length) && (separate || (!aurora && kind !== "meteors")) &&
     art.precipitation(layers);
-  let particleContext = c;
-  if (separate && baked) {
-    const particles = layer.particles = document.createElement("canvas");
-    particles.width = layer.width;
-    particles.height = layer.height;
-    particleContext = particles.getContext("2d");
-    particleContext.setTransform(c.getTransform());
-  }
+  if (separate && baked) layer.hasParticles = true;
   if (!baked) prepareParticles();
 
   function precipitation(seconds, quality, cost) {
     const rainStart = cost && drops.length ? performance.now() : 0;
     for (const {optional, u, distance, seed, speed, length, thickness, alpha} of drops) {
       if (optional && quality?.rain) continue;
-      const drop = moving ? fallPhase(seed, seconds, speed, distance) : {position: seed, opacity: 1};
+      const drop = animated ? fallPhase(seed, seconds, speed, distance) : {position: seed, opacity: 1};
       c.save();
       c.rotate(u);
       c.globalAlpha = drop.opacity * alpha;
@@ -340,9 +339,9 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
     c.fillStyle = c.strokeStyle = "#f5fdff";
     for (const {optional, u, distance, seed, speed, size, gust, streak, alpha} of flakes) {
       if (optional && quality?.snow) continue;
-      const flake = moving ? fallPhase(seed, seconds, speed, distance) : {position: seed, opacity: 1};
+      const flake = animated ? fallPhase(seed, seconds, speed, distance) : {position: seed, opacity: 1};
       const r = 157 + flake.position * distance;
-      const drift = moving ? .018 * Math.sin(seconds * .85 + seed * 31) : 0;
+      const drift = animated ? .018 * Math.sin(seconds * .85 + seed * 31) : 0;
       const angle = u + drift + gust * (.5 - flake.position) * .19;
       const x = r * Math.cos(angle), y = r * Math.sin(angle);
       c.globalAlpha = flake.opacity * alpha;
@@ -364,17 +363,15 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
   }
 
   function atmosphere() {
-    seed = 113;
     for (const [begin, end] of layers.fog) {
-      const span = end - begin;
-      for (let j = 0; j < span * 0.55; j++) {
-        const u = a(begin + rand() * span);
+      for (const {minute, rand} of weatherSamples(begin, end, .55, 193)) {
+        const u = a(minute);
         c.save();
         c.rotate(u);
         c.translate(134 + rand() * (edgeR(u) - 112), 0);
         c.rotate(-0.5 + rand());
         c.scale(1.45, 0.35 + rand() * 0.65);
-        glow(0, 0, 42 + rand() * 76, "216,230,244", 0.08 + 0.15 * rand());
+        glow(0, 0, 42 + rand() * 76, "216,230,244", (.08 + .15 * rand()) * skyEase((end - begin) / 5));
         c.restore();
       }
     }
@@ -396,8 +393,21 @@ function weatherCanvas(width, height, a, layers, kind, rotation, moving = false,
     }
   }
 
-  if (moving) layer.paintFrame = paint;
+  if (separate) {
+    // The lightweight sky already clears its own canvas on every frame.
+    // Composite live effects there without repainting the clock or atlas.
+    layer.paintLight = (target, seconds) => {
+      const local = c;
+      c = target;
+      paint(seconds);
+      c = local;
+    };
+  } else if (moving) layer.paintFrame = paint;
   else paint(0);
+  if (baked) {
+    if (separate) for (const sector of baked) sector[3] *= skyEase((sector[1] - sector[0]) / 5);
+    art.drawPrecipitation(c, baked, a);
+  }
   return layer;
 }
 
@@ -411,6 +421,32 @@ class WeatherFade {
     this.tint = SKY_TINT.clear;
     this.fromTint = SKY_TINT.clear;
     this.progress = 1;
+  }
+
+  forecast(key, render, target, now, reduced, travelling, time, event, storms, level) {
+    // The dial already clips the rolling window. Keep the blend clock
+    // independent of minute changes, including reverse travel.
+    const elapsed = Math.abs(time - this.time);
+    const rolling = !travelling && elapsed > 0 && elapsed <= 3600000 && event === this.event;
+    if (key !== this.key || level !== this.level) {
+      // An active storm may cross midnight or be trimmed at either end.
+      const phases = storms.map(([start, end]) => {
+        const match = this.storms?.findIndex(([lo, hi]) =>
+          (start < hi && end > lo) || (start + 1440 < hi && end + 1440 > lo) ||
+          (start < hi + 1440 && end > lo + 1440));
+        return this.phases?.[match] ?? start;
+      });
+      this.storms = storms;
+      this.phases = phases;
+      if (rolling || key === this.key) {
+        this.key = key;
+        this.image = render(phases);
+      }
+    }
+    this.time = time;
+    this.event = event;
+    this.level = level;
+    this.update(key, () => render(this.phases), target, now, reduced || !!this.image?.paintLight, travelling);
   }
 
   update(key, render, target, now, reduced, travelling = false) {
@@ -439,6 +475,7 @@ class WeatherFade {
     }
     this.progress = reduced || this.start == null ? 1 : skyEase((now - this.start) / this.fadeDuration);
     if (this.progress === 1) {
+      this.start = null;
       this.previous = null;
       this.blending = false;
       this.tint = target;

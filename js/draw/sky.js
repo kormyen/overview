@@ -70,13 +70,13 @@ function skyUV(scene, mode) {
 
 function DrawSky(shared, refresh) {
   const pi = Math.PI;
-  let weather = new WeatherFade(), lastWeatherLevel, lastMode;
+  let weather = new WeatherFade(), lastMode;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const art = refresh && new StaticWeather(refresh);
   this.loadingWeather = () => !!art?.pending;
   const clouds = new CloudLayer(art);
-  let backdrop, lightSky, particles, snowing;
-  this.animateLight = now => lightSky.draw(now, clouds, particles, snowing);
+  let backdrop, lightSky, lightWeather, snowing;
+  this.animateLight = now => lightSky.draw(now, clouds, lightWeather, snowing);
   const tracks = new DialTracks();
   const ribbons = new WindRibbons();
   const meteors = new MeteorShower();
@@ -95,7 +95,7 @@ function DrawSky(shared, refresh) {
   this.display = (c, x, y, clock, scene, series, degrees, quality, paused, lightweight = false, hdr) => {
     if (!lightweight && lightSky) {
       lightSky.canvas.remove();
-      lightSky = particles = null;
+      lightSky = lightWeather = null;
     }
     const { band, t, kind, hours, moonPhase } = scene;
     const preview = scene.example && !scene.shadow && (kind === "blood" || kind === "eclipse");
@@ -656,7 +656,7 @@ function DrawSky(shared, refresh) {
     // Clear cached Clock textures and particles before the first Map frame.
     if (mapMode && lastMode !== mode) {
       this.hideWeather();
-      particles = null;
+      lightWeather = null;
       snowing = false;
       meteors.update(now, false, true);
     }
@@ -673,18 +673,10 @@ function DrawSky(shared, refresh) {
       visible = event || effects.some((values) => values?.length);
       const weatherLevel = moving && quality.weather ? 2 : 0;
       const key = visible ? JSON.stringify([width, height, Math.round(rotation * 1000), effects, event, moving, !moving && art?.version, lightweight && !blackout]) : null;
-      const renderWeather = () => visible
-        ? weatherCanvas(width, height, a, layers, kind, rotation, moving, auroraNight, weatherLevel, art, lightweight && !blackout) : null;
-      // A change in detail must not start a forecast fade over frozen particles.
-      if (visible && key === weather.key && weatherLevel !== lastWeatherLevel) weather.image = renderWeather();
-      lastWeatherLevel = weatherLevel;
-      weather.update(
-        key,
-        renderWeather,
-        weatherTint(scene),
-        now,
-        instant || !!scene.debug, travelling
-      );
+      const renderWeather = phases => visible
+        ? weatherCanvas(width, height, a, layers, kind, rotation, moving, auroraNight, weatherLevel, art, lightweight && !blackout, phases) : null;
+      weather.forecast(key, renderWeather, weatherTint(scene), now, instant || !!scene.debug, travelling,
+        scene.example ? NaN : +clock.currentDate, event, storms, weatherLevel);
     }
     const setupCost = performance.now() - weatherStart;
     const foreground = c;
@@ -781,10 +773,11 @@ function DrawSky(shared, refresh) {
     }
     if (!mapMode) {
       const paintStart = performance.now();
+      lightWeather = lightweight && !blackout ? weather.image : null;
+      weather.previous?.paintFrame?.(seconds, quality);
       weather.image?.paintFrame?.(seconds, quality, cost);
-      particles = lightweight && !blackout && (rain.length || snow.length) ? weather.image?.particles : null;
       snowing = !!snow.length;
-      weather.draw(c, -width / 2, -height / 2, width, height, 1 - blackout);
+      if (!lightWeather) weather.draw(c, -width / 2, -height / 2, width, height, 1 - blackout);
       cost.weather = visible ? Math.max(0, setupCost + performance.now() - paintStart - cost.rain - cost.snow) : 0;
       drawRainbows(c, width, height, a, scene, clock.currentDate, blackout, moving ? seconds : null, glow, dot, hdr);
       const flights = meteors.update(now, kind === "meteors", instant, moving, travelling);

@@ -38,7 +38,7 @@ class LightSky {
     this.rim = rim;
   }
 
-  draw(now, clouds, particles, snow) {
+  draw(now, clouds, weather, snow) {
     const {width, height} = this;
     const t = now / 1000;
     const c = this.canvas.getContext("2d");
@@ -72,7 +72,8 @@ class LightSky {
       }
       c.restore();
     }
-    if (!particles) return;
+    weather?.paintLight?.(c, t);
+    if (!weather?.hasParticles) return;
     // Two overlapping inward passes keep precipitation in its forecast
     // sector. Each pass fades out before its scale resets.
     for (const offset of [0, .5]) {
@@ -81,7 +82,7 @@ class LightSky {
       c.save();
       c.globalAlpha = Math.sin(Math.PI * phase) ** 2;
       c.scale(scale, scale);
-      c.drawImage(particles, -width / 2, -height / 2, width, height);
+      c.drawImage(weather, -width / 2, -height / 2, width, height);
       c.restore();
     }
   }

@@ -1737,3 +1737,67 @@ test("cloud work stays bounded and falls back after a worker failure", () => {
   assert.ok(worker.stopped);
   assert.equal(submit(), false);
 });
+
+test("rolling the forecast in either direction keeps the sky live and preserves storm timing", () => {
+  const ctx = load();
+  loadWeatherScripts(ctx);
+  const fade = vm.runInContext("new WeatherFade()", ctx);
+  const tint = [0, 0, 0, 0];
+  let now = 0;
+  const draw = (minute, storms, fast = false) => {
+    fade.forecast(String(minute), phases => ({minute, phases}), tint, now, now === 0,
+      fast, minute * 60000, "", storms, 0);
+    now += 50;
+  };
+  draw(1438, [[1438, 1500], [260, 300]]);
+  for (const minute of [1439, 1440, 1441, 1440, 1439]) {
+    draw(minute, [[minute % 1440, minute >= 1440 ? 60 : 1500], [260, 300]]);
+    assert.equal(fade.image.minute, minute);
+    assert.deepEqual(fade.image.phases, [1438, 260]);
+    assert.equal(fade.previous, null);
+    assert.equal(fade.progress, 1);
+  }
+  draw(1550, [], true);
+  assert.equal(fade.previous.minute, 1439);
+  assert.equal(fade.progress, 0);
+  draw(1551, []);
+  draw(1552, []);
+  assert.equal(fade.previous, null);
+  assert.equal(fade.progress, 1);
+});
+
+test("clipping a forecast leaves retained rain, snow and fog samples on their original paths", () => {
+  const ctx = load();
+  loadWeatherScripts(ctx);
+  for (const density of [.2, 2.5, .55]) {
+    const samples = (start, end) => Array.from(ctx.weatherSamples(start, end, density, 37),
+      ({minute, rand}) => [minute, rand(), rand()]);
+    const full = samples(120, 180);
+    assert.ok(full.length > 0);
+    assert.deepEqual(samples(129, 175), full.filter(([minute]) => minute >= 129 && minute < 175));
+    assert.deepEqual([...samples(120, 133), ...samples(133, 180)], full);
+  }
+});
+
+test("lightweight storms pulse between frames and reduced motion stays still", () => {
+  const ctx = load();
+  loadWeatherScripts(ctx);
+  let strokes = 0;
+  const c = new Proxy({fill() { strokes++; }, createRadialGradient() {return {addColorStop() {}};}}, {
+    get: (target, key) => target[key] ?? (() => {})
+  });
+  ctx.document = {createElement: () => ({getContext: () => c})};
+  const layers = {rain: [], snow: [], fog: [], storms: [[0, 60]]};
+  const render = light => ctx.weatherCanvas(400, 800, m => m / 720 * Math.PI, layers, "storm", 0, false, null, 0, null, light);
+  const light = render(true);
+  assert.equal(strokes, 0);
+  light.paintLight(c, .09);
+  assert.ok(strokes > 0);
+  strokes = 0;
+  light.paintLight(c, 1.6);
+  assert.equal(strokes, 0);
+  const still = render(false);
+  assert.ok(strokes > 0);
+  assert.equal(still.paintLight, undefined);
+  assert.equal(still.paintFrame, undefined);
+});
